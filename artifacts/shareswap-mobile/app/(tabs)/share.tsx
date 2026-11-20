@@ -28,7 +28,7 @@ function getImageFilename(asset: import("expo-image-picker").ImagePickerAsset, i
 }
 import * as ImagePicker from "expo-image-picker";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import React, { useCallback, useState } from "react";
 import {
   ActivityIndicator,
@@ -41,6 +41,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -54,6 +55,8 @@ import { HeartPeopleIcon } from "@/components/HeartPeopleIcon";
 import { NotificationBell } from "@/components/NotificationBell";
 import Svg, { Path, Circle, Rect } from "react-native-svg";
 import { useAiConsent } from "@/components/AiConsent";
+import { calculateRentalDeposit, calculateRentalRate } from "@/lib/rental-calculator";
+import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
 
 const ITEM_TYPES = [
   "Baby & Kids",
@@ -75,12 +78,61 @@ const ORIGINAL_VALUES = [
 
 type ShareMode = "isLendable" | "isSwappable" | "isRentable" | "isGift";
 
+// Same wording and order as the web form's "Neighbours can" buttons.
 const SHARE_MODES: { key: ShareMode; label: string; icon: keyof typeof Feather.glyphMap }[] = [
-  { key: "isLendable", label: "Lend", icon: "clock" },
-  { key: "isRentable", label: "Rent", icon: "dollar-sign" },
-  { key: "isSwappable", label: "Swap", icon: "repeat" },
-  { key: "isGift", label: "Gift", icon: "gift" },
+  { key: "isLendable", label: "Borrow It", icon: "heart" },
+  { key: "isRentable", label: "Rent It", icon: "dollar-sign" },
+  { key: "isSwappable", label: "Swap It", icon: "repeat" },
+  { key: "isGift", label: "Have It", icon: "gift" },
 ];
+
+const WEB_GREEN = "#0DCEA1";
+
+type AvailabilityOption = "indefinitely" | "1month" | "3months" | "6months" | "1year" | "custom";
+const AVAILABILITY_OPTIONS: { key: Exclude<AvailabilityOption, "custom" | "indefinitely">; label: string; months: number }[] = [
+  { key: "1month", label: "1 month", months: 1 },
+  { key: "3months", label: "3 months", months: 3 },
+  { key: "6months", label: "6 months", months: 6 },
+  { key: "1year", label: "1 year", months: 12 },
+];
+
+const VALUE_MIDPOINTS: Record<string, number> = {
+  "Under $50": 30,
+  "$50–$199": 125,
+  "$200–$499": 350,
+  "$500–$2,000": 1250,
+};
+
+const FUZZY_CONDITIONS: Record<string, (typeof CONDITIONS)[number]> = {
+  new: "New / Like New",
+  "like new": "New / Like New",
+  "new/like new": "New / Like New",
+  "new / like new": "New / Like New",
+  excellent: "New / Like New",
+  good: "Good",
+  "very good": "Good",
+  fair: "Fair",
+  okay: "Fair",
+  used: "Fair",
+  "well loved": "Well Loved",
+  poor: "Well Loved",
+  worn: "Well Loved",
+};
+
+function mapOriginalPrice(priceStr: string): string {
+  const price = parseFloat(String(priceStr).replace(/[^0-9.]/g, ""));
+  if (isNaN(price)) return "";
+  if (price < 50) return "Under $50";
+  if (price < 200) return "$50–$199";
+  if (price < 500) return "$200–$499";
+  return "$500–$2,000";
+}
+
+function isoDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // AI category strings -> our ITEM_TYPES chips
 const CATEGORY_MAP: Record<string, (typeof ITEM_TYPES)[number]> = {
@@ -158,12 +210,19 @@ function calculateTier(originalValue: string, condition: string): number {
   return tier;
 }
 
+const CONDITION_RATING: Record<string, number> = {
+  "New / Like New": 10,
+  "Good": 7,
+  "Fair": 5,
+  "Well Loved": 3,
+};
+
 const TIER_WEEKLY_COINS: Record<number, number> = { 1: 5, 2: 10, 3: 20, 4: 40 };
-const TIER_NAMES: Record<number, string> = {
-  1: "Tier 1 – Budget Friendly",
-  2: "Tier 2 – Everyday Household Item",
-  3: "Tier 3 – Premium Item",
-  4: "Tier 4 – High Value Item",
+const TIER_SUBTITLES: Record<number, string> = {
+  1: "Budget Friendly",
+  2: "Everyday Household Item",
+  3: "Premium Item",
+  4: "High Value Item",
 };
 
 // ─── Puzzle-people SVG icon ───────────────────────────────────────────────────
@@ -455,6 +514,26 @@ export default function ShareScreen() {
     isRentable: false,
     isGift: false,
   });
+  const [brand, setBrand] = useState("");
+  const [swapDesiredItem, setSwapDesiredItem] = useState("");
+  const [postalCode, setPostalCode] = useState("");
+  const [coords, setCoords] = useState<{ lat: number; lon: number } | null>(null);
+  const [locality, setLocality] = useState("");
+  const [locationVisible, setLocationVisible] = useState(false);
+  const [isLoadingLocation, setIsLoadingLocation] = useState(false);
+  const [availability, setAvailability] = useState<AvailabilityOption>("indefinitely");
+  const [availableFrom, setAvailableFrom] = useState("");
+  const [availableTo, setAvailableTo] = useState("");
+  const [rateInput, setRateInput] = useState<string | null>(null);
+  const [depositInput, setDepositInput] = useState<string | null>(null);
+  const [valuation, setValuation] = useState<{ shareCoinsValue: number; internalItemValue?: number } | null>(null);
+  const [isLoadingValuation, setIsLoadingValuation] = useState(false);
+  const [aiScanEnabled, setAiScanEnabled] = useState(false);
+  const [isAiGenerating, setIsAiGenerating] = useState(false);
+  const [isFromImport, setIsFromImport] = useState(false);
+  const [itemTypeVisible, setItemTypeVisible] = useState(false);
+  const [showErrors, setShowErrors] = useState(false);
+  const lastDetectedName = React.useRef("");
 
   // Match modal state
   const [matchModalVisible, setMatchModalVisible] = useState(false);
@@ -469,12 +548,38 @@ export default function ShareScreen() {
     }
   }, [params.prefill]);
 
-  // Auto-detect category from item name when field is empty
+  // Start with the member's saved location, as the web form does.
   React.useEffect(() => {
-    if (!name || itemType) return;
-    const detected = autoDetectCategory(name);
-    if (detected) setItemType(detected);
-  }, [name]);
+    if (postalCode || !user?.defaultPostalCode) return;
+    const saved = user.defaultPostalCode;
+    setPostalCode(saved);
+    if (user.defaultCity) setLocality(user.defaultCity);
+    apiRequest("GET", `/api/geo/geocode?query=${encodeURIComponent(saved)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.lat && data?.lon) setCoords({ lat: Number(data.lat), lon: Number(data.lon) });
+      })
+      .catch(() => {});
+  }, [user?.defaultPostalCode, user?.defaultCity]);
+
+  // Category from the name, asked for when the name field is left (web does the same on blur).
+  async function detectItemCategory(itemName: string) {
+    const trimmed = itemName.trim();
+    if (trimmed.length < 3 || trimmed === lastDetectedName.current) return;
+    lastDetectedName.current = trimmed;
+    if (!(await ensureAiConsent("category_suggestion", { askOnce: true }))) {
+      const guess = autoDetectCategory(trimmed);
+      if (guess && !itemType) setItemType(guess);
+      return;
+    }
+    try {
+      const res = await apiRequest("POST", "/api/detect-category", { itemName: trimmed });
+      const data = await res.json();
+      if (data.category && (ITEM_TYPES as readonly string[]).includes(data.category)) setItemType(data.category);
+    } catch {
+      // The category stays as it is; the member can pick one.
+    }
+  }
 
   function resetForm() {
     setPhotos([]);
@@ -483,11 +588,67 @@ export default function ShareScreen() {
     setItemType("");
     setCondition("");
     setOriginalValue("");
+    setBrand("");
+    setSwapDesiredItem("");
     setModes({ isLendable: true, isSwappable: false, isRentable: false, isGift: false });
+    setAvailability("indefinitely");
+    setAvailableFrom("");
+    setAvailableTo("");
+    setRateInput(null);
+    setDepositInput(null);
+    setValuation(null);
+    setAiScanEnabled(false);
+    setIsFromImport(false);
+    setShowErrors(false);
+    lastDetectedName.current = "";
   }
 
+  // "Have It" (gift) stands alone: choosing it clears the other three and they stay off until it is switched off.
   function toggleMode(key: ShareMode) {
-    setModes((prev) => ({ ...prev, [key]: !prev[key] }));
+    setModes((prev) => {
+      if (key === "isGift") {
+        const next = !prev.isGift;
+        return next
+          ? { isLendable: false, isSwappable: false, isRentable: false, isGift: true }
+          : { ...prev, isGift: false };
+      }
+      if (prev.isGift) return prev;
+      return { ...prev, [key]: !prev[key] };
+    });
+  }
+
+  function chooseAvailability(option: AvailabilityOption) {
+    setAvailability(option);
+    if (option === "indefinitely") {
+      setAvailableFrom("");
+      setAvailableTo("");
+    } else if (option !== "custom") {
+      const months = AVAILABILITY_OPTIONS.find((o) => o.key === option)!.months;
+      const today = new Date();
+      const end = new Date(today);
+      end.setMonth(end.getMonth() + months);
+      setAvailableFrom(isoDate(today));
+      setAvailableTo(isoDate(end));
+    }
+  }
+
+  // Same as the web "Use Current Location": an IP-based lookup, so no device location permission is needed.
+  async function fillCurrentLocation() {
+    setIsLoadingLocation(true);
+    try {
+      const res = await fetch("https://api.bigdatacloud.net/data/reverse-geocode-client");
+      if (!res.ok) throw new Error("lookup failed");
+      const data = await res.json();
+      const place = data.locality || data.city || data.principalSubdivision || "";
+      if (data.latitude && data.longitude) setCoords({ lat: Number(data.latitude), lon: Number(data.longitude) });
+      if (data.postcode) setPostalCode(String(data.postcode));
+      if (place) setLocality(place);
+      if (!data.latitude && !place) throw new Error("no location");
+    } catch {
+      Alert.alert("Could Not Find Location", "Please enter your postal code manually.");
+    } finally {
+      setIsLoadingLocation(false);
+    }
   }
 
   async function pickPhoto() {
@@ -500,7 +661,8 @@ export default function ShareScreen() {
     const remaining = 5 - photos.length;
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
-      quality: 0.8,
+      quality: 0.6,
+      base64: true,
       allowsMultipleSelection: true,
       selectionLimit: remaining,
     });
@@ -534,6 +696,170 @@ export default function ShareScreen() {
   }
 
   const { ensureAiConsent } = useAiConsent();
+
+  const tier = originalValue && condition && itemType && photos.length > 0 ? calculateTier(originalValue, condition) : null;
+
+  // The first three photos as data URLs, for AI auto-fill and the valuation preview (photos picked as screenshots have none).
+  function photoDataUrls(): string[] {
+    return photos
+      .slice(0, 3)
+      .filter((p) => !!p.base64)
+      .map((p) => `data:${getImageMimeType(p)};base64,${p.base64}`);
+  }
+
+  // ShareCoin valuation preview, debounced like the web form.
+  React.useEffect(() => {
+    if (!name.trim() || !condition || !originalValue || photos.length === 0) {
+      setValuation(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setIsLoadingValuation(true);
+      try {
+        const res = await apiRequest("POST", "/api/valuation/preview", {
+          name,
+          description,
+          itemType,
+          condition,
+          conditionRating: CONDITION_RATING[condition] ?? 5,
+          originalValue,
+          photos: photoDataUrls(),
+        });
+        const data = await res.json();
+        if (!cancelled && data.shareCoinsValue) {
+          setValuation({ shareCoinsValue: data.shareCoinsValue, internalItemValue: data.internalItemValue });
+          setRateInput(null);
+        }
+      } catch {
+        if (!cancelled) setValuation(null);
+      } finally {
+        if (!cancelled) setIsLoadingValuation(false);
+      }
+    }, 500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [name, description, itemType, condition, originalValue, photos]);
+
+  function estimatedItemValue(): number {
+    const midpoint = VALUE_MIDPOINTS[originalValue] || 100;
+    if (valuation?.internalItemValue && valuation.internalItemValue >= midpoint * 0.3) return valuation.internalItemValue;
+    return midpoint;
+  }
+
+  const rentalCalc = calculateRentalRate(estimatedItemValue(), itemType || "");
+  const rentalDepositCalc = calculateRentalDeposit(estimatedItemValue(), tier ?? 1);
+  const parsedRate = rateInput !== null ? parseInt(rateInput, 10) : NaN;
+  const parsedDeposit = depositInput !== null ? parseInt(depositInput, 10) : NaN;
+  const rentalRate = !isNaN(parsedRate) && parsedRate >= 1 ? parsedRate : rentalCalc.weeklyRate;
+  const rentalDeposit = !isNaN(parsedDeposit) && parsedDeposit >= 0 ? parsedDeposit : rentalDepositCalc.deposit;
+
+  const { data: marketPricing } = useQuery<{ suggestedWeeklyRate: number; suggestedDeposit: number }>({
+    queryKey: ["/api/rental-pricing-suggestion", itemType, originalValue, tier, condition],
+    queryFn: async () => {
+      const params = new URLSearchParams({
+        category: itemType || "",
+        itemValue: String(estimatedItemValue()),
+        tier: String(tier ?? 1),
+        condition: condition || "Good",
+      });
+      const res = await apiRequest("GET", `/api/rental-pricing-suggestion?${params}`);
+      return res.json();
+    },
+    enabled: modes.isRentable && !!originalValue,
+    staleTime: 30000,
+  });
+
+  function applyAiData(data: {
+    title?: string;
+    description?: string;
+    condition?: string;
+    category?: string;
+    brand?: string;
+    model?: string;
+    originalPrice?: string;
+  }) {
+    if (data.title) {
+      let nameWithBrand = data.title;
+      if (data.brand && !data.title.toLowerCase().startsWith(data.brand.toLowerCase())) {
+        nameWithBrand = `${data.brand} ${data.title}`;
+      }
+      setName(nameWithBrand.split(/\s+/).slice(0, 5).join(" ").toLowerCase());
+    }
+    if (data.brand) setBrand(data.brand);
+    if (data.description) {
+      const prefix = data.model ? (data.brand ? `${data.brand} ${data.model}` : data.model) : "";
+      setDescription(prefix ? `${prefix} — ${data.description}` : data.description);
+    }
+    if (data.condition) {
+      const trimmed = data.condition.trim();
+      const resolved = (CONDITIONS as readonly string[]).includes(trimmed)
+        ? trimmed
+        : FUZZY_CONDITIONS[trimmed.toLowerCase()] || "Good";
+      setCondition(resolved);
+    }
+    if (data.category && (ITEM_TYPES as readonly string[]).includes(data.category)) setItemType(data.category);
+    if (data.originalPrice) {
+      const mapped = mapOriginalPrice(data.originalPrice);
+      if (mapped) setOriginalValue(mapped);
+    }
+  }
+
+  function clearAiFields() {
+    setName("");
+    setDescription("");
+    setCondition("");
+    setItemType("");
+    setOriginalValue("");
+    setBrand("");
+  }
+
+  async function handleAiAutofill() {
+    const urls = photoDataUrls();
+    if (urls.length === 0) {
+      Alert.alert("ShareSmart Scan", "Add a photo from your library or camera first.");
+      setAiScanEnabled(false);
+      return;
+    }
+    // Names OpenAI and what is shared before the first photo leaves the device.
+    if (!(await ensureAiConsent("listing_autofill"))) {
+      setAiScanEnabled(false);
+      return;
+    }
+    setIsAiGenerating(true);
+    try {
+      const res = await apiRequest("POST", "/api/listings/ai-generate", { imageDataUrls: urls });
+      const data = await res.json();
+      applyAiData(data);
+      if (data.catalogMatch?.msrp > 0) {
+        const mapped = mapOriginalPrice(String(data.catalogMatch.msrp));
+        if (mapped) setOriginalValue(mapped);
+      }
+      Alert.alert("Listing details generated", "Review and edit before publishing.");
+    } catch {
+      Alert.alert("Couldn't generate listing details. Try again.");
+      setAiScanEnabled(false);
+    } finally {
+      setIsAiGenerating(false);
+    }
+  }
+
+  const hasLocation = !!postalCode.trim() || !!coords;
+  const errors: Record<string, string> = {};
+  if (!name.trim()) errors.name = "Name is required";
+  if (!itemType) errors.itemType = "Item type is required";
+  if (description.trim().length < 10) errors.description = "Please provide a detailed description";
+  if (!originalValue) errors.originalValue = "Original value is required";
+  if (!condition) errors.condition = "Condition is required";
+  if (photos.length === 0) errors.photos = "Please add at least one photo";
+  if (!Object.values(modes).some(Boolean)) errors.modes = "Please select at least one option";
+  if (!hasLocation) errors.location = "Location is required - please enter a postal code";
+  if (availability === "custom" && (availableFrom && !DATE_RE.test(availableFrom) || availableTo && !DATE_RE.test(availableTo))) {
+    errors.dates = "Use the format YYYY-MM-DD";
+  }
+
   const analyzeMutation = useMutation({
     mutationFn: async (assets: ImagePicker.ImagePickerAsset[]) => {
       // The photos go to OpenAI: ask first. Without agreement SmartScan is unavailable and the listing is filled in by hand.
@@ -549,6 +875,7 @@ export default function ShareScreen() {
     },
     onSuccess: ({ analysis }, assets) => {
       resetForm();
+      setIsFromImport(true);
       setPhotos([assets[0]]);
       setName(analysis.name || "");
       setDescription(analysis.description || "");
@@ -584,15 +911,8 @@ export default function ShareScreen() {
 
   const createItemMutation = useMutation({
     mutationFn: async () => {
-      if (!name.trim()) throw new Error("Please give your item a name");
-      if (!description.trim()) throw new Error("Please add a short description");
-      if (!itemType) throw new Error("Please choose a category");
-      if (!condition) throw new Error("Please choose a condition");
-      if (!originalValue) throw new Error("Please choose an approximate value");
-      if (photos.length === 0) throw new Error("Please add at least one photo");
-      if (!Object.values(modes).some(Boolean)) {
-        throw new Error("Please select at least one sharing option");
-      }
+      const firstError = Object.values(errors)[0];
+      if (firstError) throw new Error(firstError);
 
       const formData = new FormData();
       formData.append("name", name.trim());
@@ -600,18 +920,35 @@ export default function ShareScreen() {
       formData.append("itemType", itemType);
       formData.append("category", itemType);
       formData.append("condition", condition);
-      const CONDITION_RATING_MAP: Record<string, number> = {
-        "New / Like New": 10,
-        "Good": 7,
-        "Fair": 5,
-        "Well Loved": 3,
-      };
-      const conditionRating = CONDITION_RATING_MAP[condition] ?? 7;
-      formData.append("conditionRating", String(conditionRating));
+      formData.append("conditionRating", String(CONDITION_RATING[condition] ?? 7));
       formData.append("originalValue", originalValue);
+      if (brand) formData.append("brand", brand);
       Object.entries(modes).forEach(([key, value]) => {
         formData.append(key, String(value));
       });
+      if (tier) formData.append("tier", String(tier));
+
+      if (postalCode.trim()) formData.append("postalCode", postalCode.trim());
+      if (coords) {
+        formData.append("latitude", String(coords.lat));
+        formData.append("longitude", String(coords.lon));
+      }
+
+      // Swapping: what the owner would like in return, and a heads-up when a match is listed.
+      if (modes.isSwappable && swapDesiredItem.trim()) {
+        formData.append("swapDesiredItem", swapDesiredItem.trim());
+        formData.append("swapNotifyOnMatch", "true");
+      }
+
+      if (!modes.isGift) {
+        if (availableFrom) formData.append("availableFromDate", availableFrom);
+        if (availableTo) formData.append("availableToDate", availableTo);
+      }
+
+      if (modes.isRentable) {
+        formData.append("dollarsPrice", String(rentalRate));
+        formData.append("rentalSecurityDeposit", String(rentalDeposit));
+      }
 
       await Promise.all(
         photos.map((photo, index) =>
@@ -935,11 +1272,13 @@ export default function ShareScreen() {
         <ScrollView
           contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + (isWeb ? 34 : 0) + 100 }]}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
-          {/* Photos */}
-          <View style={styles.field}>
-            <Text style={[styles.label, { color: colors.foreground }]}>
-              Photos <Text style={{ fontFamily: "Inter_400Regular", fontSize: 12, color: colors.mutedForeground }}>({photos.length}/5)</Text>
+          {/* Photos card */}
+          <View style={[wf.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[wf.heading, { color: colors.foreground }]}>Photos</Text>
+            <Text style={[wf.helper, { color: colors.mutedForeground }]}>
+              Minimum 1 photo required. AI needs it to valuate your item more accurately.
             </Text>
             {photos.length === 0 ? (
               <Pressable
@@ -947,182 +1286,413 @@ export default function ShareScreen() {
                 onPress={pickPhoto}
               >
                 <View style={styles.photoPlaceholder}>
-                  <Feather name="camera" size={28} color={colors.mutedForeground} />
-                  <Text style={[styles.photoText, { color: colors.mutedForeground }]}>Add up to 5 photos</Text>
+                  <Feather name="upload" size={28} color={colors.mutedForeground} />
+                  <Text style={[styles.photoText, { color: colors.mutedForeground }]}>Tap to upload photos</Text>
                 </View>
               </Pressable>
             ) : (
-              <View style={[styles.photoThumbRow, { backgroundColor: colors.muted, borderColor: colors.border }]}>
-                {photos.map((p, idx) => (
-                  <View key={p.assetId ?? p.uri} style={styles.photoThumbWrap}>
-                    <Image source={{ uri: p.uri }} style={styles.photoThumb} />
-                    <Pressable
-                      style={[styles.photoThumbRemove, { backgroundColor: colors.card }]}
-                      onPress={() => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
-                      hitSlop={6}
-                    >
-                      <Feather name="x" size={12} color={colors.foreground} />
-                    </Pressable>
-                  </View>
-                ))}
-                {photos.length < 5 && (
-                  <Pressable
-                    style={[styles.photoThumbAdd, { borderColor: colors.border }]}
-                    onPress={pickPhoto}
-                  >
-                    <Feather name="plus" size={20} color={colors.mutedForeground} />
-                  </Pressable>
-                )}
-              </View>
-            )}
-          </View>
-
-          <View style={styles.field}>
-            <Text style={[styles.label, { color: colors.foreground }]}>What are you sharing?</Text>
-            <TextInput
-              style={[styles.input, { borderColor: colors.border, color: colors.foreground, backgroundColor: colors.card }]}
-              placeholder="e.g. Cordless Drill"
-              placeholderTextColor={colors.mutedForeground}
-              value={name}
-              onChangeText={setName}
-            />
-          </View>
-
-          <View style={styles.field}>
-            <Text style={[styles.label, { color: colors.foreground }]}>Description</Text>
-            <TextInput
-              style={[
-                styles.input,
-                styles.textArea,
-                { borderColor: colors.border, color: colors.foreground, backgroundColor: colors.card },
-              ]}
-              placeholder="Tell neighbours a bit about it..."
-              placeholderTextColor={colors.mutedForeground}
-              value={description}
-              onChangeText={setDescription}
-              multiline
-              numberOfLines={4}
-            />
-          </View>
-
-          <View style={styles.field}>
-            <Text style={[styles.label, { color: colors.foreground }]}>Category</Text>
-            <View style={styles.chipRow}>
-              {ITEM_TYPES.map((type) => {
-                const active = itemType === type;
-                return (
-                  <Pressable
-                    key={type}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: active ? colors.primary : colors.muted,
-                        borderColor: active ? colors.primary : colors.border,
-                      },
-                    ]}
-                    onPress={() => setItemType(type)}
-                  >
-                    <Text style={[styles.chipText, { color: active ? colors.primaryForeground : colors.mutedForeground }]}>
-                      {type}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-
-          <View style={styles.field}>
-            <Text style={[styles.label, { color: colors.foreground }]}>Condition</Text>
-            <View style={styles.chipRow}>
-              {CONDITIONS.map((c) => {
-                const active = condition === c;
-                return (
-                  <Pressable
-                    key={c}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: active ? colors.primary : colors.muted,
-                        borderColor: active ? colors.primary : colors.border,
-                      },
-                    ]}
-                    onPress={() => setCondition(c)}
-                  >
-                    <Text style={[styles.chipText, { color: active ? colors.primaryForeground : colors.mutedForeground }]}>{c}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-
-          <View style={styles.field}>
-            <Text style={[styles.label, { color: colors.foreground }]}>Approximate value</Text>
-            <View style={styles.chipRow}>
-              {ORIGINAL_VALUES.map((v) => {
-                const active = originalValue === v;
-                return (
-                  <Pressable
-                    key={v}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: active ? colors.primary : colors.muted,
-                        borderColor: active ? colors.primary : colors.border,
-                      },
-                    ]}
-                    onPress={() => setOriginalValue(v)}
-                  >
-                    <Text style={[styles.chipText, { color: active ? colors.primaryForeground : colors.mutedForeground }]}>{v}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-
-          {/* ShareCoin tier preview */}
-          {originalValue && condition ? (() => {
-            const tier = calculateTier(originalValue, condition);
-            const weekly = TIER_WEEKLY_COINS[tier];
-            return (
-              <View style={[tp.row, { backgroundColor: "#f0fdfa", borderColor: "#2dd4bf" }]}>
-                <Text style={{ fontSize: 18 }}>🪙</Text>
-                <View style={{ flex: 1 }}>
-                  <Text style={[tp.title, { color: "#0f766e" }]}>
-                    ~{weekly} ShareCoins / week
-                  </Text>
-                  <Text style={[tp.sub, { color: "#0f766e" }]}>
-                    {TIER_NAMES[tier]}
+              <View style={{ gap: 12 }}>
+                <View style={wf.rowCenter}>
+                  <Feather name="check" size={16} color="#16a34a" />
+                  <Text style={{ color: "#16a34a", fontSize: 13, fontFamily: "Inter_500Medium" }}>
+                    {photos.length} photo{photos.length > 1 ? "s" : ""} added
                   </Text>
                 </View>
+                <View style={wf.thumbRow}>
+                  {photos.map((p, idx) => (
+                    <View key={p.assetId ?? p.uri} style={wf.thumbWrap}>
+                      <Image source={{ uri: p.uri }} style={wf.thumb} />
+                      <Pressable
+                        style={[styles.photoThumbRemove, { backgroundColor: colors.card }]}
+                        onPress={() => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                        hitSlop={6}
+                      >
+                        <Feather name="x" size={12} color={colors.foreground} />
+                      </Pressable>
+                      {idx === 0 ? (
+                        <View style={wf.firstBadge}>
+                          <Feather name="check" size={10} color="#fff" />
+                        </View>
+                      ) : null}
+                    </View>
+                  ))}
+                  {photos.length < 5 && (
+                    <Pressable style={[wf.thumbAdd, { borderColor: colors.border }]} onPress={pickPhoto}>
+                      <Feather name="plus" size={20} color={colors.mutedForeground} />
+                    </Pressable>
+                  )}
+                </View>
+                {!isFromImport ? (
+                  <View style={wf.scanRow}>
+                    <View style={[wf.rowCenter, { flex: 1 }]}>
+                      <Feather name="zap" size={16} color="#0d9488" />
+                      <View style={{ flex: 1 }}>
+                        <Text style={wf.scanTitle}>ShareSmart Scan</Text>
+                        <Text style={[wf.scanSub, { color: colors.mutedForeground }]}>Generate your listing with AI</Text>
+                      </View>
+                    </View>
+                    {isAiGenerating ? (
+                      <ActivityIndicator color="#14b8a6" />
+                    ) : (
+                      <Switch
+                        value={aiScanEnabled}
+                        onValueChange={(checked) => {
+                          setAiScanEnabled(checked);
+                          if (checked) handleAiAutofill();
+                          else clearAiFields();
+                        }}
+                        trackColor={{ true: WEB_GREEN }}
+                      />
+                    )}
+                  </View>
+                ) : null}
               </View>
-            );
-          })() : null}
+            )}
+            {showErrors && errors.photos ? <Text style={wf.error}>{errors.photos}</Text> : null}
+          </View>
 
-          <View style={styles.field}>
-            <Text style={[styles.label, { color: colors.foreground }]}>How do you want to share it?</Text>
-            <View style={styles.modeRow}>
-              {SHARE_MODES.map((m) => {
-                const active = modes[m.key];
-                return (
-                  <Pressable
-                    key={m.key}
-                    style={[
-                      styles.modeCard,
-                      {
-                        backgroundColor: active ? colors.accent : colors.card,
-                        borderColor: active ? colors.primary : colors.border,
-                      },
-                    ]}
-                    onPress={() => toggleMode(m.key)}
-                  >
-                    <Feather name={m.icon} size={20} color={active ? colors.primary : colors.mutedForeground} />
-                    <Text style={[styles.modeText, { color: active ? colors.primary : colors.mutedForeground }]}>
-                      {m.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+          {/* Details card */}
+          <View style={[wf.card, { backgroundColor: colors.card, borderColor: colors.border, gap: 20 }]}>
+            {/* What are you sharing? */}
+            <View style={{ gap: 12 }}>
+              <Text style={[wf.heading, { color: colors.foreground }]}>What are you sharing?</Text>
+              <TextInput
+                style={[styles.input, { borderColor: colors.border, color: colors.foreground, backgroundColor: colors.card }]}
+                placeholder="e.g., Baby Stroller, Power Drill..."
+                placeholderTextColor={colors.mutedForeground}
+                value={name}
+                onChangeText={setName}
+                onBlur={() => detectItemCategory(name)}
+              />
+              {showErrors && errors.name ? <Text style={wf.error}>{errors.name}</Text> : null}
+              <Pressable
+                style={[wf.select, { borderColor: colors.border, backgroundColor: colors.card }]}
+                onPress={() => setItemTypeVisible(true)}
+              >
+                <Text style={{ flex: 1, fontSize: 15, fontFamily: "Inter_400Regular", color: itemType ? colors.foreground : colors.mutedForeground }}>
+                  {itemType || "Item type"}
+                </Text>
+                <Feather name="chevron-down" size={18} color={colors.mutedForeground} />
+              </Pressable>
+              {showErrors && errors.itemType ? <Text style={wf.error}>{errors.itemType}</Text> : null}
             </View>
+
+            {/* Features and Details */}
+            <View style={[wf.section, { borderTopColor: colors.border }]}>
+              <Text style={[wf.heading, { color: colors.foreground }]}>Features and Details</Text>
+              <TextInput
+                style={[
+                  styles.input,
+                  styles.textArea,
+                  { borderColor: colors.border, color: colors.foreground, backgroundColor: colors.card },
+                ]}
+                value={description}
+                onChangeText={setDescription}
+                multiline
+                numberOfLines={4}
+              />
+              {showErrors && errors.description ? <Text style={wf.error}>{errors.description}</Text> : null}
+            </View>
+
+            {/* Original Price */}
+            <View style={[wf.section, { borderTopColor: colors.border }]}>
+              <Text style={[wf.heading, { color: colors.foreground }]}>Original Price</Text>
+              <View style={wf.grid4}>
+                {ORIGINAL_VALUES.map((v) => {
+                  const active = originalValue === v;
+                  return (
+                    <Pressable
+                      key={v}
+                      style={[wf.gridBtn, active ? wf.gridBtnActive : { backgroundColor: colors.card, borderColor: colors.border }]}
+                      onPress={() => setOriginalValue(v)}
+                    >
+                      <Text style={[wf.gridBtnText, { color: active ? "#000" : colors.foreground }]}>{v}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {showErrors && errors.originalValue ? <Text style={wf.error}>{errors.originalValue}</Text> : null}
+            </View>
+
+            {/* Condition */}
+            <View style={[wf.section, { borderTopColor: colors.border }]}>
+              <Text style={[wf.heading, { color: colors.foreground }]}>Condition</Text>
+              <View style={wf.grid4}>
+                {CONDITIONS.map((c) => {
+                  const active = condition === c;
+                  return (
+                    <Pressable
+                      key={c}
+                      style={[wf.gridBtn, active ? wf.gridBtnActive : { backgroundColor: colors.card, borderColor: colors.border }]}
+                      onPress={() => setCondition(c)}
+                    >
+                      <Text style={[wf.gridBtnText, { color: active ? "#000" : colors.foreground }]}>{c}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {showErrors && errors.condition ? <Text style={wf.error}>{errors.condition}</Text> : null}
+            </View>
+
+            {/* ShareCoin tier preview */}
+            {tier ? (
+              <View style={[wf.section, { borderTopColor: colors.border }]}>
+                <View style={[wf.tierBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                  <Text style={wf.tierSub}>{TIER_SUBTITLES[tier]}</Text>
+                  <View style={wf.rowCenter}>
+                    {isLoadingValuation ? <ActivityIndicator size="small" color="#2dd4bf" /> : null}
+                    <Text style={{ fontSize: 14 }}>🪙</Text>
+                    <Text style={[wf.tierValue, { color: colors.foreground }]}>
+                      {valuation && !isLoadingValuation
+                        ? Math.round(Number(valuation.shareCoinsValue))
+                        : TIER_WEEKLY_COINS[tier]}
+                    </Text>
+                    <Text style={{ fontSize: 12, color: colors.mutedForeground, fontFamily: "Inter_400Regular" }}>
+                      ShareCoins/week{isLoadingValuation ? " (calculating…)" : ""}
+                    </Text>
+                    {valuation && !isLoadingValuation ? (
+                      <View style={wf.rowCenter}>
+                        <Feather name="star" size={12} color="#fbbf24" />
+                        <Text style={{ fontSize: 12, color: "#f59e0b", fontFamily: "Inter_500Medium" }}>AI</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
+              </View>
+            ) : null}
+
+            {/* Location */}
+            <View style={wf.locationRow}>
+              <Text style={[wf.heading, { color: colors.foreground }]}>Location</Text>
+              <Pressable
+                style={[wf.pill, { borderColor: colors.border }]}
+                onPress={() => setLocationVisible(true)}
+              >
+                <Feather name="map-pin" size={14} color={colors.foreground} />
+                <Text style={{ fontSize: 13, color: colors.foreground, fontFamily: "Inter_500Medium" }} numberOfLines={1}>
+                  {locality || postalCode || "Set location"}
+                </Text>
+              </Pressable>
+            </View>
+            {showErrors && errors.location ? <Text style={wf.error}>{errors.location}</Text> : null}
+
+            {/* Neighbours can */}
+            <View style={[wf.section, { borderTopColor: colors.border }]}>
+              <View>
+                <Text style={[wf.heading, { color: colors.foreground }]}>Neighbours can</Text>
+                <Text style={[wf.helper, { color: colors.mutedForeground, marginTop: 2 }]}>Select one or more options</Text>
+              </View>
+              <View style={wf.grid2}>
+                {SHARE_MODES.map((m) => {
+                  const active = modes[m.key];
+                  const isGiftBtn = m.key === "isGift";
+                  const disabled = !isGiftBtn && modes.isGift;
+                  return (
+                    <Pressable
+                      key={m.key}
+                      disabled={disabled}
+                      style={[
+                        wf.modeBtn,
+                        active
+                          ? isGiftBtn
+                            ? { backgroundColor: "#ec4899", borderColor: "#ec4899" }
+                            : wf.gridBtnActive
+                          : { backgroundColor: colors.card, borderColor: colors.border },
+                        disabled ? { opacity: 0.5 } : null,
+                      ]}
+                      onPress={() => toggleMode(m.key)}
+                    >
+                      <Feather name={m.icon} size={16} color={active ? (isGiftBtn ? "#fff" : "#000") : colors.foreground} />
+                      <Text style={[wf.modeText, { color: active ? (isGiftBtn ? "#fff" : "#000") : colors.foreground }]}>{m.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {showErrors && errors.modes ? <Text style={wf.error}>{errors.modes}</Text> : null}
+
+              {(modes.isLendable || modes.isRentable || modes.isSwappable) && tier ? (
+                <View style={{ gap: 12, marginTop: 4 }}>
+                  {/* Borrow card */}
+                  {modes.isLendable ? (
+                    <View style={[wf.infoCard, { backgroundColor: "#f0fdfa", borderColor: "#ccfbf1" }]}>
+                      <View style={wf.rowCenter}>
+                        <Text style={{ fontSize: 14 }}>🪙</Text>
+                        <Text style={{ fontSize: 12, color: "#0f766e", fontFamily: "Inter_400Regular" }}>Borrow Rate</Text>
+                      </View>
+                      <Text style={wf.infoValue}>
+                        {valuation ? Math.round(Number(valuation.shareCoinsValue)) : isLoadingValuation ? "..." : TIER_WEEKLY_COINS[tier]}
+                        <Text style={{ fontFamily: "Inter_400Regular", color: "#000" }}> ShareCoins/week</Text>
+                      </Text>
+                      <View style={[wf.infoDivider, { borderTopColor: "#ccfbf1" }]}>
+                        <Text style={wf.infoLabel}>
+                          Trust Deposit:{" "}
+                          <Text style={wf.infoValueSm}>${Math.round(calculateSecurityDeposit(tier, originalValue, 0).baseDeposit)}</Text>
+                        </Text>
+                        <Text style={wf.infoNote}>Deposit varies by borrower's trust score</Text>
+                      </View>
+                    </View>
+                  ) : null}
+
+                  {/* Rental card */}
+                  {modes.isRentable ? (
+                    <View style={[wf.infoCard, { backgroundColor: "#ecfdf5", borderColor: "#d1fae5" }]}>
+                      <View style={wf.rowCenter}>
+                        <Feather name="dollar-sign" size={16} color="#059669" />
+                        <Text style={{ fontSize: 12, color: "#047857", fontFamily: "Inter_400Regular" }}>Rental Rate</Text>
+                      </View>
+                      <View style={wf.rowCenter}>
+                        <Text style={{ color: "#6b7280" }}>$</Text>
+                        <TextInput
+                          style={[wf.smallInput, { width: 64 }]}
+                          keyboardType="number-pad"
+                          value={rateInput !== null ? rateInput : String(rentalRate)}
+                          onFocus={() => setRateInput(String(rentalRate))}
+                          onChangeText={setRateInput}
+                          onBlur={() => {
+                            const val = parseInt(rateInput ?? "", 10);
+                            if (isNaN(val) || val < 1) setRateInput(null);
+                          }}
+                        />
+                        <Text style={{ fontSize: 12, color: "#6b7280" }}>/week</Text>
+                      </View>
+                      <Text style={wf.suggest}>
+                        AI Suggestion: ${marketPricing ? marketPricing.suggestedWeeklyRate : rentalCalc.weeklyRate}/wk
+                      </Text>
+                      <View style={[wf.infoDivider, { borderTopColor: "#d1fae5" }]}>
+                        <Text style={wf.infoLabel}>Security Deposit:</Text>
+                        <View style={wf.rowCenter}>
+                          <Text style={{ color: "#6b7280" }}>$</Text>
+                          <TextInput
+                            style={[wf.smallInput, { width: 80 }]}
+                            keyboardType="number-pad"
+                            value={depositInput !== null ? depositInput : String(rentalDeposit)}
+                            onFocus={() => setDepositInput(String(rentalDeposit))}
+                            onChangeText={setDepositInput}
+                            onBlur={() => {
+                              const val = parseInt(depositInput ?? "", 10);
+                              if (isNaN(val) || val < 0) setDepositInput(null);
+                            }}
+                          />
+                        </View>
+                        <Text style={wf.suggest}>
+                          AI Suggestion: ${marketPricing ? marketPricing.suggestedDeposit : rentalDepositCalc.deposit}
+                        </Text>
+                      </View>
+                      <View style={[wf.infoDivider, { borderTopColor: "#d1fae5", gap: 4 }]}>
+                        <View style={wf.feeRow}>
+                          <Text style={wf.feeLabel}>Platform fee</Text>
+                          <Text style={[wf.feeValue, { color: "#059669" }]}>0% for 2026</Text>
+                        </View>
+                        <View style={wf.feeRow}>
+                          <Text style={wf.feeLabel}>Multi-week (14–27 days)</Text>
+                          <Text style={[wf.feeValue, { color: "#0d9488" }]}>10% off</Text>
+                        </View>
+                        <View style={wf.feeRow}>
+                          <Text style={wf.feeLabel}>Monthly rate (28+ days)</Text>
+                          <Text style={[wf.feeValue, { color: "#0d9488" }]}>20% off</Text>
+                        </View>
+                      </View>
+                    </View>
+                  ) : null}
+
+                  {/* Swap card */}
+                  {modes.isSwappable ? (
+                    <View style={[wf.infoCard, { backgroundColor: "#e6fbf5", borderColor: "rgba(13,206,161,0.2)" }]}>
+                      <View style={wf.rowCenter}>
+                        <Feather name="repeat" size={16} color={WEB_GREEN} />
+                        <Text style={{ fontSize: 12, color: "#0BB88C", fontFamily: "Inter_400Regular" }}>Swap Value</Text>
+                      </View>
+                      <View style={wf.swapBadge}>
+                        <Text style={{ fontSize: 12, color: "#0f766e", fontFamily: "Inter_500Medium" }}>
+                          {TIER_SUBTITLES[tier]}: 🪙 {TIER_WEEKLY_COINS[tier]}
+                        </Text>
+                      </View>
+                      <Text style={[wf.suggest, { color: "#6b7280" }]}>ShareCoins cover the difference in value.</Text>
+                      <View style={[wf.infoDivider, { borderTopColor: "rgba(13,206,161,0.2)", gap: 8 }]}>
+                        <Text style={{ fontSize: 12, color: "#0BB88C", fontFamily: "Inter_400Regular" }}>
+                          What would you like to trade for?
+                        </Text>
+                        <TextInput
+                          style={[wf.smallInput, { width: "100%", paddingVertical: 8 }]}
+                          placeholder="e.g. baby monitor, stroller, or similar"
+                          placeholderTextColor="#9ca3af"
+                          value={swapDesiredItem}
+                          onChangeText={setSwapDesiredItem}
+                        />
+                        {swapDesiredItem ? (
+                          <View style={wf.rowCenter}>
+                            <Feather name="bell" size={14} color="#6b7280" />
+                            <Text style={{ flex: 1, fontSize: 12, color: "#6b7280" }}>
+                              You'll be notified when a matching item is listed
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
+
+            {/* Availability Period — not for gifts */}
+            {!modes.isGift ? (
+              <View style={[wf.section, { borderTopColor: colors.border }]}>
+                <Text style={[wf.heading, { color: colors.foreground }]}>Availability Period</Text>
+                <View style={wf.availRow}>
+                  {([{ key: "indefinitely", label: "Indefinitely" }, ...AVAILABILITY_OPTIONS] as { key: AvailabilityOption; label: string }[]).map((o) => {
+                    const active = availability === o.key;
+                    return (
+                      <Pressable
+                        key={o.key}
+                        style={[wf.availBtn, active ? { backgroundColor: colors.primary, borderColor: colors.primary } : { borderColor: colors.border }]}
+                        onPress={() => chooseAvailability(o.key)}
+                      >
+                        <Text style={{ fontSize: 13, fontFamily: "Inter_500Medium", color: active ? colors.primaryForeground : colors.foreground }}>
+                          {o.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <Pressable
+                  style={[wf.customBtn, availability === "custom" ? { backgroundColor: colors.primary } : null]}
+                  onPress={() => setAvailability("custom")}
+                >
+                  <Text style={{ fontSize: 12, fontFamily: "Inter_500Medium", color: availability === "custom" ? colors.primaryForeground : colors.mutedForeground }}>
+                    Custom dates
+                  </Text>
+                </Pressable>
+                {availability === "custom" ? (
+                  <View style={[wf.customBox, { borderColor: colors.border, backgroundColor: colors.muted }]}>
+                    <View style={{ flex: 1, gap: 6 }}>
+                      <Text style={[styles.label, { color: colors.foreground }]}>Available From</Text>
+                      <TextInput
+                        style={[styles.input, { borderColor: colors.border, color: colors.foreground, backgroundColor: colors.card }]}
+                        placeholder="YYYY-MM-DD"
+                        placeholderTextColor={colors.mutedForeground}
+                        value={availableFrom}
+                        onChangeText={setAvailableFrom}
+                        autoCapitalize="none"
+                        keyboardType="numbers-and-punctuation"
+                      />
+                    </View>
+                    <View style={{ flex: 1, gap: 6 }}>
+                      <Text style={[styles.label, { color: colors.foreground }]}>Available Until</Text>
+                      <TextInput
+                        style={[styles.input, { borderColor: colors.border, color: colors.foreground, backgroundColor: colors.card }]}
+                        placeholder="YYYY-MM-DD"
+                        placeholderTextColor={colors.mutedForeground}
+                        value={availableTo}
+                        onChangeText={setAvailableTo}
+                        autoCapitalize="none"
+                        keyboardType="numbers-and-punctuation"
+                      />
+                    </View>
+                  </View>
+                ) : null}
+                {showErrors && errors.dates ? <Text style={wf.error}>{errors.dates}</Text> : null}
+              </View>
+            ) : null}
           </View>
 
           <Pressable
@@ -1135,6 +1705,7 @@ export default function ShareScreen() {
                 ]);
                 return;
               }
+              setShowErrors(true);
               createItemMutation.mutate();
             }}
             disabled={createItemMutation.isPending}
@@ -1147,6 +1718,64 @@ export default function ShareScreen() {
           </Pressable>
         </ScrollView>
       )}
+
+      {/* Item type picker (the web form's Select) */}
+      <Modal visible={itemTypeVisible} transparent animationType="fade" onRequestClose={() => setItemTypeVisible(false)}>
+        <Pressable style={wf.overlay} onPress={() => setItemTypeVisible(false)}>
+          <View style={[wf.sheet, { backgroundColor: colors.card }]}>
+            {ITEM_TYPES.map((type) => (
+              <Pressable
+                key={type}
+                style={wf.sheetRow}
+                onPress={() => {
+                  setItemType(type);
+                  setItemTypeVisible(false);
+                }}
+              >
+                <Text style={{ flex: 1, fontSize: 15, color: colors.foreground, fontFamily: itemType === type ? "Inter_600SemiBold" : "Inter_400Regular" }}>
+                  {type}
+                </Text>
+                {itemType === type ? <Feather name="check" size={16} color={colors.primary} /> : null}
+              </Pressable>
+            ))}
+          </View>
+        </Pressable>
+      </Modal>
+
+      {/* Change location */}
+      <Modal visible={locationVisible} transparent animationType="fade" onRequestClose={() => setLocationVisible(false)}>
+        <Pressable style={wf.overlay} onPress={() => setLocationVisible(false)}>
+          <Pressable style={[wf.sheet, { backgroundColor: colors.card, gap: 14, padding: 18 }]} onPress={() => {}}>
+            <Text style={[wf.heading, { color: colors.foreground }]}>Change location</Text>
+            <Text style={[wf.helper, { color: colors.mutedForeground }]}>Search by city, neighbourhood or ZIP code.</Text>
+            <TextInput
+              style={[styles.input, { borderColor: colors.border, color: colors.foreground, backgroundColor: colors.card }]}
+              value={postalCode}
+              onChangeText={(text) => {
+                setPostalCode(text);
+                setCoords(null);
+                setLocality("");
+              }}
+              placeholder="Enter location"
+              placeholderTextColor={colors.mutedForeground}
+              autoCapitalize="characters"
+            />
+            <Pressable
+              style={[wf.outlineBtn, { borderColor: colors.border }]}
+              onPress={fillCurrentLocation}
+              disabled={isLoadingLocation}
+            >
+              <Feather name="map-pin" size={16} color={colors.foreground} />
+              <Text style={{ fontSize: 14, fontFamily: "Inter_500Medium", color: colors.foreground }}>
+                {isLoadingLocation ? "Getting Location..." : "Use Current Location"}
+              </Text>
+            </Pressable>
+            <Pressable style={[styles.submitBtn, { backgroundColor: colors.primary, marginTop: 0 }]} onPress={() => setLocationVisible(false)}>
+              <Text style={[styles.submitBtnText, { color: colors.primaryForeground }]}>Apply</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       {/* Wishlist match modal */}
       <MatchModal
@@ -1532,6 +2161,57 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontFamily: "Inter_600SemiBold",
   },
+});
+
+// Web-parity listing form
+const wf = StyleSheet.create({
+  card: { borderWidth: 1, borderRadius: 14, padding: 16, gap: 12 },
+  heading: { fontSize: 16, fontFamily: "Inter_600SemiBold" },
+  helper: { fontSize: 12, fontFamily: "Inter_400Regular" },
+  error: { fontSize: 13, fontFamily: "Inter_500Medium", color: "#dc2626" },
+  rowCenter: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
+  section: { gap: 12, borderTopWidth: 1, paddingTop: 16 },
+  thumbRow: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  thumbWrap: { width: 64, height: 64 },
+  thumb: { width: 64, height: 64, borderRadius: 8, borderWidth: 1, borderColor: "#e5e7eb" },
+  thumbAdd: { width: 64, height: 64, borderRadius: 8, borderWidth: 2, borderStyle: "dashed", alignItems: "center", justifyContent: "center" },
+  firstBadge: { position: "absolute", top: -4, left: -4, width: 16, height: 16, borderRadius: 8, backgroundColor: "#22c55e", alignItems: "center", justifyContent: "center" },
+  scanRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, padding: 12, borderRadius: 10, backgroundColor: "#f0fdfa" },
+  scanTitle: { fontSize: 14, fontFamily: "Inter_600SemiBold", color: "#1f2937" },
+  scanSub: { fontSize: 12, fontFamily: "Inter_400Regular" },
+  select: { flexDirection: "row", alignItems: "center", borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 13 },
+  grid4: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  gridBtn: { flexGrow: 1, flexBasis: "22%", minHeight: 48, borderWidth: 1, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 4, alignItems: "center", justifyContent: "center" },
+  gridBtnActive: { backgroundColor: "#0DCEA1", borderColor: "#0DCEA1" },
+  gridBtnText: { fontSize: 11, fontFamily: "Inter_500Medium", textAlign: "center" },
+  tierBox: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, gap: 2 },
+  tierSub: { fontSize: 10, fontFamily: "Inter_500Medium", color: "#0d9488" },
+  tierValue: { fontSize: 14, fontFamily: "Inter_700Bold" },
+  locationRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  pill: { flexDirection: "row", alignItems: "center", gap: 6, borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7, maxWidth: "60%" },
+  grid2: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  modeBtn: { flexGrow: 1, flexBasis: "45%", minHeight: 56, borderWidth: 1, borderRadius: 8, paddingVertical: 8, alignItems: "center", justifyContent: "center", gap: 4 },
+  modeText: { fontSize: 13, fontFamily: "Inter_500Medium" },
+  infoCard: { borderWidth: 1, borderRadius: 10, padding: 12, gap: 6 },
+  infoValue: { fontSize: 14, fontFamily: "Inter_600SemiBold", color: "#1f2937" },
+  infoValueSm: { fontSize: 12, fontFamily: "Inter_600SemiBold", color: "#1f2937" },
+  infoLabel: { fontSize: 12, fontFamily: "Inter_500Medium", color: "#374151" },
+  infoNote: { fontSize: 10, fontFamily: "Inter_400Regular", color: "#9ca3af", marginTop: 2 },
+  infoDivider: { borderTopWidth: 1, paddingTop: 8, marginTop: 4, gap: 2 },
+  smallInput: { borderWidth: 1, borderColor: "#e5e7eb", borderRadius: 6, paddingHorizontal: 6, paddingVertical: 4, fontSize: 14, fontFamily: "Inter_600SemiBold", color: "#1f2937", backgroundColor: "#fff" },
+  suggest: { fontSize: 10, fontFamily: "Inter_400Regular", color: "#047857" },
+  feeRow: { flexDirection: "row", justifyContent: "space-between" },
+  feeLabel: { fontSize: 12, color: "#4b5563", fontFamily: "Inter_400Regular" },
+  feeValue: { fontSize: 12, fontFamily: "Inter_500Medium" },
+  swapBadge: { alignSelf: "flex-start", borderWidth: 1, borderColor: "#0f766e", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
+  availRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  availBtn: { flexGrow: 1, borderWidth: 1, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 10, alignItems: "center" },
+  customBtn: { alignItems: "center", paddingVertical: 8, borderRadius: 8 },
+  customBox: { flexDirection: "row", gap: 12, padding: 12, borderWidth: 1, borderRadius: 10 },
+  overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", padding: 24 },
+  sheet: { width: "100%", maxWidth: 400, borderRadius: 16, overflow: "hidden" },
+  sheetRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 18, paddingVertical: 14 },
+  outlineBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderWidth: 1, borderRadius: 12, paddingVertical: 12 },
 });
 
 // Tier preview row

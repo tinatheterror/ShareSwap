@@ -68,7 +68,7 @@ interface ExtractedData {
   photoScores: number[];
 }
 
-const PLATFORMS = ["Facebook Marketplace", "Craigslist", "Poshmark", "OfferUp", "Karrot", "Any resale platform"];
+const PLATFORMS = ["Facebook Marketplace", "Craigslist", "Poshmark", "Kijiji", "Karrot"];
 
 let _uid = 0;
 const uid = () => String(++_uid);
@@ -179,7 +179,7 @@ function detectPhotoCrop(preview: string): Promise<NormCrop | null> {
       }
 
       // — Portrait phone screenshot (aspect ≤ 0.65) ——————————
-      // Facebook Marketplace, Poshmark, OfferUp: photo fills top ~45-55%
+      // Facebook Marketplace, Poshmark, Kijiji: photo fills top ~45-55%
       if (aspect <= 0.65) {
         const hCrop = findRowBoundary(0.05, 0.20);
         if (hCrop < 0.75) {

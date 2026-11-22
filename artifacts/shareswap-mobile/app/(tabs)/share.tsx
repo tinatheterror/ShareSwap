@@ -1136,7 +1136,7 @@ export default function ShareScreen() {
           </Text>
 
           <View style={im.platformRow}>
-            {["Facebook Marketplace", "Craigslist", "Poshmark", "OfferUp", "Karrot", "Any resale platform"].map(
+            {["Facebook Marketplace", "Craigslist", "Poshmark", "Kijiji", "Karrot"].map(
               (platform) => (
                 <View key={platform} style={[im.platformChip, { backgroundColor: "#f0fdfa", borderColor: "#99f6e4" }]}>
                   <Text style={[im.platformChipText, { color: "#0f766e" }]}>{platform}</Text>

@@ -86,7 +86,7 @@ async function newItem() {
 }
 
 const sendBorrow = (who: Client, itemId: number) =>
-  who.post(`/api/items/${itemId}/request`, { requestType: "BORROW", startDate: day(10), endDate: day(17), depositMethod: "in_person" });
+  who.post(`/api/items/${itemId}/request`, { requestType: "BORROW", startDate: day(10), endDate: day(17), depositMethod: "in_person", replacementValueAcknowledged: true });
 
 /** A pending borrow made straight in the database (so it exists even when sending one would be refused). */
 async function pendingBorrow(by: number, extra: Partial<typeof itemRequests.$inferInsert> = {}) {

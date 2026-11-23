@@ -11,6 +11,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Flag, Handshake } from "lucide-react";
 import { format } from "date-fns";
 import { useState } from "react";
+import { ProblemReportsAdmin } from "@/components/admin/problem-reports-admin";
 
 // Exchanges waiting for an admin's decision: disputes and exchanges flagged for review, oldest first. Deciding for the owner
 // means the handoff happened (the ShareCoins held for it move); deciding for the borrower/requester means it did not (they
@@ -120,6 +121,8 @@ export default function AdminHandoffDisputesPage() {
                         {row.proof.requester ? <p><span className="text-muted-foreground capitalize">{side}:</span> {row.proof.requester}</p> : null}
                       </div>
                     ) : null}
+
+                    <ProblemReportsAdmin requestId={row.id} />
 
                     <div>
                       <p className="text-sm font-medium mb-1">Messages ({row.messages.length})</p>

@@ -309,6 +309,21 @@ export default function ProfileScreen() {
             </View>
             <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
           </Pressable>
+
+          <View style={[styles.menuDivider, { backgroundColor: colors.border }]} />
+
+          <Pressable
+            style={styles.menuRow}
+            onPress={() => router.push("/help")}
+          >
+            <View style={[styles.menuIcon, { backgroundColor: colors.muted }]}>
+              <Feather name="help-circle" size={18} color={colors.mutedForeground} />
+            </View>
+            <View style={styles.menuTextGroup}>
+              <Text style={[styles.menuLabel, { color: colors.foreground }]}>Help & FAQ</Text>
+            </View>
+            <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
+          </Pressable>
         </View>
 
         {/* Verification Status card */}

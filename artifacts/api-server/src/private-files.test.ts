@@ -6,6 +6,7 @@ import { hashPassword } from "./auth.js";
 import { Client, startApp } from "./auth-test-client.js";
 import { allUploadedBy, privateTokenOf, readPrivateUpload } from "./private-files.js";
 import { deletePrivateFile } from "./storage.js";
+import { photoBytes } from "./test-images.js";
 
 const unique = `private-files-${Date.now()}`;
 const PASSWORD = "PrivateFiles!42";
@@ -16,7 +17,7 @@ const claimIds: number[] = [];
 
 const form = (bytes: string) => {
   const f = new FormData();
-  f.append("photo", new Blob([bytes], { type: "image/jpeg" }), "photo.jpg");
+  f.append("photo", new Blob([new Uint8Array(photoBytes(bytes))], { type: "image/jpeg" }), "photo.jpg");
   return f;
 };
 const upload = async (who: string, path: string, bytes: string) => {
@@ -89,7 +90,7 @@ test("a claim photo can be read by its uploader, the two parties of the claim an
   claimIds.push(claim.id);
   const read = await clients.borrower.get(url);
   assert.equal(read.status, 200, "the borrower the claim is against can see its evidence");
-  assert.equal(await read.text(), "claim-bytes");
+  assert.ok(Buffer.from(await read.arrayBuffer()).equals(photoBytes("claim-bytes")));
   assert.equal(read.headers.get("cache-control"), "private, no-store");
   assert.equal((await clients.stranger.get(url)).status, 404, "an unrelated member cannot");
   assert.equal((await new Client(server.baseUrl).get(url)).status, 401);

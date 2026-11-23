@@ -47,6 +47,7 @@ import { banUser, removeItem, restoreItem, unbanUser } from "../moderation-servi
 import { log } from "../vite";
 import multer from "multer";
 import { uploadToStorage } from "../storage";
+import { bufferToCleanDataUrl, sniffImageType, stripDataUrl, UnsupportedImageError } from "../image-metadata";
 import path from "path";
 import * as express from "express";
 import { connectCleanupFailures, itemConditionVerifications } from "@workspace/db";
@@ -63,6 +64,7 @@ import type { InsertItem } from "@workspace/db";
 import connectPgSimple from "connect-pg-simple";
 import { recommendationEngine } from "../recommendation-engine";
 import { addSimplifiedRoutes } from "../simplified-routes";
+import { addProblemReportRoutes } from "../problem-reports";
 import { installErrorHandlers } from "../friendly-errors";
 import { requireCurrentTerms } from "../terms-enforcement";
 import { hasAiConsent, registerAiConsentRoutes, requireAiConsent } from "../ai-consent";
@@ -218,6 +220,7 @@ import {
 } from "../trust-score-service";
 import { calculateAIValuation, getTierBand, type ItemValuationInput } from "../ai-valuation";
 import { calculateReplacementValueAndTier } from "../replacement-value";
+import { claimCeiling, retryAdditionalCharges } from "../non-return-recovery";
 import {
   OVERDUE_POLICY,
   claimAllowedAtStage,
@@ -3233,8 +3236,9 @@ export function registerRoutes(
       if (!hasAlreadyEarnedBonus && (await hasAiConsent(userId, "profile_photo_check"))) {
         try {
           // Use resolved buffer (from multipart or base64 JSON)
-          const base64Image = fileBuffer.toString("base64");
-          const mimeType = mimetype || "image/jpeg";
+          // The photo goes to OpenAI without its metadata (EXIF, GPS location).
+          const cleanDataUrl = bufferToCleanDataUrl(fileBuffer);
+          if (!cleanDataUrl) throw new Error("Profile photo is not a readable image");
 
           // Call GPT-4 Vision for face validation
           const OpenAI = (await import("openai")).default;
@@ -3275,15 +3279,14 @@ Respond with ONLY valid JSON in this exact format:
                   {
                     type: "image_url",
                     image_url: {
-                      url: `data:${mimeType};base64,${base64Image}`,
+                      url: cleanDataUrl,
                       detail: "auto"
                     }
                   }
                 ]
               }
             ],
-            max_tokens: 150,
-            temperature: 0.1
+            max_completion_tokens: 1200,
           });
 
           const content = response.choices[0]?.message?.content || "";
@@ -3383,7 +3386,7 @@ Respond with ONLY valid JSON in this exact format:
     }
   });
 
-  // SmartScan endpoints
+  // ShareScan endpoints
   app.get("/api/smartscan/usage", async (req, res) => {
     if (!req.isAuthenticated()) {
       return res.sendStatus(401);
@@ -3432,7 +3435,7 @@ Respond with ONLY valid JSON in this exact format:
         resetDate: resetDate.toISOString(),
       });
     } catch (error) {
-      console.error("Error fetching SmartScan usage:", error);
+      console.error("Error fetching ShareScan usage:", error);
       res.status(500).json({ error: "Failed to fetch usage data" });
     }
   });
@@ -3442,6 +3445,7 @@ Respond with ONLY valid JSON in this exact format:
       return res.sendStatus(401);
     }
 
+    let photoUrls: string[] = [];
     try {
       // Get user data
       const [user] = await db
@@ -3475,8 +3479,8 @@ Respond with ONLY valid JSON in this exact format:
 
         if (scansUsed >= 3) {
           return res.status(403).json({ 
-            error: "SmartScan limit reached",
-            message: "SmartScan limit reached. Upgrade to Premium for unlimited scans.",
+            error: "ShareScan limit reached",
+            message: "ShareScan limit reached. Upgrade to Premium for unlimited scans.",
           });
         }
       }
@@ -3487,7 +3491,16 @@ Respond with ONLY valid JSON in this exact format:
       }
 
       const files = req.files as Express.Multer.File[];
-      const photoUrls = files.map(f => `/uploads/${path.basename(f.path)}`);
+      // Uploads are held in memory (no file.path): store them (metadata removed on the way in) and return their URLs.
+      try {
+        photoUrls = await Promise.all(files.map((f) => uploadToStorage(f.buffer, f.originalname)));
+      } catch (storeError) {
+        if (storeError instanceof UnsupportedImageError) {
+          return res.status(400).json({ error: "The photos could not be read. Use JPEG, PNG, WebP or GIF images." });
+        }
+        console.error("ShareScan: could not store photos:", storeError);
+        return res.status(500).json({ error: "Failed to save photos" });
+      }
 
       // Initialize OpenAI client with Replit AI Integrations
       const openai = new OpenAI({
@@ -3496,19 +3509,12 @@ Respond with ONLY valid JSON in this exact format:
       });
 
       // Prepare images for OpenAI Vision API
-      const fs = await import('fs/promises');
-      const imageContents = await Promise.all(
-        files.map(async (file) => {
-          const buffer = await fs.readFile(file.path);
-          const base64 = buffer.toString('base64');
-          return {
-            type: "image_url" as const,
-            image_url: {
-              url: `data:${file.mimetype};base64,${base64}`,
-            },
-          };
-        })
-      );
+      // Uploads are held in memory (multer.memoryStorage), and go to OpenAI without their metadata (EXIF, GPS location).
+      const imageContents = files
+        .map((file) => bufferToCleanDataUrl(file.buffer))
+        .filter((url): url is string => !!url)
+        .map((url) => ({ type: "image_url" as const, image_url: { url } }));
+      if (imageContents.length === 0) return res.status(400).json({ error: "The photos could not be read. Use JPEG, PNG, WebP or GIF images." });
 
       // Call GPT-4 Vision API
       const completion = await openai.chat.completions.create({
@@ -3550,8 +3556,7 @@ IMPORTANT: For luxury designer items, do NOT undervalue. A genuine Chanel purse 
             ],
           },
         ],
-        max_tokens: 500,
-        temperature: 0.3,
+        max_completion_tokens: 4000,
       });
 
       // Parse AI response
@@ -3612,9 +3617,6 @@ IMPORTANT: For luxury designer items, do NOT undervalue. A genuine Chanel purse 
       console.error("Error analyzing images:", error);
       
       // Fallback to basic response if AI fails (don't charge the user)
-      const files = req.files as Express.Multer.File[];
-      const photoUrls = files ? files.map(f => `/uploads/${path.basename(f.path)}`) : [];
-      
       res.json({
         success: true,
         analysis: {
@@ -3646,10 +3648,18 @@ IMPORTANT: For luxury designer items, do NOT undervalue. A genuine Chanel purse 
         baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
       });
 
-      const imageContents = (imageDataUrls as string[]).slice(0, 3).map((url) => ({
-        type: "image_url" as const,
-        image_url: { url },
-      }));
+      // Only photos with their metadata (EXIF, GPS location) removed leave the server.
+      const imageContents = (imageDataUrls as unknown[])
+        .slice(0, 3)
+        .map((url) => (typeof url === "string" ? stripDataUrl(url) : null))
+        .filter((url): url is string => !!url)
+        .map((url) => ({ type: "image_url" as const, image_url: { url } }));
+      if (imageContents.length === 0) {
+        console.warn("[ai-generate] no readable photo:", (imageDataUrls as unknown[]).map((u) => (typeof u === "string"
+          ? { head: u.slice(0, 40), length: u.length, type: (() => { try { return sniffImageType(Buffer.from(u.slice(u.indexOf(",") + 1), "base64")); } catch { return "err"; } })() }
+          : typeof u)));
+        return res.status(400).json({ error: "The photos could not be read. Use JPEG, PNG, WebP or GIF images." });
+      }
 
       const completion = await openai.chat.completions.create({
         model: "gpt-5",
@@ -3684,8 +3694,7 @@ Be accurate and practical. Always populate every field — never leave condition
             ...imageContents,
           ],
         }],
-        max_tokens: 600,
-        temperature: 0.2,
+        max_completion_tokens: 4800,
       });
 
       const aiResponse = completion.choices[0]?.message?.content;
@@ -3743,13 +3752,15 @@ Be accurate and practical. Always populate every field — never leave condition
         baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
       });
 
-      const imageContent = files.map(file => ({
-        type: 'image_url' as const,
-        image_url: {
-          url: `data:${file.mimetype || 'image/jpeg'};base64,${file.buffer.toString('base64')}`,
-          detail: 'high' as const,
-        },
-      }));
+      // Screenshots can carry metadata too: send them without it.
+      const imageContent = files
+        .map((file) => bufferToCleanDataUrl(file.buffer))
+        .filter((url): url is string => !!url)
+        .map((url) => ({
+          type: 'image_url' as const,
+          image_url: { url, detail: 'high' as const },
+        }));
+      if (imageContent.length === 0) return res.status(400).json({ error: 'The screenshots could not be read. Use JPEG, PNG, WebP or GIF images.' });
 
       const completion = await openai.chat.completions.create({
         model: 'gpt-5',
@@ -3796,7 +3807,7 @@ Return only the JSON object, no other text.`
             ]
           }
         ],
-        max_tokens: 1200,
+        max_completion_tokens: 9600,
       });
 
       const raw = completion.choices[0]?.message?.content || '';
@@ -4027,12 +4038,12 @@ Respond with ONLY the category name, nothing else.`
 
       if (rejectDisallowedText(res, { name: req.body.name, description: req.body.description, brand: req.body.brand, swapDesiredItem: req.body.swapDesiredItem })) return;
 
-      // Handle photos from SmartScan or manual upload
+      // Handle photos from ShareScan or manual upload
       let photoUrls: string[] = [];
       const wasSmartScanned = req.body.wasSmartScanned === "true";
       
       if (wasSmartScanned && req.body.smartScanPhotos) {
-        // Use SmartScan photos (already uploaded to object storage)
+        // Use ShareScan photos (already uploaded to object storage)
         photoUrls = JSON.parse(req.body.smartScanPhotos);
       } else if (req.body.existingPhotos) {
         // Re-use existing photo URLs (e.g. swap-prefill from received item)
@@ -4160,7 +4171,7 @@ Respond with ONLY the category name, nothing else.`
       console.log(`Replacement value: $${replacementValue} (AI: $${aiValuationResult.internalItemValue}, range midpoint: $${calculatedRV})`);
     } else {
       replacementValue = calculatedRV;
-      console.log(`Replacement value from ${rvSource === 'ai' ? 'SmartScan' : 'range midpoint'}: $${replacementValue}`);
+      console.log(`Replacement value from ${rvSource === 'ai' ? 'ShareScan' : 'range midpoint'}: $${replacementValue}`);
     }
 
     if (replacementValue !== null && replacementValue > 2000) {
@@ -6821,6 +6832,27 @@ Respond with ONLY the category name, nothing else.`
         .send("This item cannot be rented because it does not have a Replacement Value set.");
     }
 
+    // A borrow or rent request carries the borrower's acknowledgment of the maximum non-return charge, checked here and not only in the
+    // form: the maximum is recorded on the request from this moment, and with it the borrower's agreement that their saved card may be
+    // charged off-session, up to that maximum, if an approved claim for a non-returned item is above the deposit.
+    let nonReturnTerms: { maxLiabilityAmount: string; replacementValueAcknowledgedAt: Date; offSessionConsentAt: Date } | null = null;
+    if (requestType === "BORROW" || requestType === "RENT") {
+      const [standing] = await db.select({ restrictedAt: users.borrowingRestrictedAt }).from(users).where(eq(users.id, req.user.id)).limit(1);
+      if (standing?.restrictedAt) {
+        return res.status(403).json({ error: "You can't send borrow or rent requests until an unpaid claim amount is resolved. Please contact support.", code: "BORROWING_RESTRICTED" });
+      }
+      if (Number(item.replacementValue) > 0) {
+        if (req.body.replacementValueAcknowledged !== true) {
+          return res.status(400).json({
+            error: "Please confirm the maximum charge if the item is not returned before sending this request.",
+            code: "REPLACEMENT_VALUE_ACK_REQUIRED",
+          });
+        }
+        const now = currentTime();
+        nonReturnTerms = { maxLiabilityAmount: Number(item.replacementValue).toFixed(2), replacementValueAcknowledgedAt: now, offSessionConsentAt: now };
+      }
+    }
+
     // ShareCoins: a borrow is paid by the requester; a swap's difference by whichever side's items are worth less. The
     // requester is checked only if they would pay (the Not Enough ShareCoins modal); if the owner would pay, the request
     // goes through and the owner's balance is never looked at here: they are checked when they accept.
@@ -6858,6 +6890,7 @@ Respond with ONLY the category name, nothing else.`
         deliveryMethod: validatedDeliveryMethod,
         depositMethod: validatedDepositMethod,
         deliveryConfirmed: false,
+        ...(nonReturnTerms ?? {}),
         ...(requestType === "SWAP" && Array.isArray(swapOfferedItemIds) && swapOfferedItemIds.length > 0
           ? { swapOfferedItemIds: swapOfferedItemIds.map(Number) }
           : {}),
@@ -10522,6 +10555,8 @@ Respond with ONLY the category name, nothing else.`
       const isOwner = request.items.ownerId === req.user.id;
       const isRequester = request.item_requests.requesterId === req.user.id;
       if (!isOwner && !isRequester) return res.status(403).json({ error: "Unauthorized" });
+      // A gift has no dispute flow: problems with a gift go through Report user / block.
+      if (String(request.item_requests.requestType).toUpperCase() === "GIFT") return res.status(400).json({ error: "Problems with a gift are reported with Report user.", code: "GIFT_NOT_SUPPORTED" });
       if (!["ACCEPTED", "DEPOSIT_CONFIRMED"].includes(request.item_requests.status)) {
         return res.status(400).json({ error: "A problem can only be reported before the handoff is confirmed" });
       }
@@ -11126,6 +11161,7 @@ Respond with ONLY the category name, nothing else.`
   privateUpload("/api/uploads/dispute-photo", "return_dispute", "Return dispute photo");
   privateUpload("/api/uploads/dispute-evidence", "dispute_evidence", "Dispute evidence");
   privateUpload("/api/uploads/claim-evidence", "claim_evidence", "Claim evidence");
+  addProblemReportRoutes(app, { csrfProtection, upload, requireAdmin, rejectIfHandoffWindowClosed });
 
   const servePrivateFile: express.RequestHandler = async (req, res) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
@@ -11942,7 +11978,7 @@ Respond with ONLY the category name, nothing else.`
     try {
       const claim = await db.transaction(async tx => {
         await tx.execute(sql`SELECT 1 FROM ${itemRequests} WHERE ${itemRequests.id} = ${requestId} FOR UPDATE`);
-        const [row] = await tx.select({ ownerId: items.ownerId, borrowerId: itemRequests.requesterId, deposit: itemRequests.trustDepositAmount, endDate: itemRequests.endDate, returnDeadlineAt: itemRequests.returnDeadlineAt, pi: itemRequests.depositPaymentIntentId, depositMethod: itemRequests.depositMethod, depositStatus: itemRequests.depositStatus, depositOperation: itemRequests.depositRenewalStatus, stage: itemRequests.overdueStage, expires: itemRequests.depositAuthorizationExpiresAt })
+        const [row] = await tx.select({ ownerId: items.ownerId, borrowerId: itemRequests.requesterId, deposit: itemRequests.trustDepositAmount, maxLiability: itemRequests.maxLiabilityAmount, endDate: itemRequests.endDate, returnDeadlineAt: itemRequests.returnDeadlineAt, pi: itemRequests.depositPaymentIntentId, depositMethod: itemRequests.depositMethod, depositStatus: itemRequests.depositStatus, depositOperation: itemRequests.depositRenewalStatus, stage: itemRequests.overdueStage, expires: itemRequests.depositAuthorizationExpiresAt })
           .from(itemRequests).innerJoin(items, eq(items.id, itemRequests.itemId)).where(eq(itemRequests.id, requestId)).limit(1);
         if (!row) throw Object.assign(new Error("Request not found"), { status: 404 });
         if (row.ownerId !== req.user.id) throw Object.assign(new Error("Only the owner can open a claim"), { status: 403 });
@@ -11958,7 +11994,10 @@ Respond with ONLY the category name, nothing else.`
           throw Object.assign(new Error("Non-return claims require the item to be at least 24 hours overdue"), { status: 409 });
         if (!nonReturn && !claimAllowedAtStage(claimType, claimStage))
           throw Object.assign(new Error("Damage/missing claims require return review or the item to be at least 24 hours overdue"), { status: 409 });
-        if (requestedAmount > Number(row.deposit || 0)) throw Object.assign(new Error("Claim cannot exceed the security deposit"), { status: 400 });
+        // Damage, missing-parts and other claims are capped at the deposit. A non-return or lost claim may go up to the maximum the
+        // borrower acknowledged when they requested the item (the deposit is the ceiling when none was recorded).
+        const ceiling = claimCeiling(claimType, Number(row.deposit || 0), row.maxLiability != null ? Number(row.maxLiability) : null);
+        if (requestedAmount > ceiling) throw Object.assign(new Error(ceiling > Number(row.deposit || 0) ? "Claim cannot exceed the maximum non-return charge" : "Claim cannot exceed the security deposit"), { status: 400 });
         const [existing] = await tx.select({ id: securityClaims.id }).from(securityClaims).where(and(eq(securityClaims.requestId, requestId), inArray(securityClaims.status, ["OPEN", "CUSTOMER_RESPONSE_PENDING", "UNDER_REVIEW", "APPROVED", "PROCESSING"]))).limit(1);
         if (existing) throw Object.assign(new Error("An active claim already exists"), { status: 409 });
         const now = new Date();
@@ -12023,11 +12062,13 @@ Respond with ONLY the category name, nothing else.`
     // Never trust a client-side cap: the recorded deposit remains the maximum
     // protection available to an approved claim.
     if (approved) {
-      const [limit] = await db.select({ deposit: itemRequests.trustDepositAmount })
+      const [limit] = await db.select({ deposit: itemRequests.trustDepositAmount, maxLiability: itemRequests.maxLiabilityAmount, claimType: securityClaims.claimType })
         .from(securityClaims).innerJoin(itemRequests, eq(itemRequests.id, securityClaims.requestId))
         .where(eq(securityClaims.id, Number(req.params.id))).limit(1);
       if (!limit) return res.status(404).json({ error: "Claim not found" });
-      if (amount > Number(limit.deposit || 0)) return res.status(400).json({ error: "Approved amount cannot exceed the security deposit" });
+      const deposit = Number(limit.deposit || 0);
+      const ceiling = claimCeiling(limit.claimType, deposit, limit.maxLiability != null ? Number(limit.maxLiability) : null);
+      if (amount > ceiling) return res.status(400).json({ error: ceiling > deposit ? "Approved amount cannot exceed the maximum non-return charge" : "Approved amount cannot exceed the security deposit" });
     }
     if (approved) {
       // The deposit must really be charged before a claim can retain any of it.
@@ -12815,6 +12856,9 @@ Respond with ONLY the category name, nothing else.`
         onCompleted: runConfirmedReturnPostEffects,
         limit: 3,
       });
+      // Approved non-return claims whose charge above the deposit failed or was unconfirmed are tried again here.
+      const additional = await retryAdditionalCharges(stripe as any);
+      if (additional.checked > 0) console.info("[non-return-recovery] retried additional charges", additional);
       if (result.checked > 0) {
         console.info("[return-recovery] sweep finished", {
           checked: result.checked,
@@ -12865,6 +12909,7 @@ Respond with ONLY the category name, nothing else.`
         onCompleted: runConfirmedReturnPostEffects,
         limit: 3,
       });
+      await retryAdditionalCharges(stripe as any);
       return { checked, completed, pending };
     },
     runOverdueReminders: () => processReturnReminders(),

@@ -891,7 +891,7 @@ export function ItemRequestForm({
                         <span className="text-gray-600">
                           <span className="font-medium">Non-Return Charge</span>{" "}
                           <span className="italic">
-                            — Charged only if the item is not returned.
+                            — Only if the item is not returned and an approved claim is above your deposit. The deposit is applied first; the total never goes above ${(item as any).replacementValue}.
                           </span>
                         </span>
                       </div>
@@ -912,9 +912,11 @@ export function ItemRequestForm({
                           </FormControl>
                           <div className="space-y-1 leading-none">
                             <FormLabel className="text-xs font-normal cursor-pointer text-gray-700">
-                              I understand I may be charged up to $
-                              {(item as any).replacementValue} if I don't return
-                              the item.
+                              I understand that if I don't return the item, an
+                              approved claim can charge my saved card up to $
+                              {(item as any).replacementValue} in total (my
+                              deposit included), and I agree to that charge
+                              without needing to be present.
                             </FormLabel>
                           </div>
                         </FormItem>
@@ -952,7 +954,7 @@ export function ItemRequestForm({
                         <span className="text-gray-600">
                           <span className="font-medium">Non-Return Charge</span>{" "}
                           <span className="italic">
-                            — Charged only if the item is not returned.
+                            — Only if the item is not returned and an approved claim is above your deposit. The deposit is applied first; the total never goes above ${(item as any).replacementValue}.
                           </span>
                         </span>
                       </div>
@@ -973,9 +975,11 @@ export function ItemRequestForm({
                           </FormControl>
                           <div className="space-y-1 leading-none">
                             <FormLabel className="text-xs font-normal cursor-pointer text-gray-700">
-                              I understand I may be charged up to $
-                              {(item as any).replacementValue} only if the item
-                              is not returned.
+                              I understand that if I don't return the item, an
+                              approved claim can charge my saved card up to $
+                              {(item as any).replacementValue} in total (my
+                              deposit included), and I agree to that charge
+                              without needing to be present.
                             </FormLabel>
                           </div>
                         </FormItem>

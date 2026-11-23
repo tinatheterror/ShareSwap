@@ -19,7 +19,7 @@ import { apiGet, apiPost } from "@/lib/api";
 const FEATURES = {
   provider: "OpenAI",
   version: "v1",
-  features: [{ key: "smartscan", title: "SmartScan", purpose: "Identifies an item from photos.", shared: "The item photos you give SmartScan.", notShared: "Your name and email are never sent.", withoutConsent: "SmartScan is unavailable.", fallback: "unavailable" }],
+  features: [{ key: "smartscan", title: "ShareScan", purpose: "Identifies an item from photos.", shared: "The item photos you give ShareScan.", notShared: "Your name and email are never sent.", withoutConsent: "ShareScan is unavailable.", fallback: "unavailable" }],
 };
 
 let ensure: (feature: string, options?: { askOnce?: boolean }) => Promise<boolean>;
@@ -57,8 +57,8 @@ test("the prompt names OpenAI, what is shared and what happens without it; Allow
   await act(async () => { ensure("smartscan").then((v) => { result = v; }); });
   const sheet = text(tree);
   expect(sheet).toContain("OpenAI");
-  expect(sheet).toContain("The item photos you give SmartScan.");
-  expect(sheet).toContain("SmartScan is unavailable.");
+  expect(sheet).toContain("The item photos you give ShareScan.");
+  expect(sheet).toContain("ShareScan is unavailable.");
   expect(result).toBeUndefined();
   await act(async () => { find(tree, "ai-consent-allow").props.onPress(); });
   expect(apiPost).toHaveBeenCalledWith("/api/ai-consent", { feature: "smartscan" });

@@ -6,7 +6,7 @@ import { useColors } from "@/hooks/useColors";
 import { apiGet, apiPost } from "@/lib/api";
 import { openLegalLink, PRIVACY_URL } from "@/lib/legalLinks";
 
-export type AiFeature = { key: string; title: string; purpose: string; shared: string; notShared: string; withoutConsent: string; fallback: "unavailable" | "no-ai" };
+export type AiFeature = { key: string; title: string; purpose: string; shared: string; notShared: string; withoutConsent: string; fallback: "unavailable" | "no-ai"; prompt?: { title: string; intro: string; shared: string; notShared: string; avoid?: string; withoutConsent: string } };
 type AiFeatureList = { provider: string; version: string; features: AiFeature[] };
 type Options = { askOnce?: boolean };
 type AiConsentContextType = {
@@ -80,19 +80,39 @@ export function AiConsentProvider({ children }: { children: ReactNode }) {
         <View style={styles.backdrop}>
           {pending ? (
             <View testID="ai-consent" style={[styles.sheet, { backgroundColor: colors.background, paddingBottom: insets.bottom + 20 }]}>
-              <Text style={[styles.title, { color: colors.foreground }]}>{pending.feature.title} uses {pending.provider}</Text>
-              <Text style={[styles.body, { color: colors.mutedForeground }]}>{pending.feature.purpose}</Text>
-              <Text style={[styles.body, { color: colors.foreground }]}>
-                <Text style={styles.bold}>Shared with {pending.provider}: </Text>{pending.feature.shared}
-              </Text>
-              <Text style={[styles.body, { color: colors.mutedForeground }]}>{pending.feature.notShared}</Text>
-              <Text style={[styles.body, { color: colors.foreground }]}>
-                <Text style={styles.bold}>If you say no: </Text>{pending.feature.withoutConsent}
-              </Text>
-              <Text style={[styles.body, { color: colors.mutedForeground }]}>
-                You can change your mind any time in Settings under AI features. See our{" "}
-                <Text style={styles.link} accessibilityRole="link" onPress={() => openLegalLink(PRIVACY_URL)}>Privacy Policy</Text>.
-              </Text>
+              {pending.feature.prompt ? (
+                <>
+                  <Text style={[styles.title, { color: colors.foreground }]}>{pending.feature.prompt.title}</Text>
+                  <Text style={[styles.body, { color: colors.mutedForeground }]}>{pending.feature.prompt.intro}</Text>
+                  <Text style={[styles.body, { color: colors.foreground }]}>
+                    <Text style={styles.bold}>What's shared: </Text>{pending.feature.prompt.shared}
+                  </Text>
+                  <Text style={[styles.body, { color: colors.foreground }]}>
+                    <Text style={styles.bold}>Never shared: </Text>{pending.feature.prompt.notShared}
+                  </Text>
+                  {pending.feature.prompt.avoid ? <Text style={[styles.body, { color: colors.foreground }]}>{pending.feature.prompt.avoid}</Text> : null}
+                  <Text style={[styles.body, { color: colors.mutedForeground }]}>
+                    {pending.feature.prompt.withoutConsent} Change this anytime in Settings → AI features.{" "}
+                    <Text style={styles.link} accessibilityRole="link" onPress={() => openLegalLink(PRIVACY_URL)}>Privacy Policy</Text>
+                  </Text>
+                </>
+              ) : (
+                <>
+                  <Text style={[styles.title, { color: colors.foreground }]}>{pending.feature.title} uses {pending.provider}</Text>
+                  <Text style={[styles.body, { color: colors.mutedForeground }]}>{pending.feature.purpose}</Text>
+                  <Text style={[styles.body, { color: colors.foreground }]}>
+                    <Text style={styles.bold}>Shared with {pending.provider}: </Text>{pending.feature.shared}
+                  </Text>
+                  <Text style={[styles.body, { color: colors.mutedForeground }]}>{pending.feature.notShared}</Text>
+                  <Text style={[styles.body, { color: colors.foreground }]}>
+                    <Text style={styles.bold}>If you say no: </Text>{pending.feature.withoutConsent}
+                  </Text>
+                  <Text style={[styles.body, { color: colors.mutedForeground }]}>
+                    You can change your mind any time in Settings under AI features. See our{" "}
+                    <Text style={styles.link} accessibilityRole="link" onPress={() => openLegalLink(PRIVACY_URL)}>Privacy Policy</Text>.
+                  </Text>
+                </>
+              )}
               {error ? <Text testID="ai-consent-error" style={styles.error}>{error}</Text> : null}
               <Pressable testID="ai-consent-allow" accessibilityRole="button" disabled={saving} onPress={allow}
                 style={[styles.button, { backgroundColor: colors.primary, opacity: saving ? 0.6 : 1 }]}>

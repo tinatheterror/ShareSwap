@@ -5,6 +5,7 @@ import type { Express, Request, Response } from "express";
 import { randomBytes } from "crypto";
 import os from "os";
 import { isTestProcess } from "@workspace/db/test-database-guard";
+import { stripImageMetadata } from "./image-metadata";
 import { chooseStorage, TestStorageGuardError } from "./storage-guard";
 
 let client: Client | null = null;
@@ -64,6 +65,8 @@ export async function uploadToStorage(
   fileBuffer: Buffer,
   filename: string
 ): Promise<string> {
+  // Photos are stored without EXIF/GPS or other metadata (throws UnsupportedImageError for anything that is not a real image).
+  fileBuffer = stripImageMetadata(fileBuffer);
   const timestamp = Date.now();
   const ext = path.extname(filename);
   const baseName = path.basename(filename, ext).replace(/[^a-zA-Z0-9-_]/g, '_');
@@ -116,6 +119,7 @@ export const PRIVATE_PREFIX = "private/";
 const privateDir = !isTestProcess() ? "./private-uploads" : path.join(os.tmpdir(), "shareswap-test-private-uploads");
 
 export async function savePrivateFile(fileBuffer: Buffer, ext: string): Promise<string> {
+  fileBuffer = stripImageMetadata(fileBuffer);
   const key = `${PRIVATE_PREFIX}${randomBytes(16).toString("hex")}${ext}`;
   const storageClient = await getClient();
   if (storageClient) {

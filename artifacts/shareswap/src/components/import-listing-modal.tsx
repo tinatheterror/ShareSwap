@@ -18,7 +18,6 @@ import {
   X,
   Plus,
   Sparkles,
-  Pencil,
   ArrowLeft,
   ArrowRight,
   Crop as CropIcon,
@@ -68,7 +67,6 @@ interface ExtractedData {
   photoScores: number[];
 }
 
-const PLATFORMS = ["Facebook Marketplace", "Craigslist", "Poshmark", "Kijiji", "Karrot"];
 
 let _uid = 0;
 const uid = () => String(++_uid);
@@ -421,7 +419,6 @@ export function ImportListingModal({ isOpen, onClose }: ImportListingModalProps)
     navigate("/lend");
   };
 
-  const handleEnterManually = () => { handleClose(); navigate("/lend"); };
 
   const resetToUpload = () => {
     fileItems.forEach((f) => URL.revokeObjectURL(f.preview));
@@ -439,7 +436,7 @@ export function ImportListingModal({ isOpen, onClose }: ImportListingModalProps)
     : step === "done" ? "You can review and edit your listing form before publishing."
     : step === "scanning" ? ""
     : step === "error" ? "Something went wrong. Try uploading clearer screenshots."
-    : "Upload screenshots of your listing from any marketplace to generate a new listing.";
+    : "Upload screenshots of your listing from any marketplace to generate a new listing. Screenshots of the full listing page work best.";
 
   return (
     <Dialog open={isOpen} onOpenChange={handleClose}>
@@ -452,7 +449,7 @@ export function ImportListingModal({ isOpen, onClose }: ImportListingModalProps)
               <Sparkles className="h-5 w-5 text-teal-600" />
             </div>
             <DialogTitle className="text-xl font-bold">
-              {step === "cropping" ? "Crop Photo" : "Import Marketplace Listing"}
+              {step === "cropping" ? "Crop Photo" : "Import a Listing"}
             </DialogTitle>
           </div>
           {subtitleText && <DialogDescription className="text-sm text-muted-foreground">{subtitleText}</DialogDescription>}
@@ -461,12 +458,6 @@ export function ImportListingModal({ isOpen, onClose }: ImportListingModalProps)
         {/* ── Upload ─────────────────────────────────────── */}
         {step === "upload" && (
           <div className="space-y-4">
-            <div className="flex flex-wrap gap-1.5">
-              {PLATFORMS.map((p) => (
-                <span key={p} className="text-xs font-medium px-2.5 py-1 rounded-full bg-teal-50 text-teal-700 border border-teal-100">{p}</span>
-              ))}
-            </div>
-
             <div
               onDragEnter={handleDragEnter} onDragLeave={handleDragLeave}
               onDragOver={handleDragOver} onDrop={handleDrop}
@@ -507,14 +498,9 @@ export function ImportListingModal({ isOpen, onClose }: ImportListingModalProps)
               )}
             </div>
 
-            <p className="text-xs text-muted-foreground text-center">Screenshots of the full listing page work best.</p>
-
             <div className="space-y-2">
               <Button onClick={handleScan} disabled={fileItems.length === 0} className="w-full h-12 text-white font-semibold text-base gap-2" style={{ backgroundColor: "#0DCEA1" }}>
                 <Sparkles className="h-4 w-4" /> Scan listing
-              </Button>
-              <Button variant="ghost" onClick={handleEnterManually} className="w-full h-10 text-muted-foreground gap-2">
-                <Pencil className="h-4 w-4" /> Enter manually instead
               </Button>
             </div>
           </div>
@@ -653,9 +639,6 @@ export function ImportListingModal({ isOpen, onClose }: ImportListingModalProps)
             <div className="space-y-2">
               <Button onClick={resetToUpload} className="w-full h-12 text-white font-semibold gap-2" style={{ backgroundColor: "#0DCEA1" }}>
                 <Upload className="h-4 w-4" /> Try different screenshots
-              </Button>
-              <Button variant="ghost" onClick={handleEnterManually} className="w-full h-10 text-muted-foreground gap-2">
-                <Pencil className="h-4 w-4" /> Enter manually instead
               </Button>
             </div>
           </div>

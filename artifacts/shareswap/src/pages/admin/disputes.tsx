@@ -21,6 +21,7 @@ import { AlertTriangle, CheckCircle, Star, Package, User, DollarSign, Clock } fr
 import { format } from "date-fns";
 import { useState } from "react";
 import { CardDisputes } from "@/components/admin/card-disputes";
+import { ProblemReportsAdmin } from "@/components/admin/problem-reports-admin";
 
 interface Dispute {
   id: number;
@@ -254,6 +255,8 @@ export default function AdminDisputesPage() {
                     </div>
                   )}
                 </div>
+
+                <ProblemReportsAdmin requestId={d.id} />
 
                 {d.returnConditionNotes && d.returnConditionNotes !== d.returnDisputeReason && (
                   <div className="rounded-lg border border-gray-100 bg-gray-50 px-4 py-3 space-y-1">

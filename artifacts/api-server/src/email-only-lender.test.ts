@@ -146,7 +146,7 @@ test("an email-only lender accepts a borrow, confirms the handoff and confirms t
   itemIds.push(item.id);
 
   const requested = await borrower.post(`/api/items/${item.id}/request`, {
-    requestType: "BORROW", depositMethod: "in_person", startDate: "2026-10-03", endDate: "2026-10-06",
+    requestType: "BORROW", replacementValueAcknowledged: true, depositMethod: "in_person", startDate: "2026-10-03", endDate: "2026-10-06",
   });
   assert.equal(requested.status, 201, await requested.clone().text());
   const { id } = (await requested.json()) as { id: number };

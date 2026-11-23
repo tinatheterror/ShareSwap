@@ -16,6 +16,7 @@ import { alertDisputeDeadlines, completeRentalOperationally, DEPOSIT_UNCOLLECTIB
 import { reconcileClaimDeadlines } from "./security-claims-service.js";
 import { createRecoveryDebt, openDebtCents, openRecoveryDebtCents, payDebtsFromCredit, RecoveryDebtBlocksWithdrawal } from "./wallet-chargebacks.js";
 import { reservePayout } from "./rental-payout-service.js";
+import { photoBytes } from "./test-images.js";
 
 const unique = `platform-disputes-${Date.now()}`;
 const PASSWORD = "PlatformDisputes!42";
@@ -301,8 +302,8 @@ test("owner evidence: only the owner of the disputed rental can send it, input i
   for (const bad of [{}, { note: "  " }, { photoUrls: ["javascript:alert(1)"], note: "x" }, { photoUrls: ["//evil.example/x.jpg"] }, { photoUrls: ["/uploads/../etc"] }, { photoUrls: ["/uploads/handoff.jpg"], note: "x" }, { photoUrls: ["https://example.com/a.jpg"], note: "x" }, { photoUrls: Array(11).fill("/a.jpg") }, { note: 5 }, { note: "x".repeat(4001) }]) {
     assert.equal((await submitOwnerEvidence({ disputeId: id, userId: ownerId, ...bad })).status, "invalid", JSON.stringify(bad).slice(0, 60));
   }
-  const mine = await savePrivateUpload(ownerId, { buffer: Buffer.from("owner-photo"), originalname: "handoff.jpg" }, "dispute_evidence");
-  const theirs = await savePrivateUpload(borrowerId, { buffer: Buffer.from("borrower-photo"), originalname: "other.jpg" }, "dispute_evidence");
+  const mine = await savePrivateUpload(ownerId, { buffer: photoBytes("owner-photo"), originalname: "handoff.jpg" }, "dispute_evidence");
+  const theirs = await savePrivateUpload(borrowerId, { buffer: photoBytes("borrower-photo"), originalname: "other.jpg" }, "dispute_evidence");
   assert.equal((await submitOwnerEvidence({ disputeId: id, userId: ownerId, note: "x", photoUrls: [theirs] })).status, "invalid", "another member's upload cannot be attached");
   assert.equal((await submitOwnerEvidence({ disputeId: id, userId: ownerId, note: "Borrower signed for it in person.", photoUrls: [mine] })).status, "saved");
   assert.equal((await ownerEvidenceRequests(ownerId)).map((r) => r.disputeId).includes(id), false, "answered");
@@ -502,7 +503,7 @@ test("an admin can mark the rental operationally complete while the dispute stay
 // ── Evidence uploads are private and bound to the member who made them ──
 const photoForm = (bytes: string, name = "evidence.jpg", type = "image/jpeg") => {
   const form = new FormData();
-  form.append("photo", new Blob([bytes], { type }), name);
+  form.append("photo", new Blob([new Uint8Array(photoBytes(bytes))], { type }), name);
   return form;
 };
 const upload = async (client: Client, bytes: string) => {
@@ -523,7 +524,7 @@ test("evidence photos: the owner uploads, only the uploader and admins can read 
 
   const read = await owner.get(url);
   assert.equal(read.status, 200);
-  assert.equal(await read.text(), "private-bytes");
+  assert.ok(Buffer.from(await read.arrayBuffer()).equals(photoBytes("private-bytes")));
   assert.equal(read.headers.get("cache-control"), "private, no-store");
   assert.equal(read.headers.get("access-control-allow-origin"), null);
   assert.equal((await admin.get(url)).status, 200, "admins can read it");

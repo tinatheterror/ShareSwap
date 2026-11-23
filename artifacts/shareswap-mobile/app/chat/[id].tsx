@@ -31,6 +31,9 @@ import { PayDepositSheet } from "@/components/PayDepositSheet";
 import { PayRentalSheet } from "@/components/PayRentalSheet";
 import { HandoffSheet } from "@/components/HandoffSheet";
 import { ReturnConfirmationSheet } from "@/components/ReturnConfirmationSheet";
+import { ProblemReportSheet } from "@/components/ProblemReportSheet";
+import { ConditionPhotosSheet } from "@/components/ConditionPhotosSheet";
+import { problemReportKey, type ProblemReportState } from "@/lib/problemReports";
 import { PostReturnReviewSheet } from "@/components/PostReturnReviewSheet";
 import CounterProposalSheet, { type CounterPayload } from "@/components/CounterProposalSheet";
 import ExtensionSheet from "@/components/ExtensionSheet";
@@ -313,6 +316,13 @@ export default function ChatScreen() {
   const [showReturnSheet, setShowReturnSheet] = useState(false);
   const [showConfirmReturnSheet, setShowConfirmReturnSheet] = useState(false);
   const [showReviewSheet, setShowReviewSheet] = useState(false);
+  // Report a problem / add your side. The form opens only after the sheet that asked for it has finished closing (iOS drops a
+  // modal presented while another is dismissing), and the "Dispute opened" notice shows only after the form has closed.
+  const [showReportSheet, setShowReportSheet] = useState(false);
+  const [reportMode, setReportMode] = useState<"report" | "respond">("report");
+  const [reportWanted, setReportWanted] = useState<"report" | "respond" | null>(null);
+  const [reportDoneNotice, setReportDoneNotice] = useState<{ joined: boolean } | null>(null);
+  const [showConditionSheet, setShowConditionSheet] = useState(false);
   // The review is wanted as soon as the request completes, but it is shown only once the handoff sheet that completed it has finished
   // closing: iOS silently drops a modal presented while another is still dismissing, and nothing would present it again.
   const [reviewWanted, setReviewWanted] = useState(false);
@@ -380,6 +390,14 @@ export default function ChatScreen() {
     queryFn: () => apiGet<LifecycleData>(`/api/requests/${requestId}/lifecycle`),
     enabled: !!user && !!requestId,
     refetchInterval: user ? 8000 : false,
+  });
+
+  // The report-a-problem state: which reasons apply now, whether a dispute is open, and whether this person has answered it.
+  const { data: problemReport } = useQuery<ProblemReportState>({
+    queryKey: [...problemReportKey(request?.id ?? 0), request?.status ?? ""],
+    queryFn: () => apiGet<ProblemReportState>(`/api/requests/${requestId}/problem-report`),
+    enabled: !!user && !!requestId && !!request && request.requestType !== "GIFT",
+    refetchInterval: user ? 10000 : false,
   });
 
   // Extension queries — only active during an in-progress borrow
@@ -452,6 +470,31 @@ export default function ChatScreen() {
     }, 600);
     return () => clearTimeout(timer);
   }, [reviewWanted, showHandoffSheetOwner, showHandoffSheetBorrower]);
+
+  // Open the report form once nothing else is closing (the handoff and return sheets), then clear the request.
+  useEffect(() => {
+    if (!reportWanted || showHandoffSheetOwner || showHandoffSheetBorrower || showReturnSheet || showConfirmReturnSheet || showConditionSheet) return;
+    const timer = setTimeout(() => {
+      setReportMode(reportWanted);
+      setShowReportSheet(true);
+      setReportWanted(null);
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [reportWanted, showHandoffSheetOwner, showHandoffSheetBorrower, showReturnSheet, showConfirmReturnSheet, showConditionSheet]);
+
+  // "Dispute opened" (the existing notice) only after the report form has finished closing.
+  useEffect(() => {
+    if (!reportDoneNotice || showReportSheet) return;
+    const timer = setTimeout(() => {
+      const joined = reportDoneNotice.joined;
+      setReportDoneNotice(null);
+      Alert.alert(
+        joined ? "Your response was submitted" : "Dispute opened",
+        joined ? "Both sides will be reviewed." : "We've paused this transaction while both sides are reviewed.",
+      );
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [reportDoneNotice, showReportSheet]);
 
   const isOwner =
     lifecycle?.lifecycle.role === "owner" ||
@@ -987,6 +1030,17 @@ export default function ChatScreen() {
               </View>
             )}
           </View>
+        )}
+
+        {/* ── Report a problem: banner for the other person, "Under review", and the report button ── */}
+        {problemReport?.supported && (
+          <ProblemReportBlock
+            state={problemReport}
+            colors={colors}
+            onAddSide={() => { setReportMode("respond"); setShowReportSheet(true); }}
+            onReport={() => { setReportMode("report"); setShowReportSheet(true); }}
+            onConditionPhotos={() => setShowConditionSheet(true)}
+          />
         )}
 
         {/* ── Actions ── */}
@@ -1851,6 +1905,7 @@ export default function ChatScreen() {
           deliveryMethod={request.deliveryMethod}
           // Borrower has confirmed on their side — owner sees "borrower confirmed" state
           otherPartyConfirmed={request.borrowerConfirmedHandoff ?? false}
+          onReportProblem={() => { setShowHandoffSheetOwner(false); setReportWanted("report"); }}
         />
       )}
 
@@ -1867,7 +1922,31 @@ export default function ChatScreen() {
           deliveryMethod={request.deliveryMethod}
           // Owner has confirmed on their side — borrower sees "owner confirmed" state
           otherPartyConfirmed={request.ownerConfirmedHandoff ?? false}
+          onReportProblem={() => { setShowHandoffSheetBorrower(false); setReportWanted("report"); }}
         />
+      )}
+
+      {/* Report a problem / add your side: one shared form, the reasons come from the server for this type and stage */}
+      {request && problemReport?.supported && (
+        <ProblemReportSheet
+          visible={showReportSheet}
+          onClose={() => setShowReportSheet(false)}
+          onSubmitted={(result) => {
+            setShowReportSheet(false);
+            setReportDoneNotice(result);
+            invalidateAll();
+            qc.invalidateQueries({ queryKey: problemReportKey(request.id) });
+          }}
+          requestId={request.id}
+          reasons={problemReport.reasons}
+          noun={problemReport.noun ?? "transaction"}
+          mode={reportMode}
+        />
+      )}
+
+      {/* Optional pickup condition photos (borrow and rent) */}
+      {request && request.requestType !== "GIFT" && request.requestType !== "SWAP" && (
+        <ConditionPhotosSheet visible={showConditionSheet} onClose={() => setShowConditionSheet(false)} requestId={request.id} />
       )}
 
       {/* Counter-proposal sheet — BORROW/RENT: dates + deposit; SWAP: item picker + note */}
@@ -2043,6 +2122,60 @@ export default function ChatScreen() {
 
 
 // ── Card styles ───────────────────────────────────────────────────────────────
+/**
+ * Under the request card: "Under review" while a dispute is open; for the person who has not answered, the banner "A problem was
+ * reported. Add your side." (tap opens the same form); once answered, "Your response was submitted". Before any report, the
+ * "Report a problem" link at the return stage (the handoff/pickup one lives in the handoff sheet) and the optional pickup photos.
+ */
+function ProblemReportBlock({ state, colors, onAddSide, onReport, onConditionPhotos }: {
+  state: ProblemReportState;
+  colors: ReturnType<typeof useColors>;
+  onAddSide: () => void;
+  onReport: () => void;
+  onConditionPhotos: () => void;
+}) {
+  const dispute = state.dispute;
+  if (dispute) {
+    return (
+      <View style={{ paddingHorizontal: 12, paddingBottom: 12, gap: 8 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Feather name="alert-triangle" size={14} color="#c2410c" />
+          <Text style={{ color: "#c2410c", fontSize: 13, fontFamily: "Inter_600SemiBold" }}>Under review</Text>
+        </View>
+        {dispute.canRespond ? (
+          <Pressable
+            testID="add-your-side"
+            onPress={onAddSide}
+            style={{ backgroundColor: "#fff7ed", borderColor: "#fdba74", borderWidth: 1, borderRadius: 10, padding: 12, flexDirection: "row", alignItems: "center", gap: 8 }}
+          >
+            <Text style={{ color: "#9a3412", fontSize: 13, flex: 1 }}>A problem was reported. Add your side.</Text>
+            <Feather name="chevron-right" size={16} color="#9a3412" />
+          </Pressable>
+        ) : (
+          <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>Your response was submitted</Text>
+        )}
+      </View>
+    );
+  }
+  const showReport = state.canReport && state.stage === "return";
+  const showPhotos = !!state.conditionPhotos?.canAdd;
+  if (!showReport && !showPhotos) return null;
+  return (
+    <View style={{ paddingHorizontal: 12, paddingBottom: 12, gap: 6, alignItems: "center" }}>
+      {showPhotos && (
+        <Pressable onPress={onConditionPhotos} hitSlop={6}>
+          <Text style={{ color: colors.primary, fontSize: 12 }}>Add condition photos (optional)</Text>
+        </Pressable>
+      )}
+      {showReport && (
+        <Pressable testID="report-problem" onPress={onReport} hitSlop={6}>
+          <Text style={{ color: "#ef4444", fontSize: 12 }}>Report a problem</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
 function DepositEventCard({ eventType, metadata, content, isOwnerView, colors }: {
   eventType: "claim_opened" | "claim_resolved";
   metadata: Record<string, unknown>;

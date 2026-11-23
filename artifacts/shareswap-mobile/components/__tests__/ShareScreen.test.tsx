@@ -16,6 +16,7 @@ jest.mock("@expo/vector-icons", () => {
   const { View } = require("react-native");
   return { Feather: (props: object) => React.createElement(View, props) };
 });
+jest.mock("lucide-react-native", () => ({ Sparkles: () => null }));
 jest.mock("react-native-svg", () => ({ __esModule: true, default: "Svg", Path: "Path", Circle: "Circle", Rect: "Rect" }));
 jest.mock("@/hooks/useColors", () => ({
   useColors: () => ({ primary: "#0DCEA1", primaryForeground: "#000", foreground: "#111", mutedForeground: "#666", card: "#fff", muted: "#f5f5f5", border: "#ddd", background: "#fff", accent: "#eee" }),

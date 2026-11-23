@@ -6,7 +6,7 @@ const FEATURES = {
   provider: "OpenAI",
   version: "v1",
   features: [
-    { key: "smartscan", title: "SmartScan", purpose: "Identifies an item from photos.", shared: "The item photos you give SmartScan.", notShared: "Your name and email are never sent.", withoutConsent: "SmartScan is unavailable.", fallback: "unavailable" },
+    { key: "smartscan", title: "ShareScan", purpose: "Identifies an item from photos.", shared: "The item photos you give ShareScan.", notShared: "Your name and email are never sent.", withoutConsent: "ShareScan is unavailable.", fallback: "unavailable" },
   ],
 };
 const mocks = vi.hoisted(() => ({ user: null as any, apiRequest: vi.fn(), invalidateQueries: vi.fn(), toast: vi.fn() }));
@@ -47,9 +47,9 @@ describe("the AI consent prompt", () => {
     renderTrigger();
     fireEvent.click(screen.getByText("use"));
     const dialog = await screen.findByTestId("ai-consent-dialog");
-    expect(dialog.textContent).toContain("SmartScan uses OpenAI");
-    expect(dialog.textContent).toContain("The item photos you give SmartScan.");
-    expect(dialog.textContent).toContain("SmartScan is unavailable.");
+    expect(dialog.textContent).toContain("ShareScan uses OpenAI");
+    expect(dialog.textContent).toContain("The item photos you give ShareScan.");
+    expect(dialog.textContent).toContain("ShareScan is unavailable.");
     expect(results).toEqual([]);
     fireEvent.click(screen.getByTestId("ai-consent-allow"));
     await waitFor(() => expect(results).toEqual([true]));

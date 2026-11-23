@@ -143,6 +143,43 @@ export async function apiRequest(
   return res;
 }
 
+/**
+ * Uploads one file as multipart "photo" with real progress (fetch cannot report upload progress). Same CSRF handling as apiRequest:
+ * on a CSRF refusal the token is refreshed and the upload is retried once.
+ */
+export async function uploadFileWithProgress<T = any>(url: string, file: Blob, filename: string, onProgress?: (fraction: number) => void): Promise<T> {
+  await csrfTokenManager.ensureToken();
+  const attempt = (): Promise<{ status: number; text: string }> => new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader("x-app-version", "web");
+    const token = csrfTokenManager.getToken();
+    if (token) xhr.setRequestHeader("x-csrf-token", token);
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total); };
+    xhr.onload = () => resolve({ status: xhr.status, text: xhr.responseText });
+    xhr.onerror = () => reject(networkError());
+    xhr.onabort = () => reject(new Error("Upload cancelled"));
+    const form = new FormData();
+    form.append("photo", file, filename);
+    xhr.send(form);
+  });
+  let result = await attempt();
+  if (result.status === 403 && /csrf|token/i.test(result.text)) {
+    await csrfTokenManager.refreshToken();
+    result = await attempt();
+  }
+  if (result.status < 200 || result.status >= 300) {
+    const parsed = parseErrorBody(result.text);
+    const error = new Error(friendlyMessage(result.status, parsed)) as Error & { code?: string; status?: number };
+    error.code = parsed?.code as string | undefined;
+    error.status = result.status;
+    throw error;
+  }
+  onProgress?.(1);
+  return JSON.parse(result.text) as T;
+}
+
 type UnauthorizedBehavior = "returnNull" | "throw";
 export const getQueryFn: <T>(options: {
   on401: UnauthorizedBehavior;

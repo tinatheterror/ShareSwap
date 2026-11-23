@@ -229,6 +229,7 @@ async function createViaApi(requestType: string, startDate: string) {
     method: "POST",
     body: JSON.stringify({
       requestType,
+      replacementValueAcknowledged: true,
       startDate,
       endDate: "2026-10-20",
       deliveryMethod: "in_person",

@@ -1310,17 +1310,22 @@ export default function FAQPage() {
                       If a claim is opened, the deposit is charged to your card
                       while the claim is reviewed
                     </li>
-                    <li>The charged deposit is applied first</li>
                     <li>
-                      If needed, an additional charge may cover the remaining
-                      replacement value
+                      If the claim is approved, the deposit is applied first and
+                      any unused part is refunded
+                    </li>
+                    <li>
+                      Only if the approved amount is above your deposit, the
+                      rest is charged to the saved card you used, after the
+                      claim is approved
                     </li>
                     <li>
                       The{" "}
                       <span className="font-semibold">
                         total charge will never exceed
                       </span>{" "}
-                      the listed replacement value
+                      the maximum you acknowledged (the listed replacement
+                      value). It is a ceiling, not the amount charged by default
                     </li>
                   </ul>
                   <p className="text-sm text-gray-500">

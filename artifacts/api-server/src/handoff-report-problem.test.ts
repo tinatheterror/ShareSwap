@@ -122,7 +122,7 @@ after(async () => {
 
 const ROLES = [["owner", () => owner], ["requester", () => requester]] as const;
 
-for (const type of ["BORROW", "RENT", "SWAP", "GIFT"] as const) {
+for (const type of ["BORROW", "RENT", "SWAP"] as const) {
   for (const status of ["ACCEPTED", "DEPOSIT_CONFIRMED"] as const) {
     for (const [role, client] of ROLES) {
       test(`${type} ${status}: the ${role} reports a problem and it goes straight to HANDOFF_DISPUTED`, async () => {
@@ -144,6 +144,14 @@ for (const type of ["BORROW", "RENT", "SWAP", "GIFT"] as const) {
     }
   }
 }
+
+test("a gift has no dispute flow: the route refuses it and changes nothing", async () => {
+  const id = await seed({ requestType: "GIFT", status: "ACCEPTED" });
+  const res = await owner.post(`/api/requests/${id}/report-handoff-problem`, { description: "Nobody showed up" });
+  assert.equal(res.status, 400);
+  assert.equal(((await res.json()) as any).code, "GIFT_NOT_SUPPORTED");
+  assert.equal((await load(id)).status, "ACCEPTED");
+});
 
 test("only the two people on the request can report, and only before the handoff is confirmed", async () => {
   const stranger = await (async () => {

@@ -214,7 +214,7 @@ export default function HomePage() {
               <div>
                 <p className="font-semibold text-gray-900">List an item</p>
                 <p className="text-xs text-muted-foreground">
-                  Add item details or use ShareSmart Scan
+                  Add item details or use ShareScan
                 </p>
               </div>
             </button>

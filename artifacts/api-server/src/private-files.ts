@@ -1,7 +1,7 @@
 import path from "path";
 import { randomBytes } from "crypto";
 import { and, eq, or, sql } from "drizzle-orm";
-import { db, evidenceUploads, itemRequests, items, securityClaims } from "@workspace/db";
+import { db, disputePhotos, disputeStatements, disputes, evidenceUploads, itemRequests, items, securityClaims, transactionConditionPhotos } from "@workspace/db";
 import { readPrivateFile, savePrivateFile } from "./storage";
 
 /**
@@ -11,11 +11,13 @@ import { readPrivateFile, savePrivateFile } from "./storage";
  *   dispute_evidence  an owner's photos for a card dispute        readable by: the uploader, admins
  *   claim_evidence    photos for a security claim on a deposit    readable by: the uploader, the claim's owner and borrower, admins
  *   return_dispute    the photo with a "not as returned" report   readable by: the uploader, the rental's owner and borrower, admins
+ *   problem_report    photos on a problem-report statement        readable by: the uploader, the request's owner and requester, admins
+ *   condition_photo   the optional "before" photos at pickup      readable by: the uploader, the request's owner and requester, admins
  *
  * Each flow accepts only URLs of its own purpose that the submitting member uploaded. Listing and profile photos are public by design
  * and do not use this.
  */
-export const PRIVATE_FILE_PURPOSES = ["dispute_evidence", "claim_evidence", "return_dispute"] as const;
+export const PRIVATE_FILE_PURPOSES = ["dispute_evidence", "claim_evidence", "return_dispute", "problem_report", "condition_photo"] as const;
 export type PrivateFilePurpose = (typeof PRIVATE_FILE_PURPOSES)[number];
 
 export const PRIVATE_FILE_PREFIX = "/api/private-files/";
@@ -68,6 +70,22 @@ async function isParty(token: string, purpose: string, viewerId: number): Promis
   if (purpose === "return_dispute") {
     const rows = await db.select({ id: itemRequests.id }).from(itemRequests).innerJoin(items, eq(items.id, itemRequests.itemId))
       .where(and(or(eq(itemRequests.requesterId, viewerId), eq(items.ownerId, viewerId)), or(eq(itemRequests.returnDisputePhotoUrl, urls[0]), eq(itemRequests.returnDisputePhotoUrl, urls[1])))).limit(1);
+    return rows.length > 0;
+  }
+  if (purpose === "problem_report") {
+    const rows = await db.select({ id: disputePhotos.id }).from(disputePhotos)
+      .innerJoin(disputeStatements, eq(disputeStatements.id, disputePhotos.statementId))
+      .innerJoin(disputes, eq(disputes.id, disputeStatements.disputeId))
+      .innerJoin(itemRequests, eq(itemRequests.id, disputes.transactionId))
+      .innerJoin(items, eq(items.id, itemRequests.itemId))
+      .where(and(or(eq(itemRequests.requesterId, viewerId), eq(items.ownerId, viewerId)), eq(disputePhotos.url, urls[0]))).limit(1);
+    return rows.length > 0;
+  }
+  if (purpose === "condition_photo") {
+    const rows = await db.select({ id: transactionConditionPhotos.id }).from(transactionConditionPhotos)
+      .innerJoin(itemRequests, eq(itemRequests.id, transactionConditionPhotos.transactionId))
+      .innerJoin(items, eq(items.id, itemRequests.itemId))
+      .where(and(or(eq(itemRequests.requesterId, viewerId), eq(items.ownerId, viewerId)), eq(transactionConditionPhotos.url, urls[0]))).limit(1);
     return rows.length > 0;
   }
   return false;

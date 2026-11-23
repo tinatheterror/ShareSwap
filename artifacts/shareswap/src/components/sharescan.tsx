@@ -1,11 +1,11 @@
 import { Card } from "@/components/ui/card";
 import { Sparkles, Smartphone } from "lucide-react";
 
-interface SmartScanProps {
+interface ShareScanProps {
   onAnalysisComplete?: (analysis: any, photos: string[]) => void;
 }
 
-export function SmartScan({ onAnalysisComplete }: SmartScanProps) {
+export function ShareScan({ onAnalysisComplete }: ShareScanProps) {
   return (
     <Card className="p-4 bg-gradient-to-br from-teal-50 to-white border-2 border-teal-200">
       <div className="space-y-3">
@@ -15,7 +15,7 @@ export function SmartScan({ onAnalysisComplete }: SmartScanProps) {
           </div>
           <div>
             <h3 className="font-semibold text-base text-gray-900">
-              Smart Scan — Mobile-only
+              ShareScan — Mobile-only
             </h3>
           </div>
         </div>
@@ -34,7 +34,7 @@ export function SmartScan({ onAnalysisComplete }: SmartScanProps) {
 
         <div className="pt-3 border-t border-teal-200">
           <p className="text-xs font-medium text-gray-700 mb-2">
-            SmartScan features:
+            ShareScan features:
           </p>
           <ul className="text-xs text-gray-600 space-y-1">
             <li>✓ Auto-fill name, description, category & brand</li>

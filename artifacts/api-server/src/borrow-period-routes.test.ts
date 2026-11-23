@@ -195,6 +195,7 @@ test("initial BORROW requests accept exactly 12 months and reject anything longe
     method: "POST",
     body: JSON.stringify({
       requestType: "BORROW",
+      replacementValueAcknowledged: true,
       startDate: "2026-09-06",
       endDate: "2027-09-06",
       deliveryMethod: "in_person",
@@ -322,6 +323,7 @@ test("RENT, SWAP, and GIFT initial requests keep accepting dates over 12 months"
       method: "POST",
       body: JSON.stringify({
         requestType,
+        replacementValueAcknowledged: true,
         startDate: "2026-09-06",
         endDate: "2027-09-07",
         deliveryMethod: "in_person",

@@ -51,10 +51,16 @@ import { useColors } from "@/hooks/useColors";
 import { apiRequest } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { isLocked } from "@/lib/verificationCapabilities";
+import { Sparkles } from "lucide-react-native";
+import { ShareCoinIcon } from "@/components/ShareCoinIcon";
+import { ShareCoinValueCard } from "@/components/ShareCoinValueCard";
 import { HeartPeopleIcon } from "@/components/HeartPeopleIcon";
 import { NotificationBell } from "@/components/NotificationBell";
 import Svg, { Path, Circle, Rect } from "react-native-svg";
 import { useAiConsent } from "@/components/AiConsent";
+import { PhotoEditorModal } from "@/components/PhotoEditorModal";
+import { ReorderablePhotoGrid } from "@/components/ReorderablePhotoGrid";
+import { moveItem } from "@/lib/photoReorder";
 import { calculateRentalDeposit, calculateRentalRate } from "@/lib/rental-calculator";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
 
@@ -165,7 +171,7 @@ const VALUE_RANGE_MAP: Record<string, (typeof ORIGINAL_VALUES)[number]> = {
   "$5,000+": "$500–$2,000",
 };
 
-interface SmartScanAnalysis {
+interface ShareScanAnalysis {
   name: string;
   description: string;
   category: string;
@@ -453,7 +459,7 @@ function MatchModal({
                 ) : null}
               </View>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 10 }}>
-                <Text style={{ fontSize: 20 }}>🪙</Text>
+                <ShareCoinIcon size={20} />
                 <Text style={mm.coinsText}>Earn {coins} ShareCoins for helping!</Text>
               </View>
             </View>
@@ -503,6 +509,8 @@ export default function ShareScreen() {
   );
 
   const [photos, setPhotos] = useState<ImagePicker.ImagePickerAsset[]>([]);
+  const [editingPhotoIndex, setEditingPhotoIndex] = useState<number | null>(null);
+  const [photoDragging, setPhotoDragging] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [itemType, setItemType] = useState<string>("");
@@ -525,7 +533,10 @@ export default function ShareScreen() {
   const [availableFrom, setAvailableFrom] = useState("");
   const [availableTo, setAvailableTo] = useState("");
   const [rateInput, setRateInput] = useState<string | null>(null);
+  const [rateInputX, setRateInputX] = useState(0);
+  const [depositInputX, setDepositInputX] = useState(0);
   const [depositInput, setDepositInput] = useState<string | null>(null);
+  const [showSwapTooltip, setShowSwapTooltip] = useState(false);
   const [valuation, setValuation] = useState<{ shareCoinsValue: number; internalItemValue?: number } | null>(null);
   const [isLoadingValuation, setIsLoadingValuation] = useState(false);
   const [aiScanEnabled, setAiScanEnabled] = useState(false);
@@ -665,6 +676,7 @@ export default function ShareScreen() {
       base64: true,
       allowsMultipleSelection: true,
       selectionLimit: remaining,
+      presentationStyle: ImagePicker.UIImagePickerPresentationStyle.FULL_SCREEN,
     });
     if (!result.canceled && result.assets.length > 0) {
       setPhotos((prev) => [...prev, ...result.assets].slice(0, 5));
@@ -819,7 +831,7 @@ export default function ShareScreen() {
   async function handleAiAutofill() {
     const urls = photoDataUrls();
     if (urls.length === 0) {
-      Alert.alert("ShareSmart Scan", "Add a photo from your library or camera first.");
+      Alert.alert("ShareScan", "Add a photo from your library or camera first.");
       setAiScanEnabled(false);
       return;
     }
@@ -862,8 +874,8 @@ export default function ShareScreen() {
 
   const analyzeMutation = useMutation({
     mutationFn: async (assets: ImagePicker.ImagePickerAsset[]) => {
-      // The photos go to OpenAI: ask first. Without agreement SmartScan is unavailable and the listing is filled in by hand.
-      if (!(await ensureAiConsent("smartscan"))) throw Object.assign(new Error("SmartScan needs your permission to send photos to OpenAI."), { aiDeclined: true });
+      // The photos go to OpenAI: ask first. Without agreement ShareScan is unavailable and the listing is filled in by hand.
+      if (!(await ensureAiConsent("smartscan"))) throw Object.assign(new Error("ShareScan needs your permission to send photos to OpenAI."), { aiDeclined: true });
       const formData = new FormData();
       await Promise.all(
         assets.map((asset, i) =>
@@ -871,7 +883,7 @@ export default function ShareScreen() {
         ),
       );
       const res = await apiRequest("POST", "/api/smartscan/analyze", formData);
-      return res.json() as Promise<{ analysis: SmartScanAnalysis }>;
+      return res.json() as Promise<{ analysis: ShareScanAnalysis }>;
     },
     onSuccess: ({ analysis }, assets) => {
       resetForm();
@@ -903,6 +915,7 @@ export default function ShareScreen() {
       quality: 0.9,
       allowsMultipleSelection: true,
       selectionLimit: 5,
+      presentationStyle: ImagePicker.UIImagePickerPresentationStyle.FULL_SCREEN,
     });
     if (!result.canceled && result.assets.length > 0) {
       setImportPhotos((prev) => [...prev, ...result.assets].slice(0, 5));
@@ -1021,7 +1034,7 @@ export default function ShareScreen() {
             <View style={{ flex: 1 }}>
               <Text style={[cm.optTitle, { color: colors.foreground }]}>List an item</Text>
               <Text style={[cm.optSub, { color: colors.mutedForeground }]}>
-                Add item details or use ShareSmart Scan
+                Add item details or use ShareScan
               </Text>
             </View>
             <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
@@ -1127,23 +1140,13 @@ export default function ShareScreen() {
               minimumFontScale={0.5}
               ellipsizeMode="clip"
             >
-              Import Marketplace Listing
+              Import a Listing
             </Text>
           </View>
 
           <Text style={[im.subtitle, { color: colors.mutedForeground }]}>
-            Upload screenshots of your listing from any marketplace to generate a new listing.
+            Upload screenshots of your listing from any marketplace to generate a new listing. Screenshots of the full listing page work best.
           </Text>
-
-          <View style={im.platformRow}>
-            {["Facebook Marketplace", "Craigslist", "Poshmark", "Kijiji", "Karrot"].map(
-              (platform) => (
-                <View key={platform} style={[im.platformChip, { backgroundColor: "#f0fdfa", borderColor: "#99f6e4" }]}>
-                  <Text style={[im.platformChipText, { color: "#0f766e" }]}>{platform}</Text>
-                </View>
-              )
-            )}
-          </View>
 
           <Pressable
             style={[im.dropzone, { borderColor: colors.primary, backgroundColor: colors.muted }]}
@@ -1183,10 +1186,6 @@ export default function ShareScreen() {
             )}
           </Pressable>
 
-          <Text style={[im.helper, { color: colors.mutedForeground }]}>
-            Screenshots of the full listing page work best.
-          </Text>
-
           <Pressable
             style={[
               im.scanBtn,
@@ -1206,17 +1205,6 @@ export default function ShareScreen() {
                 <Text style={[im.scanBtnText, { color: colors.primaryForeground }]}>Scan listing</Text>
               </>
             )}
-          </Pressable>
-
-          <Pressable
-            style={im.manualLink}
-            onPress={() => {
-              resetForm();
-              setImportVisible(false);
-            }}
-          >
-            <Feather name="edit-2" size={14} color={colors.mutedForeground} />
-            <Text style={[im.manualLinkText, { color: colors.mutedForeground }]}>Enter manually instead</Text>
           </Pressable>
         </ScrollView>
       </View>
@@ -1248,6 +1236,16 @@ export default function ShareScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <PhotoEditorModal
+        photo={editingPhotoIndex !== null && photos[editingPhotoIndex] ? photos[editingPhotoIndex] : null}
+        onCancel={() => setEditingPhotoIndex(null)}
+        onSave={(edited) => {
+          const at = editingPhotoIndex;
+          setEditingPhotoIndex(null);
+          if (at === null) return;
+          setPhotos((prev) => prev.map((p, i) => (i === at ? { ...p, ...edited, fileName: undefined, mimeType: "image/jpeg" } : p)));
+        }}
+      />
       <View
         style={[
           styles.header,
@@ -1258,9 +1256,6 @@ export default function ShareScreen() {
           <Text style={[styles.title, { color: colors.foreground, flex: 1 }]}>Share an Item</Text>
           <NotificationBell />
         </View>
-        <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-          List something to lend, rent, swap, or gift
-        </Text>
       </View>
 
       {analyzeMutation.isPending ? (
@@ -1273,12 +1268,13 @@ export default function ShareScreen() {
           contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + (isWeb ? 34 : 0) + 100 }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          scrollEnabled={!photoDragging}
         >
           {/* Photos card */}
           <View style={[wf.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Text style={[wf.heading, { color: colors.foreground }]}>Photos</Text>
-            <Text style={[wf.helper, { color: colors.mutedForeground }]}>
-              Minimum 1 photo required. AI needs it to valuate your item more accurately.
+            <Text style={[wf.helper, { color: colors.mutedForeground, marginTop: -11 }]}>
+              Minimum 1 photo required
             </Text>
             {photos.length === 0 ? (
               <Pressable
@@ -1298,36 +1294,28 @@ export default function ShareScreen() {
                     {photos.length} photo{photos.length > 1 ? "s" : ""} added
                   </Text>
                 </View>
-                <View style={wf.thumbRow}>
-                  {photos.map((p, idx) => (
-                    <View key={p.assetId ?? p.uri} style={wf.thumbWrap}>
-                      <Image source={{ uri: p.uri }} style={wf.thumb} />
-                      <Pressable
-                        style={[styles.photoThumbRemove, { backgroundColor: colors.card }]}
-                        onPress={() => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
-                        hitSlop={6}
-                      >
-                        <Feather name="x" size={12} color={colors.foreground} />
+                <ReorderablePhotoGrid
+                  photos={photos.map((p) => ({ key: p.assetId ?? p.uri, uri: p.uri }))}
+                  onEdit={setEditingPhotoIndex}
+                  onRemove={(idx) => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                  onReorder={(from, to) => setPhotos((prev) => moveItem(prev, from, to))}
+                  onDragActive={setPhotoDragging}
+                  trailing={
+                    photos.length < 5 ? (
+                      <Pressable style={[wf.thumbAdd, { borderColor: colors.border }]} onPress={pickPhoto}>
+                        <Feather name="plus" size={20} color={colors.mutedForeground} />
                       </Pressable>
-                      {idx === 0 ? (
-                        <View style={wf.firstBadge}>
-                          <Feather name="check" size={10} color="#fff" />
-                        </View>
-                      ) : null}
-                    </View>
-                  ))}
-                  {photos.length < 5 && (
-                    <Pressable style={[wf.thumbAdd, { borderColor: colors.border }]} onPress={pickPhoto}>
-                      <Feather name="plus" size={20} color={colors.mutedForeground} />
-                    </Pressable>
-                  )}
-                </View>
+                    ) : null
+                  }
+                />
+              </View>
+            )}
                 {!isFromImport ? (
-                  <View style={wf.scanRow}>
+                  <View style={[wf.scanRow, { marginTop: 12 }, photos.length === 0 && { opacity: 0.5 }]}>
                     <View style={[wf.rowCenter, { flex: 1 }]}>
-                      <Feather name="zap" size={16} color="#0d9488" />
+                      <Sparkles size={16} color="#F97316" />
                       <View style={{ flex: 1 }}>
-                        <Text style={wf.scanTitle}>ShareSmart Scan</Text>
+                        <Text style={wf.scanTitle}>ShareScan</Text>
                         <Text style={[wf.scanSub, { color: colors.mutedForeground }]}>Generate your listing with AI</Text>
                       </View>
                     </View>
@@ -1335,6 +1323,7 @@ export default function ShareScreen() {
                       <ActivityIndicator color="#14b8a6" />
                     ) : (
                       <Switch
+                        disabled={photos.length === 0}
                         value={aiScanEnabled}
                         onValueChange={(checked) => {
                           setAiScanEnabled(checked);
@@ -1346,8 +1335,6 @@ export default function ShareScreen() {
                     )}
                   </View>
                 ) : null}
-              </View>
-            )}
             {showErrors && errors.photos ? <Text style={wf.error}>{errors.photos}</Text> : null}
           </View>
 
@@ -1437,27 +1424,14 @@ export default function ShareScreen() {
             {/* ShareCoin tier preview */}
             {tier ? (
               <View style={[wf.section, { borderTopColor: colors.border }]}>
-                <View style={[wf.tierBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                  <Text style={wf.tierSub}>{TIER_SUBTITLES[tier]}</Text>
-                  <View style={wf.rowCenter}>
-                    {isLoadingValuation ? <ActivityIndicator size="small" color="#2dd4bf" /> : null}
-                    <Text style={{ fontSize: 14 }}>🪙</Text>
-                    <Text style={[wf.tierValue, { color: colors.foreground }]}>
-                      {valuation && !isLoadingValuation
-                        ? Math.round(Number(valuation.shareCoinsValue))
-                        : TIER_WEEKLY_COINS[tier]}
-                    </Text>
-                    <Text style={{ fontSize: 12, color: colors.mutedForeground, fontFamily: "Inter_400Regular" }}>
-                      ShareCoins/week{isLoadingValuation ? " (calculating…)" : ""}
-                    </Text>
-                    {valuation && !isLoadingValuation ? (
-                      <View style={wf.rowCenter}>
-                        <Feather name="star" size={12} color="#fbbf24" />
-                        <Text style={{ fontSize: 12, color: "#f59e0b", fontFamily: "Inter_500Medium" }}>AI</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                </View>
+                <ShareCoinValueCard
+                  tier={tier}
+                  value={
+                    valuation && !isLoadingValuation
+                      ? Math.round(Number(valuation.shareCoinsValue))
+                      : TIER_WEEKLY_COINS[tier]
+                  }
+                />
               </View>
             ) : null}
 
@@ -1515,20 +1489,20 @@ export default function ShareScreen() {
                   {/* Borrow card */}
                   {modes.isLendable ? (
                     <View style={[wf.infoCard, { backgroundColor: "#f0fdfa", borderColor: "#ccfbf1" }]}>
-                      <View style={wf.rowCenter}>
-                        <Text style={{ fontSize: 14 }}>🪙</Text>
-                        <Text style={{ fontSize: 12, color: "#0f766e", fontFamily: "Inter_400Regular" }}>Borrow Rate</Text>
+                      <View style={[wf.rowCenter, { flexWrap: "wrap" }]}>
+                        <ShareCoinIcon size={14} />
+                        <Text style={{ fontSize: 14, color: "#0f766e", fontFamily: "Inter_700Bold" }}>Borrow Rate:</Text>
+                        <Text style={wf.infoValue}>
+                          {valuation ? Math.round(Number(valuation.shareCoinsValue)) : isLoadingValuation ? "..." : TIER_WEEKLY_COINS[tier]}
+                          <Text style={{ fontFamily: "Inter_400Regular", color: "#000" }}> ShareCoins<Text style={{ fontFamily: "Inter_300Light", fontSize: 12 }}>/week</Text></Text>
+                        </Text>
                       </View>
-                      <Text style={wf.infoValue}>
-                        {valuation ? Math.round(Number(valuation.shareCoinsValue)) : isLoadingValuation ? "..." : TIER_WEEKLY_COINS[tier]}
-                        <Text style={{ fontFamily: "Inter_400Regular", color: "#000" }}> ShareCoins/week</Text>
-                      </Text>
-                      <View style={[wf.infoDivider, { borderTopColor: "#ccfbf1" }]}>
+                      <View style={[wf.infoDivider, { borderTopColor: "#ccfbf1", paddingLeft: 20 }]}>
                         <Text style={wf.infoLabel}>
                           Trust Deposit:{" "}
                           <Text style={wf.infoValueSm}>${Math.round(calculateSecurityDeposit(tier, originalValue, 0).baseDeposit)}</Text>
                         </Text>
-                        <Text style={wf.infoNote}>Deposit varies by borrower's trust score</Text>
+                        <Text style={wf.infoNote} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>Amount varies based on borrower's trust score.</Text>
                       </View>
                     </View>
                   ) : null}
@@ -1536,14 +1510,13 @@ export default function ShareScreen() {
                   {/* Rental card */}
                   {modes.isRentable ? (
                     <View style={[wf.infoCard, { backgroundColor: "#ecfdf5", borderColor: "#d1fae5" }]}>
-                      <View style={wf.rowCenter}>
+                      <View style={[wf.rowCenter, { flexWrap: "wrap" }]}>
                         <Feather name="dollar-sign" size={16} color="#059669" />
-                        <Text style={{ fontSize: 12, color: "#047857", fontFamily: "Inter_400Regular" }}>Rental Rate</Text>
-                      </View>
-                      <View style={wf.rowCenter}>
+                        <Text style={{ fontSize: 14, color: "#047857", fontFamily: "Inter_700Bold" }}>Rental Rate:</Text>
                         <Text style={{ color: "#6b7280" }}>$</Text>
                         <TextInput
                           style={[wf.smallInput, { width: 64 }]}
+                          onLayout={(e) => setRateInputX(e.nativeEvent.layout.x)}
                           keyboardType="number-pad"
                           value={rateInput !== null ? rateInput : String(rentalRate)}
                           onFocus={() => setRateInput(String(rentalRate))}
@@ -1555,15 +1528,19 @@ export default function ShareScreen() {
                         />
                         <Text style={{ fontSize: 12, color: "#6b7280" }}>/week</Text>
                       </View>
-                      <Text style={wf.suggest}>
-                        AI Suggestion: ${marketPricing ? marketPricing.suggestedWeeklyRate : rentalCalc.weeklyRate}/wk
-                      </Text>
+                      <View style={[wf.suggestRow, { marginLeft: rateInputX }]}>
+                        <Sparkles size={12} color="#F97316" />
+                        <Text style={wf.suggestAi}>
+                          AI Suggestion: ${marketPricing ? marketPricing.suggestedWeeklyRate : rentalCalc.weeklyRate}/wk
+                        </Text>
+                      </View>
                       <View style={[wf.infoDivider, { borderTopColor: "#d1fae5" }]}>
-                        <Text style={wf.infoLabel}>Security Deposit:</Text>
                         <View style={wf.rowCenter}>
+                          <Text style={wf.infoLabel}>Security Deposit:</Text>
                           <Text style={{ color: "#6b7280" }}>$</Text>
                           <TextInput
                             style={[wf.smallInput, { width: 80 }]}
+                            onLayout={(e) => setDepositInputX(e.nativeEvent.layout.x)}
                             keyboardType="number-pad"
                             value={depositInput !== null ? depositInput : String(rentalDeposit)}
                             onFocus={() => setDepositInput(String(rentalDeposit))}
@@ -1574,9 +1551,12 @@ export default function ShareScreen() {
                             }}
                           />
                         </View>
-                        <Text style={wf.suggest}>
-                          AI Suggestion: ${marketPricing ? marketPricing.suggestedDeposit : rentalDepositCalc.deposit}
-                        </Text>
+                        <View style={[wf.suggestRow, { marginLeft: depositInputX }]}>
+                          <Sparkles size={12} color="#F97316" />
+                          <Text style={wf.suggestAi}>
+                            AI Suggestion: ${marketPricing ? marketPricing.suggestedDeposit : rentalDepositCalc.deposit}
+                          </Text>
+                        </View>
                       </View>
                       <View style={[wf.infoDivider, { borderTopColor: "#d1fae5", gap: 4 }]}>
                         <View style={wf.feeRow}>
@@ -1584,11 +1564,11 @@ export default function ShareScreen() {
                           <Text style={[wf.feeValue, { color: "#059669" }]}>0% for 2026</Text>
                         </View>
                         <View style={wf.feeRow}>
-                          <Text style={wf.feeLabel}>Multi-week (14–27 days)</Text>
+                          <Text style={wf.feeLabel}>Multi-week rentals (14–27 days)</Text>
                           <Text style={[wf.feeValue, { color: "#0d9488" }]}>10% off</Text>
                         </View>
                         <View style={wf.feeRow}>
-                          <Text style={wf.feeLabel}>Monthly rate (28+ days)</Text>
+                          <Text style={wf.feeLabel}>Monthly rentals (28+ days)</Text>
                           <Text style={[wf.feeValue, { color: "#0d9488" }]}>20% off</Text>
                         </View>
                       </View>
@@ -1598,16 +1578,23 @@ export default function ShareScreen() {
                   {/* Swap card */}
                   {modes.isSwappable ? (
                     <View style={[wf.infoCard, { backgroundColor: "#e6fbf5", borderColor: "rgba(13,206,161,0.2)" }]}>
-                      <View style={wf.rowCenter}>
+                      <View style={[wf.rowCenter, { flexWrap: "wrap" }]}>
                         <Feather name="repeat" size={16} color={WEB_GREEN} />
-                        <Text style={{ fontSize: 12, color: "#0BB88C", fontFamily: "Inter_400Regular" }}>Swap Value</Text>
+                        <Text style={{ fontSize: 14, color: "#0BB88C", fontFamily: "Inter_700Bold" }}>Swap Value:</Text>
+                      <Pressable style={wf.swapBadge} onPress={() => setShowSwapTooltip((v) => !v)} accessibilityRole="button" accessibilityLabel="Swap value. Tap for details.">
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                          <Text style={{ fontSize: 12, color: "#0f766e", fontFamily: "Inter_500Medium" }}>{TIER_SUBTITLES[tier]}:</Text>
+                          <ShareCoinIcon size={12} />
+                          <Text style={{ fontSize: 12, color: "#0f766e", fontFamily: "Inter_500Medium" }}>{TIER_WEEKLY_COINS[tier]}</Text>
+                          <Feather name="info" size={11} color="#0f766e" />
+                        </View>
+                      </Pressable>
                       </View>
-                      <View style={wf.swapBadge}>
-                        <Text style={{ fontSize: 12, color: "#0f766e", fontFamily: "Inter_500Medium" }}>
-                          {TIER_SUBTITLES[tier]}: 🪙 {TIER_WEEKLY_COINS[tier]}
+                      {showSwapTooltip ? (
+                        <Text style={[wf.suggest, { color: "#6b7280", backgroundColor: "#f3f4f6", padding: 8, borderRadius: 8, alignSelf: "flex-start" }]}>
+                          ShareCoins cover the difference in value.
                         </Text>
-                      </View>
-                      <Text style={[wf.suggest, { color: "#6b7280" }]}>ShareCoins cover the difference in value.</Text>
+                      ) : null}
                       <View style={[wf.infoDivider, { borderTopColor: "rgba(13,206,161,0.2)", gap: 8 }]}>
                         <Text style={{ fontSize: 12, color: "#0BB88C", fontFamily: "Inter_400Regular" }}>
                           What would you like to trade for?
@@ -1833,22 +1820,6 @@ const im = StyleSheet.create({
     fontFamily: "Inter_400Regular",
     lineHeight: 18,
   },
-  platformRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    rowGap: 6,
-    columnGap: 5,
-  },
-  platformChip: {
-    paddingHorizontal: 7,
-    paddingVertical: 4,
-    borderRadius: 20,
-    borderWidth: 1,
-  },
-  platformChipText: {
-    fontSize: 9,
-    fontFamily: "Inter_500Medium",
-  },
   dropzone: {
     borderWidth: 2,
     borderStyle: "dashed",
@@ -1918,11 +1889,6 @@ const im = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  helper: {
-    fontSize: 10,
-    fontFamily: "Inter_400Regular",
-    textAlign: "center",
-  },
   scanBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -1935,20 +1901,9 @@ const im = StyleSheet.create({
     fontSize: 15,
     fontFamily: "Inter_600SemiBold",
   },
-  manualLink: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingVertical: 8,
-  },
-  manualLinkText: {
-    fontSize: 13,
-    fontFamily: "Inter_500Medium",
-  },
 });
 
-const cm = StyleSheet.create({
+const cm =StyleSheet.create({
   fullHeaderRow: {
     paddingHorizontal: 16,
     paddingBottom: 16,
@@ -2021,7 +1976,7 @@ const styles = StyleSheet.create({
     gap: 18,
   },
   photoBox: {
-    height: 160,
+    height: 96,
     borderRadius: 16,
     borderWidth: 1,
     borderStyle: "dashed",
@@ -2200,13 +2155,15 @@ const wf = StyleSheet.create({
   infoDivider: { borderTopWidth: 1, paddingTop: 8, marginTop: 4, gap: 2 },
   smallInput: { borderWidth: 1, borderColor: "#e5e7eb", borderRadius: 6, paddingHorizontal: 6, paddingVertical: 4, fontSize: 14, fontFamily: "Inter_600SemiBold", color: "#1f2937", backgroundColor: "#fff" },
   suggest: { fontSize: 10, fontFamily: "Inter_400Regular", color: "#047857" },
+  suggestAi: { fontSize: 11, fontFamily: "Inter_400Regular", color: "#F59E0B" },
+  suggestRow: { flexDirection: "row", alignItems: "center", gap: 4 },
   feeRow: { flexDirection: "row", justifyContent: "space-between" },
   feeLabel: { fontSize: 12, color: "#4b5563", fontFamily: "Inter_400Regular" },
-  feeValue: { fontSize: 12, fontFamily: "Inter_500Medium" },
-  swapBadge: { alignSelf: "flex-start", borderWidth: 1, borderColor: "#0f766e", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
+  feeValue: { fontSize: 12, fontFamily: "Inter_400Regular" },
+  swapBadge: { alignSelf: "flex-start", backgroundColor: "#fff", borderWidth: 1, borderColor: "#0f766e", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
   availRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   availBtn: { flexGrow: 1, borderWidth: 1, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 10, alignItems: "center" },
-  customBtn: { alignItems: "center", paddingVertical: 8, borderRadius: 8 },
+  customBtn: { alignItems: "center", paddingVertical: 8, borderRadius: 8, marginTop: -8 },
   customBox: { flexDirection: "row", gap: 12, padding: 12, borderWidth: 1, borderRadius: 10 },
   overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", alignItems: "center", justifyContent: "center", padding: 24 },
   sheet: { width: "100%", maxWidth: 400, borderRadius: 16, overflow: "hidden" },

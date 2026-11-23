@@ -47,6 +47,9 @@ export const users = pgTable("users", {
   accountStatus: text("account_status").default("active"), // 'active', 'deactivated', 'pending_deletion', 'banned'
   isAdmin: boolean("is_admin").default(false),
   bannedAt: timestamp("banned_at"),
+  // Set when a charge for a non-returned item could not be collected after every retry (0038). While set, the user cannot send borrow or rent requests.
+  borrowingRestrictedAt: timestamp("borrowing_restricted_at", { withTimezone: true }),
+  borrowingRestrictedReason: text("borrowing_restricted_reason"),
   banReason: text("ban_reason"),
   termsAcceptedAt: timestamp("terms_accepted_at"), // when they last accepted the Terms and Community Guidelines
   termsVersion: text("terms_version"), // which version (see legal-config.ts); null = never
@@ -512,6 +515,11 @@ export const itemRequests = pgTable("item_requests", {
   pinUsed: boolean("pin_used").default(false),                // true once borrower uses PIN
   pinAttempts: integer("pin_attempts").default(0),            // rate-limit tracker
   pinLockedUntil: timestamp("pin_locked_until", { withTimezone: true }), // code entry is locked until then (5 wrong tries = 15 minutes)
+  // The most that can be charged if the item is not returned, as the borrower saw and acknowledged it when requesting (0038). Separate from trust_deposit_amount.
+  maxLiabilityAmount: decimal("max_liability_amount", { precision: 10, scale: 2 }),
+  replacementValueAcknowledgedAt: timestamp("replacement_value_acknowledged_at", { withTimezone: true }),
+  // When the borrower agreed that their saved card may be charged off-session, up to the maximum, after an approved non-return claim (0038).
+  offSessionConsentAt: timestamp("off_session_consent_at", { withTimezone: true }),
   noPinUsed: boolean("no_pin_used").default(false),           // true if fallback to manual
   confirmationMethod: text("confirmation_method"),            // "pin" | "manual"
   // Dispute tracking (Case 5: one confirms + one denies)
@@ -1182,6 +1190,60 @@ export const shareCoinHolds = pgTable("sharecoin_holds", {
   reasonCheck: check("sharecoin_holds_reason_check", sql`(${table.status} = 'ACTIVE' AND ${table.reason} IS NULL) OR (${table.status} = 'SETTLED' AND ${table.reason} IN ('handoff_manual', 'handoff_pin', 'handoff_auto', 'dispute_settled')) OR (${table.status} = 'RELEASED' AND ${table.reason} IN ('cancelled', 'expired', 'deposit_timeout', 'account_deleted', 'dispute_released', 'flag_rejected', 'request_ended', 'migration'))`),
 }));
 
+// Problem reports (0037): a swap handoff, a borrow or rental pickup or return that one person reported as a problem. One OPEN dispute per
+// request and stage; each person adds one statement (reason + details + up to 5 private photos). Gifts have no dispute flow.
+export const PROBLEM_REPORT_STAGES = ["handoff", "pickup", "return"] as const;
+export const PROBLEM_REPORT_TRANSACTION_TYPES = ["swap", "borrow", "rent"] as const;
+export const PROBLEM_REPORT_REASON_KEYS = ["no_show", "not_as_described", "damaged", "wrong_item", "other", "not_returned", "returned_late", "returned_damaged", "wrong_item_returned", "payment_issue", "deposit_dispute"] as const;
+export const disputes = pgTable("disputes", {
+  id: serial("id").primaryKey(),
+  transactionId: integer("transaction_id").notNull().references(() => itemRequests.id, { onDelete: "cascade" }),
+  transactionType: text("transaction_type").notNull(),
+  stage: text("stage").notNull(),
+  openedBy: integer("opened_by").notNull().references(() => users.id),
+  status: text("status").notNull().default("open"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  resolvedAt: timestamp("resolved_at"),
+}, (table) => ({
+  openUniq: uniqueIndex("disputes_open_transaction_stage_uidx").on(table.transactionId, table.stage).where(sql`${table.status} = 'open'`),
+  transactionIdx: index("disputes_transaction_idx").on(table.transactionId),
+  typeCheck: check("disputes_transaction_type_check", sql`${table.transactionType} IN ('swap', 'borrow', 'rent')`),
+  stageCheck: check("disputes_stage_check", sql`(${table.transactionType} = 'swap' AND ${table.stage} = 'handoff') OR (${table.transactionType} IN ('borrow', 'rent') AND ${table.stage} IN ('pickup', 'return'))`),
+  statusCheck: check("disputes_status_check", sql`${table.status} IN ('open', 'resolved')`),
+}));
+
+export const disputeStatements = pgTable("dispute_statements", {
+  id: serial("id").primaryKey(),
+  disputeId: integer("dispute_id").notNull().references(() => disputes.id, { onDelete: "cascade" }),
+  userId: integer("user_id").notNull().references(() => users.id),
+  reason: text("reason").notNull(),
+  details: text("details").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => ({
+  onePerUser: uniqueIndex("dispute_statements_dispute_user_uidx").on(table.disputeId, table.userId),
+  reasonCheck: check("dispute_statements_reason_check", sql`${table.reason} IN ('no_show', 'not_as_described', 'damaged', 'wrong_item', 'other', 'not_returned', 'returned_late', 'returned_damaged', 'wrong_item_returned', 'payment_issue', 'deposit_dispute')`),
+}));
+
+export const disputePhotos = pgTable("dispute_photos", {
+  id: serial("id").primaryKey(),
+  statementId: integer("statement_id").notNull().references(() => disputeStatements.id, { onDelete: "cascade" }),
+  url: text("url").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => ({
+  statementIdx: index("dispute_photos_statement_idx").on(table.statementId),
+}));
+
+// The optional "before" photos either person adds at pickup of a borrow or rental (up to 5 each).
+export const transactionConditionPhotos = pgTable("transaction_condition_photos", {
+  id: serial("id").primaryKey(),
+  transactionId: integer("transaction_id").notNull().references(() => itemRequests.id, { onDelete: "cascade" }),
+  userId: integer("user_id").notNull().references(() => users.id),
+  url: text("url").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => ({
+  transactionIdx: index("transaction_condition_photos_transaction_idx").on(table.transactionId),
+}));
+
 export const securityClaims = pgTable("security_claims", {
   id: serial("id").primaryKey(),
   requestId: integer("request_id").notNull().references(() => itemRequests.id),
@@ -1204,6 +1266,14 @@ export const securityClaims = pgTable("security_claims", {
   settlementStatus: text("settlement_status").notNull().default("PENDING"),
   // Why settlement_status is MANUAL_REVIEW (CAPTURE_FAILED, HOLD_EXPIRED or RELEASE_FAILED); null otherwise.
   manualReviewReason: text("manual_review_reason"),
+  // Non-return recovery (0038): the part of an approved non-return claim above the deposit, charged to the borrower's saved card.
+  additionalAmount: decimal("additional_amount", { precision: 10, scale: 2 }),
+  additionalChargeStatus: text("additional_charge_status"), // PENDING | CHARGED | FAILED | INDETERMINATE | EXHAUSTED; null = nothing to charge
+  additionalChargeAttempts: integer("additional_charge_attempts").notNull().default(0),
+  additionalChargeNextAttemptAt: timestamp("additional_charge_next_attempt_at", { withTimezone: true }),
+  additionalChargeError: text("additional_charge_error"),
+  additionalPaymentIntentId: text("additional_payment_intent_id"),
+  additionalChargedAt: timestamp("additional_charged_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({

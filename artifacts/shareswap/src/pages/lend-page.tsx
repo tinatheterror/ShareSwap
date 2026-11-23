@@ -92,6 +92,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
+import { ShareCoinValueCard } from "@/components/sharecoin-value-card";
 import ReactCrop, { type Crop, type PixelCrop } from "react-image-crop";
 import "react-image-crop/dist/ReactCrop.css";
 import sharesmartIcon from "@/assets/sharesmart-icon.png";
@@ -1171,7 +1172,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
         description: "Review and edit before publishing.",
       });
     } catch (err) {
-      console.error("ShareSmart Scan error:", err);
+      console.error("ShareScan error:", err);
       toast({
         title: "Couldn't generate listing details. Try again.",
         variant: "destructive",
@@ -1797,12 +1798,12 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
             <div className="lg:hidden">
               <Card>
                 <CardContent className="pt-6">
-                  <h3 className="font-medium mb-2">Photos</h3>
+                  <h3 className="font-medium mb-0">Photos</h3>
                   <p className="text-xs text-muted-foreground mb-4">
                     Minimum 1 photo required.
                   </p>
                   {selectedPhotos.length === 0 ? (
-                    <div className="border-2 border-dashed rounded-lg p-6 text-center">
+                    <div className="border-2 border-dashed rounded-lg px-6 py-5 text-center">
                       <Input
                         type="file"
                         accept="image/*"
@@ -1812,8 +1813,8 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                         onChange={handlePhotoChange}
                       />
                       <label htmlFor="photos-mobile">
-                        <div className="cursor-pointer">
-                          <Upload className="w-8 h-8 mx-auto mb-2 text-muted-foreground" />
+                        <div className="cursor-pointer flex items-center justify-center gap-2">
+                          <Upload className="w-5 h-5 text-muted-foreground" />
                           <p className="text-sm text-muted-foreground">
                             Click to upload photos
                           </p>
@@ -1875,15 +1876,17 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                           onChange={handlePhotoChange}
                         />
                       </div>
+                    </div>
+                  )}
                       {!isFromImport && (
-                      <div className="flex items-center justify-between p-3 rounded-lg bg-teal-50">
+                      <div className={`flex items-center justify-between p-3 mt-3 rounded-lg bg-teal-50 ${selectedPhotos.length === 0 ? "opacity-50" : ""}`}>
                         <div className="flex items-center gap-2.5">
                           <Sparkles
-                            className={`w-4 h-4 flex-shrink-0 ${isAiGenerating ? "text-teal-500 animate-pulse" : "text-teal-600"}`}
+                            className={`w-4 h-4 flex-shrink-0 ${isAiGenerating ? "text-orange-400 animate-pulse" : "text-orange-500"}`}
                           />
                           <div>
                             <p className="text-sm font-semibold text-gray-800 leading-tight">
-                              ShareSmart Scan
+                              ShareScan
                             </p>
                             <p className="text-xs text-muted-foreground leading-tight">
                               Generate your listing with AI
@@ -1895,6 +1898,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                         ) : (
                           <Switch
                             checked={aiScanEnabled}
+                            disabled={selectedPhotos.length === 0}
                             onCheckedChange={(checked) => {
                               setAiScanEnabled(checked);
                               if (checked) handleAiAutofill();
@@ -1904,8 +1908,6 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                         )}
                       </div>
                       )}
-                    </div>
-                  )}
                   {(isEditMode || isFromSwap) &&
                     existingPhotos.length > 0 &&
                     selectedPhotos.length === 0 && (
@@ -2104,72 +2106,14 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                   {/* Tier Preview - show after condition and value are selected */}
                   <div className="border-t pt-4">
                     {calculatedTier && (
-                      <TooltipProvider>
-                        <div
-                          className={`px-3 py-1.5 bg-white rounded-lg border border-gray-200 shadow-sm transition-all duration-500 ${
-                            tierGlow ? "ring-1 ring-teal-300 ring-offset-1" : ""
-                          }`}
-                        >
-                          {/* ShareCoin value + AI badge */}
-                          {valuationResult && !isLoadingValuation ? (
-                            <div className="flex flex-col gap-0.5">
-                              {calculatedTier && TIER_SUBTITLES[calculatedTier] && (
-                                <span className="text-[10px] text-teal-600 font-medium leading-none">
-                                  {TIER_SUBTITLES[calculatedTier]}
-                                </span>
-                              )}
-                              <div className="flex items-center gap-1.5">
-                                <Coins className="h-3.5 w-3.5 text-teal-600" />
-                                <span className="text-sm font-bold text-gray-900 leading-none">
-                                  {Math.round(Number(valuationResult.shareCoinsValue))}
-                                </span>
-                                <span className="text-xs text-gray-500">ShareCoins/week</span>
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <div className="flex items-center gap-0.5 cursor-help ml-0.5">
-                                      <Sparkles className="h-3 w-3 text-amber-400" />
-                                      <span className="text-xs text-amber-500 font-medium">AI</span>
-                                    </div>
-                                  </TooltipTrigger>
-                                  <TooltipContent className="max-w-xs">
-                                    <p className="text-sm font-medium mb-1">
-                                      AI-Powered Valuation
-                                    </p>
-                                    <p className="text-xs">
-                                      AI analyzes condition, brand quality,
-                                      category demand, and seasonal factors to
-                                      determine the exact rate.
-                                    </p>
-                                  </TooltipContent>
-                                </Tooltip>
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="flex flex-col gap-0.5">
-                              {calculatedTier && TIER_SUBTITLES[calculatedTier] && (
-                                <span className="text-[10px] text-teal-600 font-medium leading-none">
-                                  {TIER_SUBTITLES[calculatedTier]}
-                                </span>
-                              )}
-                              <div className="flex items-center gap-1.5">
-                                {isLoadingValuation && (
-                                  <div className="h-3.5 w-3.5 border-2 border-teal-400 border-t-transparent rounded-full animate-spin mr-1" />
-                                )}
-                                <Coins className="h-3.5 w-3.5 text-teal-600" />
-                                <span className="text-sm font-bold text-gray-900 leading-none">
-                                  {TIER_WEEKLY_BANDS[calculatedTier]?.display || "5"}
-                                </span>
-                                <span className="text-xs text-gray-500">
-                                  ShareCoins/week
-                                  {isLoadingValuation && (
-                                    <span className="text-gray-400 ml-1">(calculating…)</span>
-                                  )}
-                                </span>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </TooltipProvider>
+                      <ShareCoinValueCard
+                        tier={calculatedTier}
+                        value={
+                          valuationResult && !isLoadingValuation
+                            ? Math.round(Number(valuationResult.shareCoinsValue))
+                            : TIER_WEEKLY_BANDS[calculatedTier]?.display || "5"
+                        }
+                      />
                     )}
                   </div>
 
@@ -2282,12 +2226,11 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                           {/* Borrow Card */}
                           {watchIsLendable && (
                             <div className="p-3 bg-gradient-to-r from-teal-50 to-emerald-50 rounded-lg border border-teal-100">
-                              <div className="flex items-center gap-1.5 mb-1.5">
+                              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                                 <Coins className="h-4 w-4 text-teal-600" />
                                 <span className="text-xs text-teal-700">
-                                  Borrow Rate
+                                  Borrow Rate:
                                 </span>
-                              </div>
                               <div className="text-sm font-semibold text-gray-800">
                                 {valuationResult ? (
                                   <>{Math.round(Number(valuationResult.shareCoinsValue))}</>
@@ -2304,6 +2247,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                   ShareCoins/week
                                 </span>
                               </div>
+                              </div>
                               {(() => {
                                 // Show base deposit without discount - owner doesn't get discount on their own item
                                 const depositCalc = calculateSecurityDeposit(
@@ -2318,7 +2262,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                       <span className="text-xs font-semibold text-gray-800">${Math.round(depositCalc.baseDeposit)}</span>
                                     </div>
                                     <div className="text-[10px] text-gray-400 mt-0.5">
-                                      Deposit varies by borrower's trust score
+                                      Deposit amount may vary based on borrower's trust score.
                                     </div>
                                   </div>
                                 );
@@ -2386,12 +2330,11 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
 
                                 return (
                                   <>
-                                    <div className="flex items-center gap-1.5 mb-1.5">
+                                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                                       <DollarSign className="h-4 w-4 text-emerald-600" />
                                       <span className="text-xs text-emerald-700">
-                                        Rental Rate
+                                        Rental Rate:
                                       </span>
-                                    </div>
                                     <div className="flex items-center gap-1">
                                       <span className="text-gray-500">$</span>
                                       <input
@@ -2425,6 +2368,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                         /week
                                       </span>
                                     </div>
+                                    </div>
                                     <div className="text-[10px] text-emerald-700 mt-0.5">
                                       AI Suggestion: $
                                       {marketPricing
@@ -2433,10 +2377,11 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                       /wk
                                     </div>
                                     <div className="mt-2 pt-2 border-t border-emerald-100">
-                                      <div className="text-xs font-medium text-gray-700">
+                                      <div className="flex items-center gap-1.5">
+                                      <span className="text-xs font-medium text-gray-700">
                                         Security Deposit:
-                                      </div>
-                                      <div className="flex items-center gap-1 mt-0.5">
+                                      </span>
+                                      <div className="flex items-center gap-1">
                                         <span className="text-gray-500">$</span>
                                         <input
                                           type="number"
@@ -2474,6 +2419,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                           className="w-20 text-sm font-semibold text-gray-800 border border-gray-200 rounded px-1.5 py-0.5 focus:outline-none focus:ring-1 focus:ring-emerald-400"
                                         />
                                       </div>
+                                      </div>
                                       <div className="text-[10px] text-emerald-700 mt-0.5">
                                         AI Suggestion: $
                                         {marketPricing
@@ -2487,11 +2433,11 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                         <span className="font-medium text-emerald-600">0% for 2026</span>
                                       </div>
                                       <div className="flex justify-between text-xs">
-                                        <span className="text-gray-600">Multi-week (14–27 days)</span>
+                                        <span className="text-gray-600">Multi-week rentals (14–27 days)</span>
                                         <span className="font-medium text-teal-600">10% off</span>
                                       </div>
                                       <div className="flex justify-between text-xs">
-                                        <span className="text-gray-600">Monthly rate (28+ days)</span>
+                                        <span className="text-gray-600">Monthly rentals (28+ days)</span>
                                         <span className="font-medium text-teal-600">20% off</span>
                                       </div>
                                     </div>
@@ -2510,12 +2456,11 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
 
                                 return (
                                   <>
-                                    <div className="flex items-center gap-1.5 mb-1.5">
+                                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                                       <ArrowLeftRight className="h-4 w-4 text-[#0DCEA1]" />
                                       <span className="text-xs text-[#0BB88C]">
-                                        Swap Value
+                                        Swap Value:
                                       </span>
-                                    </div>
                                     <TooltipProvider delayDuration={0}>
                                       <Tooltip>
                                         <TooltipTrigger asChild>
@@ -2534,6 +2479,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                         </TooltipContent>
                                       </Tooltip>
                                     </TooltipProvider>
+                                    </div>
 
                                     {/* Swap Preferences */}
                                     <div className="mt-3 pt-3 border-t border-[#0DCEA1]/20 space-y-3">
@@ -2792,13 +2738,12 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
             <div className="hidden lg:block lg:col-start-1 lg:col-span-1 lg:row-start-1">
               <Card className="sticky top-8">
                 <CardContent className="pt-6">
-                  <h3 className="font-medium mb-2">Photos</h3>
+                  <h3 className="font-medium mb-0">Photos</h3>
                   <p className="text-sm text-muted-foreground mb-4">
-                    Minimum 1 photo required. AI needs it to valuate your item
-                    more accurately.
+                    Minimum 1 photo required.
                   </p>
                   {selectedPhotos.length === 0 ? (
-                    <div className="border-2 border-dashed rounded-lg p-6 text-center">
+                    <div className="border-2 border-dashed rounded-lg px-6 py-5 text-center">
                       <Input
                         type="file"
                         accept="image/*"
@@ -2808,8 +2753,8 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                         onChange={handlePhotoChange}
                       />
                       <label htmlFor="photos">
-                        <div className="cursor-pointer">
-                          <Upload className="w-8 h-8 mx-auto mb-2 text-muted-foreground" />
+                        <div className="cursor-pointer flex items-center justify-center gap-2">
+                          <Upload className="w-5 h-5 text-muted-foreground" />
                           <p className="text-sm text-muted-foreground">
                             Click to upload photos
                           </p>
@@ -2871,15 +2816,17 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                           onChange={handlePhotoChange}
                         />
                       </div>
+                    </div>
+                  )}
                       {!isFromImport && (
-                      <div className="flex items-center justify-between p-3 rounded-lg bg-teal-50">
+                      <div className={`flex items-center justify-between p-3 mt-3 rounded-lg bg-teal-50 ${selectedPhotos.length === 0 ? "opacity-50" : ""}`}>
                         <div className="flex items-center gap-2.5">
                           <Sparkles
-                            className={`w-4 h-4 flex-shrink-0 ${isAiGenerating ? "text-teal-500 animate-pulse" : "text-teal-600"}`}
+                            className={`w-4 h-4 flex-shrink-0 ${isAiGenerating ? "text-orange-400 animate-pulse" : "text-orange-500"}`}
                           />
                           <div>
                             <p className="text-sm font-semibold text-gray-800 leading-tight">
-                              ShareSmart Scan
+                              ShareScan
                             </p>
                             <p className="text-xs text-muted-foreground leading-tight">
                               Generate your listing with AI
@@ -2891,6 +2838,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                         ) : (
                           <Switch
                             checked={aiScanEnabled}
+                            disabled={selectedPhotos.length === 0}
                             onCheckedChange={(checked) => {
                               setAiScanEnabled(checked);
                               if (checked) handleAiAutofill();
@@ -2900,8 +2848,6 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                         )}
                       </div>
                       )}
-                    </div>
-                  )}
 
                   {/* Show existing photos when editing */}
                   {(isEditMode || isFromSwap) &&

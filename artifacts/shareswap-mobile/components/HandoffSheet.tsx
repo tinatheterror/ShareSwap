@@ -30,6 +30,11 @@ interface HandoffSheetProps {
   otherPartyConfirmed?: boolean;
   pinExpiresAt?: string | null;
   pinUsed?: boolean;
+  /**
+   * "Report a problem" (not for gifts). The chat closes this sheet and opens the report form once the close has finished, so no
+   * modal opens while another is still closing. Without it (or with the report switch off) the old "not received" confirmation shows.
+   */
+  onReportProblem?: () => void;
 }
 
 type BorrowerView = "pin" | "manual" | "wrong_pin" | "expired" | "rate_limited";
@@ -57,6 +62,7 @@ export function HandoffSheet({
   otherPartyConfirmed = false,
   pinExpiresAt,
   pinUsed,
+  onReportProblem,
 }: HandoffSheetProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -90,6 +96,12 @@ export function HandoffSheet({
   const isSwap = requestType === "SWAP";
   const otherParty = isRental ? "renter" : isGift ? "receiver" : isSwap ? "partner" : "borrower";
   const OtherParty = otherParty.charAt(0).toUpperCase() + otherParty.slice(1);
+  // A gift has no dispute flow: problems with a gift go through Report user / block in the chat's menu.
+  const showReportLink = !isGift;
+  const openReport = () => {
+    if (canReport && onReportProblem) onReportProblem();
+    else setShowDenyView(true);
+  };
 
   useEffect(() => {
     if (visible) {
@@ -196,18 +208,9 @@ export function HandoffSheet({
   });
 
   const denyHandoffMutation = useMutation({
-    mutationFn: async () => {
-      // Code-only handoff: reporting a problem opens the dispute at once. A request already past ACCEPTED/DEPOSIT_CONFIRMED
-      // (a handoff confirmed by one person under the old flow) still goes through the old report route.
-      if (canReport) {
-        try {
-          return await apiPost(`/api/requests/${requestId}/report-handoff-problem`, {});
-        } catch {
-          // fall through to the old route
-        }
-      }
-      return apiPost(`/api/requests/${requestId}/deny-handoff`, {});
-    },
+    // Only the old "not received" confirmation reaches this (the report switch is off). "Report a problem" opens the report form
+    // through onReportProblem and creates nothing until it is submitted.
+    mutationFn: async () => apiPost(`/api/requests/${requestId}/deny-handoff`, {}),
     onSuccess: (data: any) => {
       invalidate();
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
@@ -350,9 +353,11 @@ export function HandoffSheet({
           >
             <Text style={[ss.btnTxt, { color: colors.foreground }]}>Done</Text>
           </Pressable>
-          <Pressable onPress={() => setShowDenyView(true)} style={{ marginTop: 8 }}>
-            <Text style={ss.redLink}>{canReport ? "Report a problem" : "Item was not handed off?"}</Text>
-          </Pressable>
+          {showReportLink && (
+            <Pressable onPress={openReport} style={{ marginTop: 8 }}>
+              <Text style={ss.redLink}>{canReport ? "Report a problem" : "Item was not handed off?"}</Text>
+            </Pressable>
+          )}
         </View>
       </Modal>
     );
@@ -404,9 +409,11 @@ export function HandoffSheet({
               )}
             </Pressable>
           </View>
-          <Pressable onPress={() => setShowDenyView(true)} style={{ marginTop: 8 }}>
-            <Text style={ss.redLink}>Item was not received?</Text>
-          </Pressable>
+          {showReportLink && (
+            <Pressable onPress={openReport} style={{ marginTop: 8 }}>
+              <Text style={ss.redLink}>Item was not received?</Text>
+            </Pressable>
+          )}
           {autoConfirm && (
             <Text style={[ss.footNote, { color: colors.mutedForeground }]}>
               If only one person confirms, we'll complete this automatically in 24 hours.
@@ -538,9 +545,11 @@ export function HandoffSheet({
               </Text>
             </Pressable>
           )}
-          <Pressable onPress={() => setShowDenyView(true)} disabled={isProcessing}>
-            <Text style={ss.redLink}>{canReport ? "Report a problem" : "Item was not received?"}</Text>
-          </Pressable>
+          {showReportLink && (
+            <Pressable onPress={openReport} disabled={isProcessing}>
+              <Text style={ss.redLink}>{canReport ? "Report a problem" : "Item was not received?"}</Text>
+            </Pressable>
+          )}
         </View>
       </View>
       </KeyboardAvoidingView>

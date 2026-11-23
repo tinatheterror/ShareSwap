@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { eq, inArray } from "drizzle-orm";
-import { accountReviewFlags, db, itemRequests, items, notifications, platformDisputes, pool, rentalPayouts, users, walletChargebacks, walletTransactions } from "@workspace/db";
+import { accountReviewFlags, db, itemRequests, items, notifications, platformDisputes, pool, rentalPayouts, securityClaims, users, walletChargebacks, walletTransactions } from "@workspace/db";
 import { disputeFeeCents, disputeReturnedCents, disputeWebhookHandler, findDisputeLiability, handleDisputeEvent } from "./dispute-webhook.js";
 import { releaseHeldRentalPayout, reservePayout } from "./rental-payout-service.js";
 import { closeChargeback, openDebtCents, recordChargeback, recordChargebackFee } from "./wallet-chargebacks.js";
@@ -14,6 +14,7 @@ let ownerId: number;
 let borrowerId: number;
 let itemId: number;
 const requestIds: number[] = [];
+const claimIds: number[] = [];
 let counter = 0;
 
 const dispute = () => `du_${unique}_${++counter}`;
@@ -57,6 +58,7 @@ after(async () => {
   await db.delete(walletChargebacks).where(eq(walletChargebacks.userId, ownerId));
   await db.delete(walletTransactions).where(eq(walletTransactions.userId, ownerId));
   await db.delete(rentalPayouts).where(eq(rentalPayouts.userId, ownerId));
+  if (claimIds.length) await db.delete(securityClaims).where(inArray(securityClaims.id, claimIds));
   if (requestIds.length) await db.delete(itemRequests).where(inArray(itemRequests.id, requestIds));
   await db.delete(items).where(eq(items.id, itemId));
   await db.delete(users).where(inArray(users.id, [ownerId, borrowerId]));
@@ -151,6 +153,26 @@ test("winning returns only what Stripe actually returned: the payment yes, the f
   assert.equal(await balanceCents(), 0);
   assert.equal(await openDebtCents(ownerId), 3000, "a lost dispute keeps its debt");
   assert.equal(await closeChargeback("du_never_seen", "won"), "unknown");
+});
+
+test("a request with two claim awards maps each disputed payment to its own award", async () => {
+  await setWallet("0.00");
+  const depositPi = `pi_${unique}_deposit`;
+  const extraPi = `pi_${unique}_extra`;
+  const [request] = await db.insert(itemRequests).values({ itemId, requesterId: borrowerId, requestType: "RENT", status: "IN_PROGRESS", paymentCurrency: "cad", depositPaymentIntentId: depositPi } as any).returning({ id: itemRequests.id });
+  requestIds.push(request.id);
+  const [claim] = await db.insert(securityClaims).values({
+    requestId: request.id, ownerId, borrowerId, claimType: "NON_RETURN", reason: "two awards", requestedAmount: "300.00", additionalPaymentIntentId: extraPi,
+  } as any).returning({ id: securityClaims.id });
+  claimIds.push(claim.id);
+  // The additional award is inserted FIRST so that "any claim_award on the request" would pick the wrong one.
+  await db.insert(walletTransactions).values([
+    { userId: ownerId, kind: "claim_award", amountCents: 20_000, currency: "cad", requestId: request.id, claimId: claim.id, idempotencyKey: `claim-additional-award-${claim.id}` },
+    { userId: ownerId, kind: "claim_award", amountCents: 10_000, currency: "cad", requestId: request.id, claimId: claim.id, idempotencyKey: `claim-award-${claim.id}` },
+  ]);
+  assert.equal((await findDisputeLiability(depositPi, 50_000))?.principalCents, 10_000, "the deposit dispute takes back the deposit award");
+  assert.equal((await findDisputeLiability(extraPi, 50_000))?.principalCents, 20_000, "the additional-charge dispute takes back the additional award");
+  assert.equal((await findDisputeLiability(extraPi, 5_000))?.principalCents, 5_000, "capped at the disputed amount");
 });
 
 test("the webhook maps a disputed rental payment to the owner's net earnings, never more than was disputed", async () => {

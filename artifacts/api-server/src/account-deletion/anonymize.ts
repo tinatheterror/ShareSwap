@@ -97,7 +97,10 @@ export function scrubSteps(userId: number): ScrubStep[] {
     delivery(["special_instructions", "qr_code_data", "uber_tracking_url"], sql`r.requester_id = ${U} OR i.owner_id = ${U}`),
     { table: "extension_requests", columns: ["message"], where: sql`t.borrower_id = ${U}` },
     { table: "dispute_evidence", columns: ["note", "photo_urls"], where: sql`t.user_id = ${U}` },
-    { table: "evidence_uploads", columns: ["token", "storage_key", "content_type"], where: sql`t.user_id = ${U} AND t.purpose = 'dispute_evidence'` },
+    { table: "evidence_uploads", columns: ["token", "storage_key", "content_type"], where: sql`t.user_id = ${U} AND t.purpose IN ('dispute_evidence', 'problem_report', 'condition_photo')` },
+    { table: "dispute_statements", columns: ["details"], where: sql`t.user_id = ${U}` },
+    { table: "dispute_photos", columns: ["url"], from: sql`dispute_statements s`, where: sql`s.id = t.statement_id AND s.user_id = ${U}` },
+    { table: "transaction_condition_photos", columns: ["url"], where: sql`t.user_id = ${U}` },
     { table: "item_condition_verifications", columns: ["notes", "photos"], where: sql`t.verifier_id = ${U}` },
     {
       table: "items",
@@ -167,7 +170,7 @@ export async function anonymizeUser(tx: DeletionTx, userId: number, options: { e
       AND NOT (COALESCE(t.handoff_dispute_triggered, false) OR COALESCE(t.return_dispute_triggered, false)
                OR EXISTS (SELECT 1 FROM security_claims c WHERE c.request_id = t.id))`);
   // Private dispute-evidence files go with the evidence rows that are scrubbed below (claim and return photos are booking evidence and stay).
-  const evidenceFiles = await tx.execute(sql`SELECT storage_key AS p FROM evidence_uploads WHERE user_id = ${U} AND purpose = 'dispute_evidence' AND storage_key IS NOT NULL`);
+  const evidenceFiles = await tx.execute(sql`SELECT storage_key AS p FROM evidence_uploads WHERE user_id = ${U} AND purpose IN ('dispute_evidence', 'problem_report', 'condition_photo') AND storage_key IS NOT NULL`);
   const uploads = uploadPaths([profile, itemPhotos, verifierPhotos, disputePhotos, evidenceFiles].flatMap((r) => r.rows.map((row) => (row as { p: unknown }).p)));
 
   // The minimal consent record (user id, time, version) outlives the account unless configured otherwise.

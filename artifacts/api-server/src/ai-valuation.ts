@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { imageUrlForAi } from "./image-metadata";
 
 const TIER_BANDS: Record<number, { min: number; max: number }> = {
   1: { min: 5, max: 5 },
@@ -230,10 +231,12 @@ Based on these factors${hasPhotos ? " and the photo analysis" : ""}, calculate t
     // Add photos if available (for GPT-4 Vision)
     if (hasPhotos && item.photos) {
       for (const photo of item.photos.slice(0, 3)) { // Limit to 3 photos
+        const url = imageUrlForAi(photo); // data URLs go without their metadata (EXIF, GPS location)
+        if (!url) continue;
         messageContent.push({
           type: "image_url",
           image_url: {
-            url: photo,
+            url,
             detail: "low", // Use low detail for faster processing
           },
         });
@@ -252,8 +255,7 @@ Based on these factors${hasPhotos ? " and the photo analysis" : ""}, calculate t
           content: messageContent,
         },
       ],
-      temperature: 0.3,
-      max_tokens: 300,
+      max_completion_tokens: 2400,
       response_format: { type: "json_object" },
     });
 

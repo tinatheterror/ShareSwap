@@ -511,6 +511,47 @@ export async function ensureShareCoinHoldsTable() {
   if (withCardDeposit.length > 0) console.warn(`[startup-migrations] sharecoin_holds: these cancelled requests had a card deposit to release by hand: ${withCardDeposit.join(", ")}`);
 }
 
+const PROBLEM_REPORTS_FILE = "lib/db/scripts/0037_problem_reports.sql";
+
+/** disputes, dispute_statements, dispute_photos and transaction_condition_photos (0037): the problem-report flow. Idempotent. */
+export async function ensureProblemReportTables() {
+  const { rows } = await pool.query(
+    `SELECT to_regclass('disputes') IS NOT NULL AND to_regclass('dispute_statements') IS NOT NULL
+            AND to_regclass('dispute_photos') IS NOT NULL AND to_regclass('transaction_condition_photos') IS NOT NULL AS present`,
+  );
+  if (rows[0]?.present === true) return;
+  try {
+    await runMigrationFile(PROBLEM_REPORTS_FILE);
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (code !== "42P07" && code !== "42710" && code !== "23505") throw err;
+  }
+}
+
+const NON_RETURN_RECOVERY_FILE = "lib/db/scripts/0038_non_return_recovery.sql";
+const NON_RETURN_RECOVERY_COLUMNS: [string, string][] = [
+  ["item_requests", "max_liability_amount"], ["item_requests", "replacement_value_acknowledged_at"], ["item_requests", "off_session_consent_at"],
+  ["security_claims", "additional_amount"], ["security_claims", "additional_charge_status"], ["security_claims", "additional_charge_attempts"],
+  ["security_claims", "additional_charge_next_attempt_at"], ["security_claims", "additional_charge_error"], ["security_claims", "additional_payment_intent_id"],
+  ["security_claims", "additional_charged_at"], ["users", "borrowing_restricted_at"], ["users", "borrowing_restricted_reason"],
+];
+
+/** Non-return recovery columns (0038). Request and claim queries select them, so a missing one would fail those queries; the file is idempotent. */
+export async function ensureNonReturnRecoveryColumns() {
+  const pairs = NON_RETURN_RECOVERY_COLUMNS.map((_, i) => `($${i * 2 + 1}, $${i * 2 + 2})`).join(", ");
+  const { rows } = await pool.query(
+    `SELECT count(*)::int AS present FROM information_schema.columns
+      WHERE table_schema = current_schema() AND (table_name, column_name) IN (${pairs})`,
+    NON_RETURN_RECOVERY_COLUMNS.flat(),
+  );
+  if (rows[0]?.present === NON_RETURN_RECOVERY_COLUMNS.length) return;
+  try {
+    await runMigrationFile(NON_RETURN_RECOVERY_FILE);
+  } catch (err) {
+    if ((err as { code?: string }).code !== "42701") throw err;
+  }
+}
+
 export async function applyStartupMigrations() {
   for (const relativePath of migrationRelativePaths) {
     await runMigrationFile(relativePath);
@@ -518,6 +559,7 @@ export async function applyStartupMigrations() {
   await ensureCancellationRecord();
   await ensurePaymentCurrencyColumn();
   await ensureHandoffPinLockoutColumn();
+  await ensureNonReturnRecoveryColumns();
   await ensureContentSafeguards();
   await ensureWishlistHiddenAt();
   await ensureTermsAcceptanceColumns();
@@ -535,6 +577,7 @@ export async function applyStartupMigrations() {
   await ensureBiometricConsentsTable();
   await ensureAdminAlertQueueTable();
   await ensureShareCoinHoldsTable();
+  await ensureProblemReportTables();
   await ensurePersonaRedactionsTable();
   await ensureRentalPayoutHoldUntilDropped();
   await ensureScheduledJobRunsTable();

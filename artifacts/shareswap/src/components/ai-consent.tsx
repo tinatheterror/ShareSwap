@@ -14,6 +14,7 @@ export type AiFeature = {
   notShared: string;
   withoutConsent: string;
   fallback: "unavailable" | "no-ai";
+  prompt?: { title: string; intro: string; shared: string; notShared: string; avoid?: string; withoutConsent: string };
 };
 type AiFeatureList = { provider: string; version: string; features: AiFeature[] };
 
@@ -93,18 +94,30 @@ export function AiConsentProvider({ children }: { children: ReactNode }) {
           {definition && (
             <>
               <DialogHeader>
-                <DialogTitle>{definition.title} uses {provider}</DialogTitle>
-                <DialogDescription>{definition.purpose}</DialogDescription>
+                <DialogTitle>{definition.prompt?.title ?? `${definition.title} uses ${provider}`}</DialogTitle>
+                <DialogDescription>{definition.prompt?.intro ?? definition.purpose}</DialogDescription>
               </DialogHeader>
-              <div className="space-y-2 text-sm text-gray-700">
-                <p><strong>Shared with {provider}:</strong> {definition.shared}</p>
-                <p>{definition.notShared}</p>
-                <p><strong>If you say no:</strong> {definition.withoutConsent}</p>
-                <p>
-                  You can change your mind at any time in Settings under AI features. See our{" "}
-                  <a href="/privacy" target="_blank" rel="noreferrer" className="text-teal-600 underline">Privacy Policy</a>.
-                </p>
-              </div>
+              {definition.prompt ? (
+                <div className="space-y-2 text-sm text-gray-700">
+                  <p><strong>What's shared:</strong> {definition.prompt.shared}</p>
+                  <p><strong>Never shared:</strong> {definition.prompt.notShared}</p>
+                  {definition.prompt.avoid && <p>{definition.prompt.avoid}</p>}
+                  <p>
+                    {definition.prompt.withoutConsent} Change this anytime in Settings → AI features.{" "}
+                    <a href="/privacy" target="_blank" rel="noreferrer" className="text-teal-600 underline">Privacy Policy</a>
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2 text-sm text-gray-700">
+                  <p><strong>Shared with {provider}:</strong> {definition.shared}</p>
+                  <p>{definition.notShared}</p>
+                  <p><strong>If you say no:</strong> {definition.withoutConsent}</p>
+                  <p>
+                    You can change your mind at any time in Settings under AI features. See our{" "}
+                    <a href="/privacy" target="_blank" rel="noreferrer" className="text-teal-600 underline">Privacy Policy</a>.
+                  </p>
+                </div>
+              )}
               <DialogFooter className="gap-2">
                 <Button variant="outline" onClick={() => settle(false)} disabled={saving} data-testid="ai-consent-decline">Not now</Button>
                 <Button onClick={allow} disabled={saving} data-testid="ai-consent-allow">{saving ? "Saving…" : `Allow and continue`}</Button>

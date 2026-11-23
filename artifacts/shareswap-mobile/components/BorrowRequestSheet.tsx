@@ -529,7 +529,7 @@ export function BorrowRequestSheet({ targetItem, isOpen, onClose, onConfirm }: P
                   <Text style={s.chargeEmoji}>🟠</Text>
                   <Text style={[s.chargeText, { color: colors.mutedForeground }]}>
                     <Text style={{ fontFamily: "Inter_600SemiBold" }}>Non-Return Charge</Text>
-                    {" "}— Charged only if the item is not returned and a claim is opened.
+                    {" "}— Only if the item is not returned and a claim is approved for more than your deposit. Your deposit is applied first, and the total never goes above ${targetItem.replacementValue}.
                   </Text>
                 </View>
               </View>
@@ -547,7 +547,7 @@ export function BorrowRequestSheet({ targetItem, isOpen, onClose, onConfirm }: P
                   )}
                 </View>
                 <Text style={[s.checkboxLabel, { color: colors.foreground }]}>
-                  I understand that if I don't return the item or a claim is opened, I may be charged up to ${targetItem.replacementValue}.
+                  I understand that if I don't return the item, an approved claim can charge my saved card up to ${targetItem.replacementValue} in total (my deposit included), and I agree to that charge without needing to be present.
                 </Text>
               </Pressable>
             </View>

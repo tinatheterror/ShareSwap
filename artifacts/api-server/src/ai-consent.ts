@@ -28,6 +28,18 @@ export type AiFeatureDefinition = {
   withoutConsent: string;
   /** "unavailable": the route refuses. "no-ai": the feature still works, without OpenAI. */
   fallback: "unavailable" | "no-ai";
+  /** Optional wording for the consent prompt itself, when it should read differently from the plain fields above. */
+  prompt?: AiPromptCopy;
+};
+
+export type AiPromptCopy = {
+  title: string;
+  intro: string;
+  shared: string;
+  notShared: string;
+  /** A tip about what to leave out of the content. */
+  avoid?: string;
+  withoutConsent: string;
 };
 
 const NEVER = "Your name, email address and account details are never sent.";
@@ -44,11 +56,11 @@ export const AI_FEATURES = [
   },
   {
     key: "smartscan",
-    title: "SmartScan",
+    title: "ShareScan",
     purpose: "Identifies an item from photos and fills in its name, description, category, brand and condition.",
-    shared: "The item photos you give SmartScan.",
+    shared: "The item photos you give ShareScan.",
     notShared: NEVER,
-    withoutConsent: "SmartScan is unavailable. You can fill in the listing yourself.",
+    withoutConsent: "ShareScan is unavailable. You can fill in the listing yourself.",
     fallback: "unavailable",
   },
   {
@@ -59,6 +71,14 @@ export const AI_FEATURES = [
     notShared: NEVER,
     withoutConsent: "Autofill is unavailable. You can fill in the listing yourself.",
     fallback: "unavailable",
+    prompt: {
+      title: "Autofill your listing from photos",
+      intro: `ShareScan uses ${AI_PROVIDER} to suggest your title, description, category, price and more. Always review suggestions before posting.`,
+      shared: "up to 3 item photos (location data removed).",
+      notShared: "your name, email or account details.",
+      avoid: "Avoid photos showing faces, addresses or personal documents.",
+      withoutConsent: "If you say no, you can still fill in the listing yourself.",
+    },
   },
   {
     key: "screenshot_import",

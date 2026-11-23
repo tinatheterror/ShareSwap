@@ -25,6 +25,11 @@ interface HandoffConfirmationModalProps {
   pinExpiresAt?: string | null;
   pinUsed?: boolean;
   onSuccess: () => void;
+  /**
+   * "Report a problem" (not for gifts). The chat closes this dialog and opens the report form once the close has finished, so no
+   * dialog opens while another is closing. Without it (or with the report switch off) the old "not received" confirmation shows.
+   */
+  onReportProblem?: () => void;
 }
 
 type BorrowerView = "pin" | "manual" | "wrong_pin" | "expired" | "rate_limited";
@@ -53,6 +58,7 @@ export function HandoffConfirmationModal({
   pinExpiresAt,
   pinUsed,
   onSuccess,
+  onReportProblem,
 }: HandoffConfirmationModalProps) {
   const isRental = requestType === "RENT";
   const isGift = requestType === "GIFT";
@@ -74,6 +80,12 @@ export function HandoffConfirmationModal({
   const [lockMinutes, setLockMinutes] = useState<number | null>(null);
   const hideManualConfirm = info?.hideManualConfirm ?? true;
   const canReport = info?.reportProblem ?? true;
+  // A gift has no dispute flow: problems with a gift go through Report user / block in the chat's menu.
+  const showReportLink = !isGift;
+  const openReport = () => {
+    if (canReport && onReportProblem) onReportProblem();
+    else setShowDenyView(true);
+  };
   const autoConfirm = info?.autoConfirm ?? false;
   const ownerName = info?.otherName || "the owner";
   const inputRefs = [
@@ -197,13 +209,9 @@ export function HandoffConfirmationModal({
   });
 
   const denyHandoffMutation = useMutation({
+    // Only the old "not received" confirmation reaches this (the report switch is off). "Report a problem" opens the report form
+    // through onReportProblem and creates nothing until it is submitted.
     mutationFn: async () => {
-      // Code-only handoff: reporting a problem opens the dispute at once. A request already past ACCEPTED/DEPOSIT_CONFIRMED
-      // (a handoff confirmed by one person under the old flow) still goes through the old report route.
-      if (canReport) {
-        const res = await apiRequest("POST", `/api/requests/${requestId}/report-handoff-problem`, {});
-        if (res.ok) return res.json();
-      }
       const res = await apiRequest("POST", `/api/requests/${requestId}/deny-handoff`, {});
       return res.json();
     },
@@ -327,9 +335,11 @@ export function HandoffConfirmationModal({
             )}
           </div>
           <Button variant="outline" onClick={onClose} disabled={isProcessing} className="w-full">Done</Button>
-          <button onClick={() => setShowDenyView(true)} className="text-xs text-red-500 hover:text-red-600 text-center w-full mt-1 underline-offset-2 hover:underline">
-            {canReport ? "Report a problem" : "Item was not handed off?"}
-          </button>
+          {showReportLink && (
+            <button onClick={openReport} className="text-xs text-red-500 hover:text-red-600 text-center w-full mt-1 underline-offset-2 hover:underline">
+              {canReport ? "Report a problem" : "Item was not handed off?"}
+            </button>
+          )}
           {autoConfirm && (
             <p className="text-xs text-muted-foreground text-center -mt-1">
               If only one person confirms, we'll complete this automatically in 24 hours.
@@ -400,9 +410,11 @@ export function HandoffConfirmationModal({
               {isProcessing ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Confirming...</> : "Confirm received"}
             </Button>
           </div>
-          <button onClick={() => setShowDenyView(true)} className="text-xs text-red-500 hover:text-red-600 text-center w-full mt-1 underline-offset-2 hover:underline">
-            Item was not received?
-          </button>
+          {showReportLink && (
+            <button onClick={openReport} className="text-xs text-red-500 hover:text-red-600 text-center w-full mt-1 underline-offset-2 hover:underline">
+              Item was not received?
+            </button>
+          )}
           {autoConfirm && (
             <p className="text-xs text-muted-foreground text-center -mt-1">
               If only one person confirms, we'll complete this automatically in 24 hours.
@@ -509,12 +521,14 @@ export function HandoffConfirmationModal({
               Didn't get a code? Confirm without code →
             </button>
           )}
-          <button
-            onClick={() => setShowDenyView(true)}
-            className="text-xs text-red-500 hover:text-red-600 text-center w-full py-0.5 transition-colors"
-          >
-            {canReport ? "Report a problem" : "Item was not received?"}
-          </button>
+          {showReportLink && (
+            <button
+              onClick={openReport}
+              className="text-xs text-red-500 hover:text-red-600 text-center w-full py-0.5 transition-colors"
+            >
+              {canReport ? "Report a problem" : "Item was not received?"}
+            </button>
+          )}
         </div>
       </DialogContent>
     </Dialog>

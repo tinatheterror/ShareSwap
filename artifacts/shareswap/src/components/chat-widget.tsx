@@ -53,6 +53,7 @@ import { TrustDepositModal } from "@/components/borrow/trust-deposit-modal";
 import { RentalDepositModal } from "@/components/rental/rental-deposit-modal";
 import { HandoffConfirmationModal } from "@/components/borrow/handoff-confirmation-modal";
 import { ReturnConfirmationModal } from "@/components/borrow/return-confirmation-modal";
+import { LegacyDisputeFallback, ProblemReportPanel } from "@/components/borrow/problem-report-panel";
 import { OwnerReturnRequestedCta } from "@/components/borrow/owner-return-requested-cta";
 import { PostReturnReviewModal } from "@/components/borrow/post-return-review-modal";
 import { CelebrationAnimation } from "@/components/celebration-animation";
@@ -400,6 +401,8 @@ export function ChatWidget() {
   const [showCourierHandoffModal, setShowCourierHandoffModal] = useState(false);
   const [showHandoffModal, setShowHandoffModal] = useState(false);
   const [showReturnModal, setShowReturnModal] = useState(false);
+  // The handoff dialog asked for the report form; the panel under the request card opens it once that dialog has closed.
+  const [reportFormRequested, setReportFormRequested] = useState(false);
   const [showReviewPrompt, setShowReviewPrompt] = useState(false);
   const [reviewForRequest, setReviewForRequest] = useState<ItemRequest | null>(null);
   const [showSwapInventoryPrompt, setShowSwapInventoryPrompt] = useState(false);
@@ -2027,6 +2030,11 @@ export function ChatWidget() {
                     return (
                       <div className="mb-3">
                         {renderRequestCard(partnerRequest)}
+                        <ProblemReportPanel
+                          request={partnerRequest}
+                          openRequested={reportFormRequested}
+                          onOpenHandled={() => setReportFormRequested(false)}
+                        />
                         {partnerRequest.item.ownerId === user?.id && (
                           <OwnerReturnRequestedCta
                             requestId={partnerRequest.id}
@@ -2657,6 +2665,8 @@ export function ChatWidget() {
 
                 // --- DISPUTED CTA (both parties) ---
                 if (pr.status === "HANDOFF_DISPUTED") {
+                  // A dispute opened with the report form is shown by the panel under the card; this is the old proof box for the rest.
+                  const legacyProofCta = (() => {
                   const hasSubmittedProof = isOwner
                     ? (pr as any).handoffProofOwner
                     : (pr as any).handoffProofBorrower;
@@ -2707,6 +2717,8 @@ export function ChatWidget() {
                       )}
                     </div>
                   );
+                  })();
+                  return <LegacyDisputeFallback request={pr}>{legacyProofCta}</LegacyDisputeFallback>;
                 }
 
                 // --- FLAGGED CTA (informational) ---
@@ -2893,6 +2905,11 @@ export function ChatWidget() {
           }
           pinExpiresAt={(selectedRequest as any).pinExpiresAt}
           pinUsed={(selectedRequest as any).pinUsed}
+          onReportProblem={() => {
+            setShowHandoffModal(false);
+            setSelectedRequest(null);
+            setReportFormRequested(true);
+          }}
           onSuccess={() => {
             setShowHandoffModal(false);
             setSelectedRequest(null);

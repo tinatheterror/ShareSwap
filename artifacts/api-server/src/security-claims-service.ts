@@ -8,6 +8,7 @@ import { claimAwardKey, recordWalletEntry, toCents } from "./wallet-ledger";
 import { stripeOutcomeIsIndeterminate } from "./stripe-outcome";
 import { claimDepositTerminalAction, getPaymentIntentCaptureBefore, releaseDepositTerminalClaim, resolveClaimedDepositIntents } from "./deposit-renewal-service";
 import { noteDepositUncollectible } from "./platform-disputes";
+import { computeRecovery, isNonReturnClaimType, settleAdditionalForClaim } from "./non-return-recovery";
 import {
   HOLD_EXPIRED_BODY,
   HOLD_EXPIRED_TITLE,
@@ -468,19 +469,29 @@ export async function settleApprovedClaim(
       if (!request || request.depositOperationToken !== terminal.operationToken || request.depositOperationType !== "capture") throw new Error("Deposit operation fence was superseded");
       if (!claim || !["APPROVED", "PROCESSING"].includes(claim.status) || claim.settlementStatus === "MANUAL_REVIEW") throw new Error("Claim is no longer settlement-eligible");
       if (request.depositStatus !== "captured" || !request.depositPaymentIntentId) throw new Error("Deposit has not been charged");
-      const amount = Number(claim.approvedAmount || 0), deposit = Number(request.depositCapturedAmount ?? request.trustDepositAmount ?? 0);
-      if (amount <= 0 || amount > deposit || !claim.reason || !Array.isArray(claim.evidence) || !claim.evidence.length || !claim.borrowerNotifiedAt) throw new Error("Approved claim does not meet settlement requirements");
+      const deposit = Number(request.depositCapturedAmount ?? request.trustDepositAmount ?? 0);
+      // The approved loss may be above the deposit only for a non-return claim, and never above the maximum the borrower acknowledged.
+      // The deposit part is settled here from the deposit that is already charged; the rest is charged separately (chargeAdditionalForClaim).
+      const approvedLoss = Number(claim.approvedAmount || 0);
+      const recovery = computeRecovery({ deposit, approvedLoss, maxLiability: isNonReturnClaimType(claim.claimType) && request.maxLiabilityAmount != null ? Number(request.maxLiabilityAmount) : null });
+      const amount = recovery.depositApplied;
+      if (approvedLoss <= 0 || amount <= 0 || recovery.cappedLoss < approvedLoss || !claim.reason || !Array.isArray(claim.evidence) || !claim.evidence.length || !claim.borrowerNotifiedAt) throw new Error("Approved claim does not meet settlement requirements");
       const key = `claim-settlement-${claim.id}-${amount.toFixed(2)}`;
+      const additional = recovery.additional;
       const [existing] = await tx.select().from(depositSettlementOperations).where(eq(depositSettlementOperations.operationKey, key)).limit(1);
-      if (existing?.status === "SETTLED") return { done: true as const, claim, request, amount, deposit, key, operation: existing };
+      if (existing?.status === "SETTLED") return { done: true as const, claim, request, amount, deposit, key, additional, operation: existing };
       const [op] = existing ? [existing] : await tx.insert(depositSettlementOperations).values({ claimId, requestId: request.id, operationKey: key, approvedAmount: amount.toFixed(2), stripePaymentIntentId: request.depositPaymentIntentId }).returning();
       if (existing && !["INDETERMINATE", "PROCESSING"].includes(existing.status)) await tx.update(depositSettlementOperations).set({ status: "PENDING", error: null }).where(eq(depositSettlementOperations.id, existing.id));
       await tx.update(securityClaims).set({ status: "PROCESSING", settlementStatus: "PROCESSING", updatedAt: checkedAt }).where(and(eq(securityClaims.id, claim.id), inArray(securityClaims.status, ["APPROVED", "PROCESSING"])));
-      return { done: false as const, claim, request, amount, deposit, key, operation: op };
+      return { done: false as const, claim, request, amount, deposit, key, additional, operation: op };
     });
     operation = preflight.operation;
-    if (preflight.done) return preflight;
-    const { claim, request, amount, deposit, key } = preflight;
+    if (preflight.done) {
+      // The deposit part was settled earlier; the extra charge may still be owed or being retried, and is safe to re-attempt.
+      await settleAdditionalForClaim(claimId, stripe);
+      return preflight;
+    }
+    const { claim, request, amount, deposit, key, additional } = preflight;
     const [startedOperation] = await db.update(depositSettlementOperations).set({ status: "PROCESSING", error: null }).where(and(
       eq(depositSettlementOperations.id, operation.id),
       eq(depositSettlementOperations.operationKey, key),
@@ -504,7 +515,10 @@ export async function settleApprovedClaim(
     }
     await finalizeApprovedSettlement({ claim, request, operationId: operation.id, key, fenceToken: terminal.operationToken, amount, deposit, refundAmount, refundId, reconciled: false });
     await event(request.id, "DEPOSIT_SETTLED", key, { claimId, retainedAmount: amount, refundedAmount: refundAmount });
-    return { done: true, retainedAmount: amount, releasedAmount: refundAmount, refundedAmount: refundAmount };
+    // The owner already has the deposit part. Whatever is above the deposit is charged to the borrower's saved card now; a failure is
+    // recorded on the claim (notifications, retries, restriction) and never undoes or blocks the deposit settlement above.
+    const additionalResult = additional > 0 ? await settleAdditionalForClaim(claimId, stripe) : { status: "none" as const };
+    return { done: true, retainedAmount: amount, releasedAmount: refundAmount, refundedAmount: refundAmount, additionalAmount: additional, additionalCharge: additionalResult.status };
   } catch (error) {
     if (operation) {
       const uncertain = financialCallInvoked && stripeOutcomeIsIndeterminate(error);
@@ -754,6 +768,8 @@ export async function reconcileSettlementOperation(
     claim: snapshot.claim, request: snapshot.request, operationId, key: snapshot.operation.operationKey,
     fenceToken: snapshot.fenceToken, amount: approved, deposit, refundAmount, refundId, reconciled: true,
   });
+  // A reconciled settlement is the same deposit settlement as a direct one, so the amount above the deposit follows it too.
+  if (finalized) await settleAdditionalForClaim(snapshot.claim.id, stripe);
   return { status: finalized ? "settled" as const : "manual_processing" as const };
 }
 

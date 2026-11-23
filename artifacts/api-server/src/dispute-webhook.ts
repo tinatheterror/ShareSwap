@@ -1,11 +1,13 @@
 import type { Request, Response } from "express";
 import type Stripe from "stripe";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { db, itemRequests, PLATFORM_CURRENCY, rentalPayouts, walletTransactions } from "@workspace/db";
+import { db, itemRequests, PLATFORM_CURRENCY, rentalPayouts, securityClaims, walletTransactions } from "@workspace/db";
 import { getUncachableStripeClient } from "./stripe.server";
 import { recordCurrency } from "./payment-currency";
 import { closeChargeback, recordChargeback, recordChargebackFee } from "./wallet-chargebacks";
 import { ownerChargebackRecoveryEnabled } from "./chargeback-policy";
+import { claimAwardKey } from "./wallet-ledger";
+import { additionalAwardKey } from "./non-return-recovery";
 import { applyPlatformDisputeFee, closePlatformDispute, recordPlatformDispute } from "./platform-disputes";
 
 /**
@@ -48,10 +50,25 @@ export async function findDisputeLiability(paymentIntentId: string, disputedCent
       principalCents: Math.min(Math.round(Number(payout.netAmount) * 100), disputedCents),
     };
   }
-  const [request] = await db.select({ id: itemRequests.id, paymentCurrency: itemRequests.paymentCurrency }).from(itemRequests).where(eq(itemRequests.depositPaymentIntentId, paymentIntentId)).limit(1);
+  // A request can hold two claim_award entries: the deposit capture (paid by the deposit payment intent) and, for a non-return
+  // claim above the deposit, the additional charge (paid by its own payment intent). Each dispute is matched to the entry its
+  // payment intent funded, by the entry's idempotency key, never to "any award on the request".
+  const [request] = await db.select({ id: itemRequests.id }).from(itemRequests).where(eq(itemRequests.depositPaymentIntentId, paymentIntentId)).limit(1);
   if (request) {
-    const [award] = await db.select().from(walletTransactions).where(and(eq(walletTransactions.requestId, request.id), eq(walletTransactions.kind, "claim_award"))).limit(1);
-    if (award) return { userId: award.userId, requestId: request.id, currency: award.currency, principalCents: Math.min(award.amountCents, disputedCents) };
+    const claims = await db.select({ id: securityClaims.id }).from(securityClaims).where(eq(securityClaims.requestId, request.id));
+    const keys = claims.map(c => claimAwardKey(c.id));
+    if (keys.length) {
+      const [award] = await db.select().from(walletTransactions)
+        .where(and(eq(walletTransactions.requestId, request.id), eq(walletTransactions.kind, "claim_award"), inArray(walletTransactions.idempotencyKey, keys)))
+        .orderBy(desc(walletTransactions.id)).limit(1);
+      if (award) return { userId: award.userId, requestId: request.id, currency: award.currency, principalCents: Math.min(award.amountCents, disputedCents) };
+    }
+  }
+  const [additional] = await db.select({ id: securityClaims.id }).from(securityClaims).where(eq(securityClaims.additionalPaymentIntentId, paymentIntentId)).limit(1);
+  if (additional) {
+    const [award] = await db.select().from(walletTransactions)
+      .where(and(eq(walletTransactions.kind, "claim_award"), eq(walletTransactions.idempotencyKey, additionalAwardKey(additional.id)))).limit(1);
+    if (award) return { userId: award.userId, requestId: award.requestId, currency: award.currency, principalCents: Math.min(award.amountCents, disputedCents) };
   }
   return null;
 }

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const FEATURES = {
   provider: "OpenAI",
   features: [
-    { key: "smartscan", title: "SmartScan", purpose: "Identifies an item from photos.", shared: "The item photos you give SmartScan.", notShared: "n", withoutConsent: "SmartScan is unavailable.", fallback: "unavailable" },
+    { key: "smartscan", title: "ShareScan", purpose: "Identifies an item from photos.", shared: "The item photos you give ShareScan.", notShared: "n", withoutConsent: "ShareScan is unavailable.", fallback: "unavailable" },
     { key: "category_suggestion", title: "Category suggestion", purpose: "Suggests a category.", shared: "The item name you type.", notShared: "n", withoutConsent: "No category is suggested.", fallback: "unavailable" },
   ],
 };

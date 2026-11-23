@@ -1,0 +1,719 @@
+import { Stack } from "expo-router";
+import {
+  ArrowLeftRight, BadgeCheck, Camera, Check, CheckCircle, ChevronDown, ChevronUp, Coins, DollarSign, Flag, Gamepad2, Gift,
+  HandHeart, HelpCircle, Heart, Leaf, Lock, MapPin, Package, RotateCcw, Search, Shield, ShieldCheck, Sparkles, Star, ThumbsUp,
+  TrendingUp, Truck, Users, Wallet,
+} from "lucide-react-native";
+import React, { useState } from "react";
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useColors } from "@/hooks/useColors";
+
+/** Same lucide icons the web Help page uses. */
+const ICONS = {
+  "arrow-left-right": ArrowLeftRight, "badge-check": BadgeCheck, camera: Camera, check: Check, "check-circle": CheckCircle,
+  coins: Coins, "dollar-sign": DollarSign, flag: Flag, gamepad: Gamepad2, gift: Gift, "hand-heart": HandHeart,
+  "help-circle": HelpCircle, heart: Heart, lock: Lock, "map-pin": MapPin, package: Package, "rotate-ccw": RotateCcw,
+  search: Search, shield: Shield, "shield-check": ShieldCheck, sparkles: Sparkles, star: Star, "thumbs-up": ThumbsUp,
+  "trending-up": TrendingUp, truck: Truck, users: Users, wallet: Wallet,
+};
+type IconName = keyof typeof ICONS;
+
+function Icon({ name, size, color, style }: { name: IconName; size: number; color: string; style?: object }) {
+  const Cmp = ICONS[name];
+  return <Cmp size={size} color={color} style={style} />;
+}
+
+/** Content mirrors artifacts/shareswap/src/pages/faq-page.tsx — keep the two in sync. */
+type Block =
+  | { t: "p"; text: string }
+  | { t: "i"; text: string }
+  | { t: "h"; text: string }
+  | { t: "bullets"; items: string[] }
+  | { t: "checks"; items: string[] }
+  | { t: "icons"; items: { icon: IconName; text: string }[] }
+  | { t: "flags"; items: { text: string; red?: boolean }[] }
+  | { t: "box"; title?: string; icon?: IconName; iconColor?: string; items?: string[]; text?: string; tone: "gray" | "mint" | "amber" | "blue" };
+
+type Faq = { q: string; blocks: Block[] };
+
+const TEAL = "#0DCEA1";
+
+type WhyArt = "money" | "sofa" | "id" | "earth";
+const WHY: { art: WhyArt; title: string; body: string }[] = [
+  { art: "money", title: "Save or Earn Money", body: "Borrow for less or rent out for extra cash." },
+  { art: "sofa", title: "Turn Items Into Value", body: "Your idle items can help others." },
+  { art: "id", title: "Local Trust", body: "Verified profiles and fairness systems." },
+  { art: "earth", title: "Reduce Waste", body: "Less buying, less clutter, less impact." },
+];
+
+const abs = { position: "absolute" as const };
+
+function WhyArtwork({ art }: { art: WhyArt }) {
+  if (art === "money") {
+    const dot = (pos: object) => <View style={[abs, art_s.billDot, pos]} />;
+    return (
+      <View style={[abs, { left: 18, top: 25, width: 44, height: 30, transform: [{ scale: 1.25 }] }]}>
+        <View style={[abs, { left: -2, top: 4, width: 44, height: 24, borderRadius: 6, backgroundColor: "#2E8B57", transform: [{ rotate: "-8deg" }] }]} />
+        <View style={{ width: 44, height: 24, borderRadius: 6, backgroundColor: "#3CB371", transform: [{ rotate: "5deg" }], alignItems: "center", justifyContent: "center" }}>
+          <View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: "#2E8B57", alignItems: "center", justifyContent: "center" }}>
+            <Text style={{ fontSize: 10, color: "#90EE90", fontFamily: "Inter_700Bold" }}>$</Text>
+          </View>
+          {dot({ left: 4, top: 4 })}
+          {dot({ right: 4, top: 4 })}
+          {dot({ left: 4, bottom: 4 })}
+          {dot({ right: 4, bottom: 4 })}
+        </View>
+      </View>
+    );
+  }
+  if (art === "sofa") {
+    return (
+      <View style={[abs, { left: 20, top: 30, width: 40, height: 24, transform: [{ scale: 1.25 }] }]}>
+        <View style={[abs, { top: 8, left: 0, width: 40, height: 16, backgroundColor: "#7C9EB2", borderTopLeftRadius: 8, borderTopRightRadius: 8, borderWidth: 1, borderColor: "#5A7A8A" }]} />
+        <View style={[abs, { top: 0, left: 0, width: 40, height: 12, backgroundColor: "#5A7A8A", borderTopLeftRadius: 6, borderTopRightRadius: 6 }]} />
+        <View style={[abs, { left: -6, top: 10, width: 8, height: 14, backgroundColor: "#7C9EB2", borderTopLeftRadius: 6, borderBottomLeftRadius: 6, borderWidth: 1, borderColor: "#5A7A8A" }]} />
+        <View style={[abs, { right: -6, top: 10, width: 8, height: 14, backgroundColor: "#7C9EB2", borderTopRightRadius: 6, borderBottomRightRadius: 6, borderWidth: 1, borderColor: "#5A7A8A" }]} />
+        <View style={[abs, { left: 6, top: 24, width: 4, height: 4, backgroundColor: "#8B7355", borderRadius: 1 }]} />
+        <View style={[abs, { right: 6, top: 24, width: 4, height: 4, backgroundColor: "#8B7355", borderRadius: 1 }]} />
+        <View style={[abs, { right: -12, top: -4, alignItems: "center" }]}>
+          <View style={{ width: 2, height: 8, backgroundColor: "#D97706" }} />
+          <View style={{ width: 20, height: 24, backgroundColor: "#FEF3C7", borderWidth: 2, borderColor: "#FBBF24", borderRadius: 3, alignItems: "center", justifyContent: "flex-end", paddingBottom: 2 }}>
+            <View style={[abs, { top: 2, width: 4, height: 4, borderRadius: 2, backgroundColor: "#FBBF24" }]} />
+            <Text style={{ fontSize: 10, color: "#B45309", fontFamily: "Inter_700Bold" }}>$</Text>
+          </View>
+        </View>
+      </View>
+    );
+  }
+  if (art === "id") {
+    return (
+      <>
+        <View style={[abs, { left: 18, top: 24, width: 44, height: 32, borderRadius: 6, backgroundColor: "#87CEEB", borderWidth: 1, borderColor: "#5F9EA0" }]}>
+          <View style={[abs, { left: 6, top: 6, width: 12, height: 12, borderRadius: 6, backgroundColor: "rgba(255,255,255,0.6)" }]} />
+          <View style={[abs, { left: 6, right: 12, bottom: 12, height: 2, borderRadius: 1, backgroundColor: "rgba(255,255,255,0.4)" }]} />
+          <View style={[abs, { left: 6, right: 6, bottom: 6, height: 2, borderRadius: 1, backgroundColor: "rgba(255,255,255,0.4)" }]} />
+        </View>
+        <View style={[abs, { right: 16, bottom: 16, width: 20, height: 20 }]}>
+          <Shield size={20} color="#5F9EA0" fill="#E0F4F4" />
+        </View>
+      </>
+    );
+  }
+  return (
+    <>
+      <View style={[abs, { left: 20, top: 20, width: 40, height: 40, borderRadius: 20, backgroundColor: "#7DD3C0", overflow: "hidden" }]}>
+        <View style={[abs, { top: 4, left: 6, width: 12, height: 10, borderRadius: 6, backgroundColor: "#4CAF7C" }]} />
+        <View style={[abs, { top: 14, right: 4, width: 10, height: 12, borderRadius: 6, backgroundColor: "#4CAF7C" }]} />
+        <View style={[abs, { bottom: 4, left: 8, width: 8, height: 8, borderRadius: 4, backgroundColor: "#4CAF7C" }]} />
+        <View style={[abs, { bottom: 10, right: 10, width: 6, height: 6, borderRadius: 3, backgroundColor: "#4CAF7C" }]} />
+      </View>
+      <View style={[abs, { top: 8, right: 12 }]}>
+        <Leaf size={20} color="#22C55E" fill="#86EFAC" />
+      </View>
+    </>
+  );
+}
+
+const art_s = StyleSheet.create({
+  billDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#2E8B57", opacity: 0.5 },
+});
+
+type Flow = { title: string; steps: { icon: IconName; label: string }[] };
+const BORROW_FLOW: Flow = {
+  title: "Borrow",
+  steps: [
+    { icon: "search", label: "Find & Request Item" },
+    { icon: "lock", label: "Deposit hold authorized" },
+    { icon: "map-pin", label: "Item Pickup" },
+    { icon: "coins", label: "ShareCoins charged upon pickup" },
+    { icon: "package", label: "Use Item With Care" },
+    { icon: "check-circle", label: "Return Item" },
+    { icon: "wallet", label: "Deposit hold released" },
+  ],
+};
+const LEND_FLOW: Flow = {
+  title: "Lend",
+  steps: [
+    { icon: "camera", label: "List Item" },
+    { icon: "thumbs-up", label: "Approve Request" },
+    { icon: "lock", label: "Borrower deposit hold placed" },
+    { icon: "map-pin", label: "Item Handoff" },
+    { icon: "coins", label: "ShareCoins earned at handoff" },
+    { icon: "rotate-ccw", label: "Item Returned" },
+    { icon: "wallet", label: "Deposit hold released" },
+  ],
+};
+
+const TIERS = [
+  { v: 5, label: "Budget Friendly" },
+  { v: 10, label: "Everyday Item" },
+  { v: 20, label: "Premium Item" },
+  { v: 40, label: "High Value" },
+];
+
+const SPENT: { icon: IconName; title: string; sub: string }[] = [
+  { icon: "hand-heart", title: "Borrowing Items", sub: "Pay to borrow" },
+  { icon: "arrow-left-right", title: "Swap Differences", sub: "Value offset" },
+];
+const EARNED: { icon: IconName; title: string; sub: string }[] = [
+  { icon: "hand-heart", title: "Lending Items", sub: "Earn from lending" },
+  { icon: "arrow-left-right", title: "Swap Differences", sub: "Value offset" },
+  { icon: "check", title: "Milestones", sub: "Achieved" },
+  { icon: "flag", title: "Initial Setup", sub: "First-time actions" },
+  { icon: "star", title: "Badges", sub: "Unlocked" },
+  { icon: "gamepad", title: "Games", sub: "Daily play limit" },
+  { icon: "users", title: "Referral", sub: "Friend's first use" },
+  { icon: "trending-up", title: "Level Up", sub: "Neighbour ranks" },
+];
+
+const EARNED_COLORS = ["#D97706", TEAL, "#16A34A", "#EC4899", "#EA580C", "#DC2626", "#2563EB", "#9333EA"];
+
+const TRUST: { icon: IconName; title: string; body: string }[] = [
+  { icon: "badge-check", title: "Identity verification", body: "Members can verify their identity, and verified profiles are clearly marked. This keeps interactions tied to real people and not anonymous accounts." },
+  { icon: "star", title: "Trust scores & reviews", body: "Trust Scores show how reliable you are and rewards higher trust scores with discounted deposits. Reviews from neighbours help you decide who to borrow from, rent to, or swap with." },
+  { icon: "shield-check", title: "Security deposits & dispute resolution", body: "Deposits help protect items during borrowing and renting. If something goes wrong, we provide a clear, fair process to review and resolve issues." },
+  { icon: "flag", title: "Reporting & accountability", body: "Report concerns anytime. Our moderation team reviews issues and takes action when community rules aren’t followed." },
+];
+
+const FAQS: { section: string; items: Faq[] }[] = [
+  {
+    section: "Reporting issues",
+    items: [
+      { q: "Does an overdue return automatically settle the security deposit?", blocks: [{ t: "p", text: "No. An overdue return alone never settles a security deposit. The owner must report the issue and open a claim for ShareSwap to review. The borrower can respond, and no amount is settled unless the claim is reviewed and approved." }] },
+      { q: "What does “maximum available protection” mean?", blocks: [{ t: "p", text: "Maximum available protection is the most that may be requested for an eligible claim. It is not an automatic payout. ShareSwap reviews the claim, evidence, and response, and may approve all, part, or none of the requested amount. Only the reviewed, approved amount—not the full security deposit—is what may be settled. Any remaining amount is released or refunded." }] },
+    ],
+  },
+  {
+    section: "ShareCoin Questions",
+    items: [
+      { q: "Are ShareCoin rewards fixed?", blocks: [{ t: "p", text: "Yes. Each action has a set reward amount. Rewards are not negotiable and are credited automatically upon completion." }] },
+      { q: "Any limits on rewards?", blocks: [{ t: "p", text: "Some activities have daily or per-request limits to keep things fair. Sponsored games can be played once per day. Urgent request bonuses apply once per request." }] },
+      { q: "One-time ShareCoin bonuses", blocks: [{ t: "p", text: "Earn bonus ShareCoins for completing your first listing, swap, gift, rent, or borrow. You also get a one-time bonus for completing your profile with verification, photo, and bio." }] },
+      { q: "Can I farm ShareCoins?", blocks: [{ t: "p", text: "No. We detect repeated transactions between the same two accounts. Suspicious activity reduces trust scores and ShareCoin earnings." }] },
+      { q: "Do ShareCoins convert to real money?", blocks: [{ t: "p", text: "No. ShareCoins are community credits used only within ShareSwap. They cannot be withdrawn, sold, or exchanged for cash." }] },
+    ],
+  },
+  {
+    section: "Value & Pricing",
+    items: [
+      { q: "Who assigns the item ShareCoin value?", blocks: [{ t: "p", text: "The system assigns it automatically based on:" }, { t: "bullets", items: ["Photos", "Brand", "Category", "Condition", "Original price"] }, { t: "i", text: "You don't have to calculate anything." }] },
+      { q: "Can I change the item ShareCoin value?", blocks: [{ t: "p", text: "No. That's locked to keep the system fair for everyone." }] },
+      { q: "Why do I need photos?", blocks: [{ t: "p", text: "Photos help AI:" }, { t: "bullets", items: ["Verify the item", "Estimate value", "Assign the right ShareCoin value", "Calculate fair rates"] }, { t: "i", text: "At least one photo is required. Clear photos = accurate pricing." }] },
+      { q: "Can I edit rental prices?", blocks: [{ t: "p", text: "Yes! Rental prices fully customizable by the owner." }, { t: "bullets", items: ["AI suggests a starting price based on item details", "You can adjust the weekly rental rate to any amount"] }, { t: "i", text: "Set prices that work for you and your community." }] },
+    ],
+  },
+  {
+    section: "Deposits & Protection",
+    items: [
+      { q: "What is a trust deposit for borrowing?", blocks: [
+        { t: "p", text: "A trust deposit is a hold on your card placed when you borrow an item. It's there to protect the lender. It's a hold, not a charge — your card may show the amount as pending or temporarily unavailable." },
+        { t: "p", text: "The hold covers your scheduled return date plus one extra day for return processing. After the item is returned normally, the hold is released. If a claim is opened, the deposit may be charged while the claim is reviewed, and refunded if you're not responsible." },
+        { t: "i", text: "Your deposit is not a fee — it's not charged unless a claim is opened." },
+      ] },
+      { q: "How are trust deposits calculated?", blocks: [
+        { t: "bullets", items: ["Your trust score lowers the deposit", "Higher trust = smaller deposit", "Each Tier has a base deposit percentage", "Trust score discount is applied on top", "Minimum deposit is $5"] },
+        { t: "i", text: "This keeps borrowing safe without punishing good users." },
+        { t: "h", text: "Trust Deposit Exchange Options" },
+        { t: "p", text: "You can exchange trust deposits in two ways:" },
+        { t: "box", tone: "mint", title: "In-App (Recommended)", items: ["Secure payment handling", "Automatic deposit tracking", "Small service fee applies"] },
+        { t: "box", tone: "gray", title: "In Person (Free)", items: ["Exchange items and deposits directly", "No platform fees", "You handle the handoff yourselves"] },
+        { t: "i", text: "Same protections. Different convenience levels." },
+      ] },
+      { q: "What is the security deposit for renting?", blocks: [
+        { t: "p", text: "A security deposit is a deposit hold during a rental to protect the owner. When the item is returned normally, the hold is released and you were not charged." },
+        { t: "p", text: "AI provides a suggestion that reflects the replacement coverage, but the final price is up to you." },
+        { t: "i", text: "Deposits are a hold, not a charge. Your card may show the amount as pending. Not charged unless a claim is opened." },
+      ] },
+      { q: "Deposits don't increase for longer durations", blocks: [{ t: "p", text: "Deposits protect against loss or damage — risks that exist regardless of how long an item is borrowed or rented. For that reason, deposits are based on the item's value, not the borrow duration." }] },
+      { q: "Borrowing vs. Renting", blocks: [
+        { t: "box", tone: "gray", title: "Borrowing (ShareCoins)", items: ["Community-based", "Pay in ShareCoins", "Lower cash trust-based deposit", "Good for helping neighbours", "No cash earnings"] },
+        { t: "box", tone: "gray", title: "Renting (Cash)", items: ["Peer-to-peer income", "Pay in cash", "Security deposit", "Ideal for side hustle vibes"] },
+      ] },
+      { q: "What is replacement coverage?", blocks: [
+        { t: "p", text: "Replacement coverage is the maximum amount that may be charged only if an item is not returned." },
+        { t: "checks", items: ["It's shown clearly before you send a request", "You must acknowledge it before borrowing", "If the item is returned, you're not charged"] },
+        { t: "h", text: "No surprises. Ever." },
+      ] },
+      { q: "What happens when the item is returned?", blocks: [{ t: "checks", items: ["The lender confirms the item is returned safely", "Your deposit hold is released — you were not charged", "No extra charges. No hidden fees."] }] },
+      { q: "What if the item isn't returned?", blocks: [
+        { t: "p", text: "If an item isn't returned:" },
+        { t: "bullets", items: ["If a claim is opened, the deposit is charged to your card while the claim is reviewed", "If the claim is approved, the deposit is applied first and any unused part is refunded", "Only if the approved amount is above your deposit, the rest is charged to the saved card you used, after the claim is approved", "The total charge will never exceed the maximum you acknowledged (the listed replacement value). It is a ceiling, not the amount charged by default"] },
+        { t: "i", text: "This ensures owners are protected without overcharging borrowers or renters." },
+      ] },
+      { q: "What if someone damages my item?", blocks: [
+        { t: "p", text: "Accidents happen. Here's how ShareSwap handles damage fairly:" },
+        { t: "checks", items: ["A deposit hold is placed during each borrowing or renting transaction", "Normal wear is expected and isn't considered damage", "If the owner opens a claim, the deposit is charged to your card while the claim is reviewed", "Both parties share details and photos", "Support reviews the case if needed", "If damage is confirmed, some or all of the charged deposit may be kept to cover repair or replacement costs", "If you're not responsible, the applicable amount is refunded to your card"] },
+        { t: "h", text: "You're never charged more than the item's replacement value." },
+      ] },
+      { q: "Why this system works", blocks: [{ t: "icons", items: [{ icon: "shield", text: "Protects lenders" }, { icon: "star", text: "Rewards trustworthy borrowers" }, { icon: "heart", text: "Keeps sharing fair, simple, and low-stress" }] }, { t: "h", text: "No insurance drama. No fine print games." }] },
+    ],
+  },
+  {
+    section: "Trust Score",
+    items: [
+      { q: "How do I build my trust score?", blocks: [
+        { t: "p", text: "Your trust score reflects how reliable you are as a community member. Here's how to build it, from biggest impact to smallest:" },
+        { t: "checks", items: [
+          "Borrowing & Returning Safely — The #1 way to build trust. Returning items on time and in great condition has the highest positive impact.",
+          "Lending Items — Successfully lending your items to others and completing transactions smoothly builds significant trust.",
+          "Completing Swaps — Fair exchanges with other members strengthen your reputation.",
+          "Positive Reviews — When other members leave you positive feedback (reliable, on time, item as described), your score improves.",
+          "Good Communication — Responding promptly during transactions shows you're dependable.",
+          "Rentals & Gifting — Completing rentals without issues and gifting items to neighbours also contribute positively.",
+        ] },
+      ] },
+      { q: "What can lower my trust score?", blocks: [
+        { t: "p", text: "Serious issues that impact trust include:" },
+        { t: "flags", items: [{ text: "Not returning a borrowed item", red: true }, { text: "Confirmed damage to an item", red: true }, { text: "Returning items late without giving advance notice" }, { text: "Cancelling after a transaction is accepted" }] },
+        { t: "i", text: "Minor issues like slow replies or missed pickups don't affect your score." },
+      ] },
+      { q: "What is the grace pass?", blocks: [{ t: "p", text: "First-time issues may receive a warning instead of affecting your score. We look back 30 days to check for prior issues." }, { t: "i", text: "Everyone makes mistakes. We believe in second chances." }] },
+      { q: "What if I'll be late returning an item?", blocks: [{ t: "p", text: "If you know you'll be late returning an item, notify the lender before the due date. This helps avoid any score impact." }, { t: "i", text: "Communication matters. Late with notice is very different from late without warning." }] },
+    ],
+  },
+  {
+    section: "Privacy & Account",
+    items: [
+      { q: "Is my address shown to other users?", blocks: [{ t: "p", text: "No. Only approximate neighbourhood is shown." }] },
+      { q: "Can I list items I want to borrow?", blocks: [{ t: "p", text: "Yes — use the Wishlist to request items you need." }] },
+      { q: "How do I get my rental earnings paid out?", blocks: [
+        { t: "p", text: "When someone rents your item, the payment is held securely until the rental is completed." },
+        { t: "h", text: "How it works:" },
+        { t: "bullets", items: ["Renter pays the rental fee upfront; the security deposit is a hold, not a charge", "The rental payment is held until the rental is complete; the deposit hold is released after a normal return", "After the item is safely returned and confirmed, your earnings are released", "Earnings appear in your balance (Settings → My Balance)"] },
+        { t: "h", text: "To cash out:" },
+        { t: "bullets", items: ["Go to Settings → My Balance", "Tap \"Cash Out\" when you have $10 or more", "Funds will be deposited to your bank within 2-3 business days"] },
+        { t: "i", text: "A 3% payment processing fee is deducted from earnings. Platform fee is 0% for 2026." },
+      ] },
+      { q: "Item Exchange Options", blocks: [
+        { t: "p", text: "You have two options:" },
+        { t: "bullets", items: ["Pick up yourself — Meet at a public location you both agree on (free)", "Uber Direct — A courier picks up the item and delivers it to you (small fee applies)"] },
+        { t: "i", text: "Choose whatever feels most comfortable for you." },
+      ] },
+      { q: "Who is responsible during delivery?", blocks: [
+        { t: "p", text: "Responsibility depends on your delivery method and who books the courier:" },
+        { t: "box", tone: "mint", icon: "map-pin", iconColor: "#0BB88C", title: "Exchange Item In Person", items: ["Responsibility transfers at handoff", "Both parties confirm in-person", "Deposit hold authorized immediately"] },
+        { t: "box", tone: "blue", icon: "truck", iconColor: "#1D4ED8", title: "Uber Direct Courier", items: ["Any loss or damage during transit is the responsibility of the courier service", "Sender handles courier issues", "Deposit hold authorized after delivery confirmation", "ShareSwap does not cover courier-related loss or damage"] },
+        { t: "box", tone: "amber", title: "What happens if the courier loses or damages the item?", text: "The party who booked the courier handles the claim with the delivery service. The trust-deposit is not charged for courier issues — only for issues after successful delivery." },
+      ] },
+      { q: "Can I deactivate my account?", blocks: [
+        { t: "p", text: "Yes. Go to Profile → Settings and select \"Deactivate Account\"." },
+        { t: "box", tone: "gray", title: "When you deactivate:", items: ["Your profile is hidden from discovery", "All your listings are archived", "You can't send or receive new requests", "Your trust score and reputation are frozen"] },
+        { t: "p", text: "Want to come back? Simply log in again with your credentials and you can instantly reactivate your account." },
+        { t: "box", tone: "blue", text: "Your data is preserved: Transaction history, messages, and reviews are retained for trust, safety, and legal compliance." },
+      ] },
+      { q: "Can I permanently delete my account?", blocks: [
+        { t: "p", text: "You can request permanent deletion, but it isn't instant. ShareSwap keeps a short cooling-off period to ensure safety and unresolved issues." },
+        { t: "box", tone: "gray", title: "Here's how it works:", items: ["You must have no active transactions, disputes, or pending balances", "Your account is first deactivated (hidden and inactive)", "After the cooling-off period, your account data is permanently deleted", "This action cannot be undone"] },
+        { t: "box", tone: "amber", text: "Note: Some data may be retained for legal compliance." },
+        { t: "p", text: "Why the delay? To protect users and ensure deposits, disputes, and safety checks are fully resolved before anything disappears. If you change your mind during the cooling-off period, you can reactivate your account instantly." },
+      ] },
+    ],
+  },
+];
+
+const COMING_NEXT: Faq[] = [
+  { q: "Optional Item Care Services", blocks: [
+    { t: "p", text: "We're exploring optional item care services for select categories in the future." },
+    { t: "p", text: "This would allow users to choose professional cleaning for certain items before pickup or delivery. Participation would always be optional and clearly labeled." },
+    { t: "p", text: "For now, item condition and cleanliness are managed directly between neighbours, supported by trust scores, reviews, and clear communication." },
+  ] },
+];
+
+type ModeTab = "borrow" | "rent" | "swap" | "gift";
+const MODE_TABS: { key: ModeTab; icon: IconName; label: string }[] = [
+  { key: "borrow", icon: "hand-heart", label: "Borrow & Lend" },
+  { key: "rent", icon: "dollar-sign", label: "Rent" },
+  { key: "swap", icon: "arrow-left-right", label: "Swap" },
+  { key: "gift", icon: "gift", label: "Gift" },
+];
+
+const TONES = {
+  gray: { bg: "#F3F4F6", fg: "#374151" },
+  mint: { bg: "#E6FBF5", fg: "#0BB88C" },
+  amber: { bg: "#FFFBEB", fg: "#92400E" },
+  blue: { bg: "#EFF6FF", fg: "#1E40AF" },
+};
+
+function BlockView({ b }: { b: Block }) {
+  const colors = useColors();
+  switch (b.t) {
+    case "p":
+      return <Text style={[styles.faqA, { color: colors.mutedForeground }]}>{b.text}</Text>;
+    case "i":
+      return <Text style={[styles.faqA, { color: colors.mutedForeground, fontStyle: "italic" }]}>{b.text}</Text>;
+    case "h":
+      return <Text style={[styles.faqA, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>{b.text}</Text>;
+    case "bullets":
+      return (
+        <View style={styles.list}>
+          {b.items.map((it) => (
+            <Text key={it} style={[styles.faqA, { color: colors.mutedForeground }]}>{"•  "}{it}</Text>
+          ))}
+        </View>
+      );
+    case "checks":
+      return (
+        <View style={styles.list}>
+          {b.items.map((it) => (
+            <View key={it} style={styles.iconRow}>
+              <CheckCircle size={16} color={TEAL} style={{ marginTop: 2 }} />
+              <Text style={[styles.faqA, { color: colors.mutedForeground, flex: 1 }]}>{it}</Text>
+            </View>
+          ))}
+        </View>
+      );
+    case "icons":
+      return (
+        <View style={styles.list}>
+          {b.items.map((it) => (
+            <View key={it.text} style={styles.iconRow}>
+              <Icon name={it.icon} size={16} color={TEAL} style={{ marginTop: 2 }} />
+              <Text style={[styles.faqA, { color: colors.mutedForeground, flex: 1 }]}>{it.text}</Text>
+            </View>
+          ))}
+        </View>
+      );
+    case "flags":
+      return (
+        <View style={styles.list}>
+          {b.items.map((it) => (
+            <View key={it.text} style={styles.iconRow}>
+              <Flag size={16} color={it.red ? "#F87171" : "#FBBF24"} style={{ marginTop: 2 }} />
+              <Text style={[styles.faqA, { color: colors.mutedForeground, flex: 1 }]}>{it.text}</Text>
+            </View>
+          ))}
+        </View>
+      );
+    case "box": {
+      const tone = TONES[b.tone];
+      return (
+        <View style={[styles.box, { backgroundColor: tone.bg }]}>
+          {b.title ? (
+            <View style={styles.iconRow}>
+              {b.icon ? <Icon name={b.icon} size={16} color={b.iconColor ?? tone.fg} /> : null}
+              <Text style={[styles.boxTitle, { color: b.iconColor ?? tone.fg, flex: 1 }]}>{b.title}</Text>
+            </View>
+          ) : null}
+          {b.text ? <Text style={[styles.faqA, { color: tone.fg }]}>{b.text}</Text> : null}
+          {b.items?.map((it) => (
+            <Text key={it} style={[styles.faqA, { color: "#4B5563" }]}>{"•  "}{it}</Text>
+          ))}
+        </View>
+      );
+    }
+  }
+}
+
+function FaqItem({ q, blocks }: Faq) {
+  const colors = useColors();
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={[styles.faqItem, { borderColor: colors.border }]}>
+      <Pressable style={styles.faqHeader} onPress={() => setOpen((o) => !o)} accessibilityRole="button" accessibilityState={{ expanded: open }}>
+        <Text style={[styles.faqQ, { color: colors.foreground }]}>{q}</Text>
+        {open ? <ChevronUp size={18} color={colors.mutedForeground} /> : <ChevronDown size={18} color={colors.mutedForeground} />}
+      </Pressable>
+      {open ? <View style={styles.faqBody}>{blocks.map((b, i) => <BlockView key={i} b={b} />)}</View> : null}
+    </View>
+  );
+}
+
+function FlowCard({ flow, tint }: { flow: Flow; tint: string }) {
+  const colors = useColors();
+  return (
+    <View style={[styles.flow, { backgroundColor: tint }]}>
+      <Text style={[styles.flowTitle, { color: "#1F2937" }]}>{flow.title}</Text>
+      {flow.steps.map((s, i) => (
+        <View key={s.label}>
+          <View style={styles.iconRow}>
+            <View style={[styles.stepIcon, { borderColor: TEAL }]}>
+              <Icon name={s.icon} size={12} color={TEAL} />
+            </View>
+            <Text style={[styles.stepText, { color: colors.foreground === "#fff" ? "#fff" : "#374151" }]}>{s.label}</Text>
+          </View>
+          {i < flow.steps.length - 1 ? <View style={styles.stepLine} /> : null}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function Card({ children, title, icon, logo, titleGap, prefix, prefixColor, iconColor, style }: { children: React.ReactNode; title?: string; icon?: IconName; logo?: boolean; titleGap?: number; prefix?: string; prefixColor?: string; iconColor?: string; style?: object }) {
+  const colors = useColors();
+  return (
+    <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }, style]}>
+      {title ? (
+        <View style={[styles.cardTitleRow, titleGap !== undefined && { marginBottom: titleGap }]}>
+          {logo ? <Image source={require("@/assets/images/shareswap-logo.jpeg")} style={styles.titleLogo} /> : null}
+          {prefix ? <Text style={{ color: prefixColor, fontFamily: "Inter_700Bold", fontSize: 18, marginRight: -4 }}>{prefix}</Text> : null}
+          {icon ? <Icon name={icon} size={20} color={iconColor ?? TEAL} /> : null}
+          <Text style={[styles.cardTitle, { color: colors.foreground }]}>{title}</Text>
+        </View>
+      ) : null}
+      {children}
+    </View>
+  );
+}
+
+function TierGrid() {
+  const colors = useColors();
+  return (
+    <View style={styles.tiers}>
+      {TIERS.map((t) => (
+        <View key={t.label} style={styles.tier}>
+          <Text style={[styles.tierValue, { color: TEAL }]}>{t.v}</Text>
+          <Text style={[styles.tierLabel, { color: "#374151" }]}>{t.label}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+export default function HelpScreen() {
+  const colors = useColors();
+  const [tab, setTab] = useState<ModeTab>("borrow");
+
+  return (
+    <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <Stack.Screen options={{ title: "Help & FAQ" }} />
+
+      <Text style={[styles.heading, { color: colors.foreground }]}>Help & FAQ</Text>
+      <Text style={[styles.intro, { color: colors.mutedForeground }]}>Everything you need to know to use the platform with confidence</Text>
+
+      {/* Why ShareSwap? */}
+      <Card title="Why ShareSwap?" icon="sparkles">
+        <View style={styles.whyGrid}>
+          {WHY.map((w) => (
+            <View key={w.title} style={styles.whyTile}>
+              <View style={styles.whyIcon}>
+                <WhyArtwork art={w.art} />
+              </View>
+              <Text style={styles.whyTitle}>{w.title}</Text>
+              <Text style={styles.whyBody}>{w.body}</Text>
+            </View>
+          ))}
+        </View>
+      </Card>
+
+      {/* What is ShareSwap? */}
+      <Card title="What is ShareSwap?" logo titleGap={4}>
+        <Text style={[styles.faqA, { color: colors.mutedForeground, marginBottom: 8 }]}>
+          A community platform where neighbours share their own items through borrowing, renting, swapping, or gifting.
+        </Text>
+        <View style={styles.tabRow}>
+          {MODE_TABS.map((m) => {
+            const active = tab === m.key;
+            return (
+              <Pressable
+                key={m.key}
+                onPress={() => setTab(m.key)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                style={[styles.tabBtn, { backgroundColor: active ? TEAL : "#E6FBF5" }]}
+              >
+                <Icon name={m.icon} size={20} color={active ? "#fff" : "#111827"} />
+                <Text style={[styles.tabLabel, { color: active ? "#fff" : "#111827" }]}>{m.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {tab === "borrow" && (
+          <View>
+            <Text style={[styles.subHeading, { color: colors.foreground }]}>How Borrowing & Lending Works</Text>
+            <Text style={[styles.faqA, { color: colors.mutedForeground, marginBottom: 10 }]}>
+              Use ShareCoins to borrow from neighbours. The cost to borrow depends on each item's ShareCoin value and the duration you borrow for.
+            </Text>
+            <FlowCard flow={BORROW_FLOW} tint="#FFFBEB" />
+            <FlowCard flow={LEND_FLOW} tint="#E6FBF5" />
+          </View>
+        )}
+        {tab === "rent" && (
+          <View>
+            <Text style={[styles.subHeading, { color: colors.foreground }]}>How Renting Works</Text>
+            <Text style={[styles.faqA, { color: colors.mutedForeground, marginBottom: 10 }]}>
+              Use real money to rent items. Choose renting if you want to earn cash from your items.
+            </Text>
+            {[
+              ["Suggested Pricing", "Rental rates and security deposits are suggested based on item category, but owners can adjust them."],
+              ["Platform Fees", "First 3 transactions free, then standard rates apply. Only 3% payment processing."],
+              ["Security Deposits", "Rental deposits are cash-based and returned when the item is returned in good condition."],
+            ].map(([t, d]) => (
+              <View key={t} style={{ marginBottom: 10 }}>
+                <Text style={[styles.trustTitle, { color: colors.foreground }]}>{t}</Text>
+                <Text style={[styles.faqA, { color: colors.mutedForeground }]}>{d}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+        {tab === "swap" && (
+          <View>
+            <Text style={[styles.subHeading, { color: colors.foreground }]}>How Swapping Works</Text>
+            <Text style={[styles.faqA, { color: colors.mutedForeground, marginBottom: 10 }]}>
+              Trade items with neighbours — no cash, no deposits. Any item can swap with any other item. Bundle multiple items on your side to match value. Value differences are settled with ShareCoins (max 20 ShareCoins offset).
+            </Text>
+            <View style={[styles.flow, { backgroundColor: "#E6FBF5" }]}>
+              <Text style={[styles.boxTitle, { color: TEAL }]}>ShareCoin Values by Item Worth</Text>
+              <TierGrid />
+            </View>
+            <Text style={[styles.trustTitle, { color: colors.foreground, marginTop: 6, marginBottom: 8 }]}>Swap Rules</Text>
+            {[
+              { c: "#22C55E", t: "Any item can swap with any item", d: "No restrictions — mix and match freely." },
+              { c: "#22C55E", t: "Bundle multiple items", d: "Offer more than one item on your side to better match the other side's value." },
+              { c: "#FACC15", t: "Value difference up to 20 ShareCoins", d: "The side with lower total value tops up with ShareCoins to balance the swap." },
+              { c: "#F87171", t: "Offset over 20 ShareCoins not allowed", d: "If the gap is too large, add more items to your offer to bring it within range." },
+            ].map((r) => (
+              <View key={r.t} style={[styles.iconRow, { marginBottom: 8 }]}>
+                <View style={[styles.dot, { backgroundColor: r.c }]} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.trustTitle, { color: colors.foreground }]}>{r.t}</Text>
+                  <Text style={[styles.faqA, { color: colors.mutedForeground }]}>{r.d}</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
+        {tab === "gift" && (
+          <View>
+            <Text style={[styles.subHeading, { color: colors.foreground }]}>How Gifting Works</Text>
+            <Text style={[styles.faqA, { color: colors.mutedForeground }]}>
+              Give away items you no longer need. The recipient keeps the item permanently. No payments or deposits required.
+            </Text>
+          </View>
+        )}
+      </Card>
+
+      {/* What are ShareCoins? */}
+      <Card title="What are ShareCoins?" icon="coins">
+        <Text style={[styles.faqA, { color: colors.mutedForeground, marginBottom: 10 }]}>
+          ShareCoins are our community currency. They help keep sharing fair and accessible for everyone. They mainly reward lending, but also encourage sharing and help build community reputation.
+        </Text>
+        <Text style={[styles.trustTitle, { color: colors.foreground }]}>How ShareCoin values are assigned</Text>
+        <Text style={[styles.faqA, { color: colors.mutedForeground, marginVertical: 6 }]}>
+          Every item gets a ShareCoin value based on its estimated worth and condition — set automatically from your photos and details.
+        </Text>
+        <View style={[styles.flow, { backgroundColor: "#E6FBF5" }]}>
+          <Text style={[styles.boxTitle, { color: TEAL }]}>ShareCoin Values by Item Worth</Text>
+          <TierGrid />
+        </View>
+        <Text style={[styles.trustTitle, { color: colors.foreground, marginBottom: 6 }]}>Your item's value determines:</Text>
+        {["How many ShareCoins it costs to borrow", "Fair swaps — ShareCoins balance any value difference", "Trust-deposit amount for borrowing"].map((t) => (
+          <Text key={t} style={[styles.faqA, { color: colors.mutedForeground }]}>{"•  "}{t}</Text>
+        ))}
+      </Card>
+
+      {/* Spent */}
+      <Card title="How ShareCoins Are Spent" icon="coins" prefix="−" prefixColor="#F97316" iconColor="#F97316">
+        <View style={styles.tileGrid}>
+          {SPENT.map((s, i) => (
+            <View key={s.title} style={[styles.miniTile, { backgroundColor: i === 0 ? "#FFFBEB" : "#E6FBF5" }]}>
+              <Icon name={s.icon} size={16} color={i === 0 ? "#D97706" : TEAL} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.miniTitle}>{s.title}</Text>
+                <Text style={styles.miniSub}>{s.sub}</Text>
+              </View>
+            </View>
+          ))}
+        </View>
+      </Card>
+
+      {/* Earned */}
+      <Card title="How ShareCoins Are Earned" icon="coins" prefix="+" prefixColor="#0D9488" iconColor="#0D9488">
+        <View style={styles.tileGrid}>
+          {EARNED.map((s, i) => {
+            const palette = ["#FFFBEB", "#E6FBF5", "#F0FDF4", "#FDF2F8", "#FFF7ED", "#FEF2F2", "#EFF6FF", "#FAF5FF"];
+            return (
+              <View key={s.title + i} style={[styles.miniTile, { backgroundColor: palette[i % palette.length] }]}>
+                <Icon name={s.icon} size={16} color={EARNED_COLORS[i % EARNED_COLORS.length]} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.miniTitle} numberOfLines={1}>{s.title}</Text>
+                  <Text style={styles.miniSub} numberOfLines={1}>{s.sub}</Text>
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      </Card>
+
+      {/* Trust & Safety */}
+      <Card title="Trust & Safety" icon="shield">
+        <Text style={[styles.faqA, { color: colors.mutedForeground }]}>
+          Real people. Real accountability. Built-in protection for both sides of every exchange.
+        </Text>
+        {TRUST.map((t) => (
+          <View key={t.title} style={{ marginTop: 14 }}>
+            <View style={styles.iconRow}>
+              <Icon name={t.icon} size={18} color={colors.mutedForeground} style={{ marginTop: 1 }} />
+              <Text style={[styles.trustTitle, { color: colors.foreground, flex: 1 }]}>{t.title}</Text>
+            </View>
+            <Text style={[styles.faqA, { color: colors.mutedForeground, marginTop: 4 }]}>{t.body}</Text>
+          </View>
+        ))}
+      </Card>
+
+      {/* FAQ */}
+      <Card title="FAQ" icon="help-circle">
+        {FAQS.map((sec) => (
+          <View key={sec.section} style={{ marginBottom: 14 }}>
+            <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>{sec.section.toUpperCase()}</Text>
+            {sec.items.map((it) => (
+              <FaqItem key={it.q} {...it} />
+            ))}
+          </View>
+        ))}
+      </Card>
+
+      {/* What's Coming Next */}
+      <Card title="🚀 What's Coming Next">
+        {COMING_NEXT.map((it) => (
+          <FaqItem key={it.q} {...it} />
+        ))}
+      </Card>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 16, paddingBottom: 48 },
+  heading: { fontSize: 22, fontFamily: "Inter_700Bold", marginBottom: 4 },
+  intro: { fontSize: 14, fontFamily: "Inter_400Regular", marginBottom: 16, lineHeight: 20 },
+  subHeading: { fontSize: 15, fontFamily: "Inter_600SemiBold", marginBottom: 6 },
+  card: { borderWidth: 1, borderRadius: 14, padding: 14, marginBottom: 14 },
+  titleLogo: { width: 36, height: 36, borderRadius: 8 },
+  cardTitleRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 12 },
+  cardTitle: { fontSize: 17, fontFamily: "Inter_600SemiBold", flexShrink: 1 },
+  whyGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  whyTile: { width: "48%", backgroundColor: "#E6FBF5", borderRadius: 12, padding: 12, alignItems: "center" },
+  whyIcon: { width: 80, height: 80, borderRadius: 40, overflow: "hidden", backgroundColor: "#fff", alignItems: "center", justifyContent: "center", marginBottom: 8 },
+  whyTitle: { fontSize: 13, fontFamily: "Inter_500Medium", color: "#374151", textAlign: "center", marginBottom: 2 },
+  whyBody: { fontSize: 11, fontFamily: "Inter_400Regular", color: "#6B7280", textAlign: "center", lineHeight: 15 },
+  tabRow: { flexDirection: "row", gap: 6, marginBottom: 14 },
+  tabBtn: { flex: 1, alignItems: "center", justifyContent: "center", gap: 4, paddingVertical: 8, paddingHorizontal: 2, borderRadius: 10 },
+  tabLabel: { fontSize: 10, fontFamily: "Inter_500Medium", textAlign: "center" },
+  flow: { borderRadius: 12, padding: 12, marginBottom: 10 },
+  flowTitle: { fontSize: 14, fontFamily: "Inter_600SemiBold", textAlign: "center", marginBottom: 8 },
+  stepIcon: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
+  stepLine: { width: 2, height: 8, backgroundColor: TEAL + "50", marginLeft: 11 },
+  stepText: { flex: 1, fontSize: 13, fontFamily: "Inter_500Medium" },
+  iconRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  dot: { width: 12, height: 12, borderRadius: 6, marginTop: 3 },
+  tiers: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
+  tier: { width: "48%", borderRadius: 10, padding: 10, alignItems: "center", backgroundColor: "#fff", borderWidth: 1, borderColor: "#F3F4F6" },
+  tierValue: { fontSize: 20, fontFamily: "Inter_700Bold" },
+  tierLabel: { fontSize: 12, fontFamily: "Inter_500Medium", marginTop: 2 },
+  tileGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  miniTile: { width: "48%", flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 10, padding: 10 },
+  miniTitle: { fontSize: 12, fontFamily: "Inter_500Medium", color: "#374151" },
+  miniSub: { fontSize: 10, fontFamily: "Inter_400Regular", color: "#6B7280" },
+  trustIcon: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  trustTitle: { fontSize: 14, fontFamily: "Inter_600SemiBold" },
+  sectionLabel: { fontSize: 12, fontFamily: "Inter_600SemiBold", letterSpacing: 0.6, marginBottom: 2 },
+  faqItem: { borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: 12 },
+  faqHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  faqQ: { flex: 1, fontSize: 14, fontFamily: "Inter_500Medium" },
+  faqBody: { marginTop: 8, gap: 8 },
+  faqA: { fontSize: 13, fontFamily: "Inter_400Regular", lineHeight: 19 },
+  list: { gap: 4 },
+  box: { borderRadius: 10, padding: 10, gap: 4 },
+  boxTitle: { fontSize: 13, fontFamily: "Inter_600SemiBold", marginBottom: 2 },
+});

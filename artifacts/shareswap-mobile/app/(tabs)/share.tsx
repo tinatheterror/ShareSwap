@@ -537,7 +537,7 @@ export default function ShareScreen() {
   const [depositInputX, setDepositInputX] = useState(0);
   const [depositInput, setDepositInput] = useState<string | null>(null);
   const [showSwapTooltip, setShowSwapTooltip] = useState(false);
-  const [valuation, setValuation] = useState<{ shareCoinsValue: number; internalItemValue?: number } | null>(null);
+  const [valuation, setValuation] = useState<{ shareCoinsValue: number; internalItemValue?: number; replacementValue?: number } | null>(null);
   const [isLoadingValuation, setIsLoadingValuation] = useState(false);
   const [aiScanEnabled, setAiScanEnabled] = useState(false);
   const [isAiGenerating, setIsAiGenerating] = useState(false);
@@ -709,7 +709,7 @@ export default function ShareScreen() {
 
   const { ensureAiConsent } = useAiConsent();
 
-  const tier = originalValue && condition && itemType && photos.length > 0 ? calculateTier(originalValue, condition) : null;
+  const tier = name.trim() && originalValue && condition && itemType && photos.length > 0 ? calculateTier(originalValue, condition) : null;
 
   // The first three photos as data URLs, for AI auto-fill and the valuation preview (photos picked as screenshots have none).
   function photoDataUrls(): string[] {
@@ -740,7 +740,7 @@ export default function ShareScreen() {
         });
         const data = await res.json();
         if (!cancelled && data.shareCoinsValue) {
-          setValuation({ shareCoinsValue: data.shareCoinsValue, internalItemValue: data.internalItemValue });
+          setValuation({ shareCoinsValue: data.shareCoinsValue, internalItemValue: data.internalItemValue, replacementValue: data.replacementValue });
           setRateInput(null);
         }
       } catch {
@@ -760,6 +760,12 @@ export default function ShareScreen() {
     if (valuation?.internalItemValue && valuation.internalItemValue >= midpoint * 0.3) return valuation.internalItemValue;
     return midpoint;
   }
+
+  // The cap on a non-return charge, exactly as the server's valuation endpoint returns it (the rule that locks the item's replacement value
+  // at listing time). Never worked out here: while it loads the row shows "...", and if the preview failed the row is left out.
+  const maxNonReturnCharge = valuation?.replacementValue && valuation.replacementValue > 0
+    ? `$${Math.round(valuation.replacementValue)}`
+    : isLoadingValuation ? "..." : null;
 
   const rentalCalc = calculateRentalRate(estimatedItemValue(), itemType || "");
   const rentalDepositCalc = calculateRentalDeposit(estimatedItemValue(), tier ?? 1);
@@ -1504,6 +1510,14 @@ export default function ShareScreen() {
                         </Text>
                         <Text style={wf.infoNote} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>Amount varies based on borrower's trust score.</Text>
                       </View>
+                      {maxNonReturnCharge ? (
+                        <View style={[wf.infoDivider, { borderTopColor: "#ccfbf1", paddingLeft: 20 }]}>
+                          <Text style={wf.infoLabel}>
+                            Maximum charge if not returned:{" "}
+                            <Text style={wf.infoValueSm}>{maxNonReturnCharge}</Text>
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
                   ) : null}
 
@@ -1558,6 +1572,14 @@ export default function ShareScreen() {
                           </Text>
                         </View>
                       </View>
+                      {maxNonReturnCharge ? (
+                        <View style={[wf.infoDivider, { borderTopColor: "#d1fae5" }]}>
+                          <Text style={wf.infoLabel}>
+                            Maximum charge if not returned:{" "}
+                            <Text style={wf.infoValueSm}>{maxNonReturnCharge}</Text>
+                          </Text>
+                        </View>
+                      ) : null}
                       <View style={[wf.infoDivider, { borderTopColor: "#d1fae5", gap: 4 }]}>
                         <View style={wf.feeRow}>
                           <Text style={wf.feeLabel}>Platform fee</Text>

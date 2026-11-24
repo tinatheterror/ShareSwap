@@ -61,8 +61,9 @@ import { useAiConsent } from "@/components/AiConsent";
 import { PhotoEditorModal } from "@/components/PhotoEditorModal";
 import { ReorderablePhotoGrid } from "@/components/ReorderablePhotoGrid";
 import { moveItem } from "@/lib/photoReorder";
-import { calculateRentalDeposit, calculateRentalRate } from "@/lib/rental-calculator";
-import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
+import { capDepositAtValue } from "@/lib/rental-calculator";
+import { formatMoney } from "@/lib/money";
+import { shareCoinTier, shareCoinsForTier, usePricingBands } from "@/lib/pricing-bands";
 
 const ITEM_TYPES = [
   "Baby & Kids",
@@ -79,7 +80,7 @@ const ORIGINAL_VALUES = [
   "Under $50",
   "$50–$199",
   "$200–$499",
-  "$500–$2,000",
+  "$500+",
 ] as const;
 
 type ShareMode = "isLendable" | "isSwappable" | "isRentable" | "isGift";
@@ -101,13 +102,6 @@ const AVAILABILITY_OPTIONS: { key: Exclude<AvailabilityOption, "custom" | "indef
   { key: "6months", label: "6 months", months: 6 },
   { key: "1year", label: "1 year", months: 12 },
 ];
-
-const VALUE_MIDPOINTS: Record<string, number> = {
-  "Under $50": 30,
-  "$50–$199": 125,
-  "$200–$499": 350,
-  "$500–$2,000": 1250,
-};
 
 const FUZZY_CONDITIONS: Record<string, (typeof CONDITIONS)[number]> = {
   new: "New / Like New",
@@ -131,7 +125,7 @@ function mapOriginalPrice(priceStr: string): string {
   if (price < 50) return "Under $50";
   if (price < 200) return "$50–$199";
   if (price < 500) return "$200–$499";
-  return "$500–$2,000";
+  return "$500+";
 }
 
 function isoDate(d: Date): string {
@@ -166,9 +160,9 @@ const VALUE_RANGE_MAP: Record<string, (typeof ORIGINAL_VALUES)[number]> = {
   "Under $50": "Under $50",
   "$50–$150": "$50–$199",
   "$150–$300": "$200–$499",
-  "$300–$1,000": "$500–$2,000",
-  "$1,000–$5,000": "$500–$2,000",
-  "$5,000+": "$500–$2,000",
+  "$300–$1,000": "$500+",
+  "$1,000–$5,000": "$500+",
+  "$5,000+": "$500+",
 };
 
 interface ShareScanAnalysis {
@@ -206,16 +200,6 @@ function autoDetectCategory(name: string): (typeof ITEM_TYPES)[number] | "" {
   return "";
 }
 
-function calculateTier(originalValue: string, condition: string): number {
-  let tier = 1;
-  if (originalValue === "Under $50") tier = 1;
-  else if (originalValue === "$50–$199") tier = 2;
-  else if (originalValue === "$200–$499") tier = 3;
-  else if (originalValue === "$500–$2,000") tier = 4;
-  if (condition === "Fair" || condition === "Well Loved") tier = Math.max(1, tier - 1);
-  return tier;
-}
-
 const CONDITION_RATING: Record<string, number> = {
   "New / Like New": 10,
   "Good": 7,
@@ -223,7 +207,6 @@ const CONDITION_RATING: Record<string, number> = {
   "Well Loved": 3,
 };
 
-const TIER_WEEKLY_COINS: Record<number, number> = { 1: 5, 2: 10, 3: 20, 4: 40 };
 const TIER_SUBTITLES: Record<number, string> = {
   1: "Budget Friendly",
   2: "Everyday Household Item",
@@ -479,6 +462,34 @@ function MatchModal({
   );
 }
 
+/**
+ * The item's replacement value for a listing that includes borrow or rent, as the server worked it out: the AI's current market value, or
+ * the fallback when the AI was not sure enough. It is the maximum charge if the item is not returned, it sets the deposits and the rental
+ * prefills, and the owner cannot change it. Never worked out in the app.
+ */
+type ValuationPreview = {
+  valuationToken: string;
+  currency: string;
+  valuationSource: "ai" | "fallback";
+  replacementValue: number;
+  maxCharge: number;
+  borrowDepositBase: number;
+  rentalDeposit: number;
+  rentalWeeklyRate: number;
+  borrowRentCap: number;
+  borrowRentBlocked: boolean;
+  borrowRentCap?: number | null;
+  borrowRentMessage: string | null;
+  reestimatesRemaining: number;
+  reestimateLimitReached: boolean;
+};
+
+/** The text fields the estimate is made from. They are committed when the owner finishes editing one (never per keystroke). */
+type ValuationText = { name: string; description: string; brand: string };
+
+const overCapMessage = (cap: number | null | undefined) => `Items valued over ${cap ? formatMoney(cap) : "the limit"} can't be borrowed or rented yet. You can still list it for swap or gift.`;
+const LOW_CONFIDENCE_NOTE = "Low-confidence estimate. This is the most you can recover. Add brand, model, details or clearer photos to improve the estimate.";
+
 export default function ShareScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -517,7 +528,8 @@ export default function ShareScreen() {
   const [condition, setCondition] = useState<string>("");
   const [originalValue, setOriginalValue] = useState<string>("");
   const [modes, setModes] = useState<Record<ShareMode, boolean>>({
-    isLendable: true,
+    // Borrow and rent start off: choosing either is what asks for the AI consent (swap and gift never need it).
+    isLendable: false,
     isSwappable: false,
     isRentable: false,
     isGift: false,
@@ -535,10 +547,26 @@ export default function ShareScreen() {
   const [rateInput, setRateInput] = useState<string | null>(null);
   const [rateInputX, setRateInputX] = useState(0);
   const [depositInputX, setDepositInputX] = useState(0);
+  const [depositOverMax, setDepositOverMax] = useState(false);
   const [depositInput, setDepositInput] = useState<string | null>(null);
   const [showSwapTooltip, setShowSwapTooltip] = useState(false);
-  const [valuation, setValuation] = useState<{ shareCoinsValue: number; internalItemValue?: number; replacementValue?: number } | null>(null);
+  const [valuation, setValuation] = useState<ValuationPreview | null>(null);
+  // The AI could not be reached (or the hourly limit is used): the item can still be listed; borrow and rent are saved off and valued later.
+  const [valuationUnavailable, setValuationUnavailable] = useState(false);
+  const [valuationError, setValuationError] = useState<string | null>(null);
+  const valuationTokenRef = React.useRef<string | null>(null);
+  // What the current token (or the "unavailable" answer) was made for, so a publish only asks again if the details moved on.
+  const valuationKeyRef = React.useRef("");
+  const valuationUnavailableRef = React.useRef(false);
+  const valuationSeq = React.useRef(0);
+  // The estimate in flight (the newest one), so publishing can wait for it. A web-search estimate can take a minute.
+  const valuationPromiseRef = React.useRef<Promise<void> | null>(null);
+  const [valuationCanadaOnly, setValuationCanadaOnly] = useState(false);
   const [isLoadingValuation, setIsLoadingValuation] = useState(false);
+  const [committed, setCommitted] = useState<ValuationText>({ name: "", description: "", brand: "" });
+  // Bumped when ShareScan fills fields in: that is a finished edit, so the estimate may look at the new text.
+  const [autofillTick, setAutofillTick] = useState(0);
+  const [country, setCountry] = useState("Canada");
   const [aiScanEnabled, setAiScanEnabled] = useState(false);
   const [isAiGenerating, setIsAiGenerating] = useState(false);
   const [isFromImport, setIsFromImport] = useState(false);
@@ -601,13 +629,20 @@ export default function ShareScreen() {
     setOriginalValue("");
     setBrand("");
     setSwapDesiredItem("");
-    setModes({ isLendable: true, isSwappable: false, isRentable: false, isGift: false });
+    setModes({ isLendable: false, isSwappable: false, isRentable: false, isGift: false });
     setAvailability("indefinitely");
     setAvailableFrom("");
     setAvailableTo("");
     setRateInput(null);
     setDepositInput(null);
     setValuation(null);
+    setValuationUnavailable(false);
+    setValuationError(null);
+    valuationTokenRef.current = null;
+    valuationKeyRef.current = "";
+    valuationUnavailableRef.current = false;
+    valuationSeq.current += 1;
+    setCommitted({ name: "", description: "", brand: "" });
     setAiScanEnabled(false);
     setIsFromImport(false);
     setShowErrors(false);
@@ -615,7 +650,13 @@ export default function ShareScreen() {
   }
 
   // "Have It" (gift) stands alone: choosing it clears the other three and they stay off until it is switched off.
-  function toggleMode(key: ShareMode) {
+  // The first time the owner turns on borrow or rent (or ShareScan) they are asked about "AI for listings" (the AI works out the maximum
+  // charge). "Not now" leaves it unselected; swap and gift never need it.
+  async function toggleMode(key: ShareMode) {
+    if ((key === "isLendable" || key === "isRentable") && !modes[key] && !modes.isGift) {
+      if (!(await ensureAiConsent("ai_listings"))) return;
+      commitText();
+    }
     setModes((prev) => {
       if (key === "isGift") {
         const next = !prev.isGift;
@@ -651,6 +692,7 @@ export default function ShareScreen() {
       if (!res.ok) throw new Error("lookup failed");
       const data = await res.json();
       const place = data.locality || data.city || data.principalSubdivision || "";
+      if (data.countryName) setCountry(String(data.countryName));
       if (data.latitude && data.longitude) setCoords({ lat: Number(data.latitude), lon: Number(data.longitude) });
       if (data.postcode) setPostalCode(String(data.postcode));
       if (place) setLocality(place);
@@ -709,9 +751,17 @@ export default function ShareScreen() {
 
   const { ensureAiConsent } = useAiConsent();
 
-  const tier = name.trim() && originalValue && condition && itemType && photos.length > 0 ? calculateTier(originalValue, condition) : null;
+  // The server's numbers (deposit bands, rates, ShareCoin tiers); nothing below keeps a copy.
+  const bands = usePricingBands();
+  const wantsBorrowRent = modes.isLendable || modes.isRentable;
 
-  // The first three photos as data URLs, for AI auto-fill and the valuation preview (photos picked as screenshots have none).
+  // The ShareCoin tier comes only from the owner's original price range and the condition, never from the AI value.
+  const tier = name.trim() && originalValue && condition && itemType && photos.length > 0
+    ? shareCoinTier(bands, originalValue, condition)
+    : null;
+  const tierCoins = tier ? shareCoinsForTier(bands, tier) : null;
+
+  // The first three photos as data URLs, for AI auto-fill and the valuation (photos picked as screenshots have none).
   function photoDataUrls(): string[] {
     return photos
       .slice(0, 3)
@@ -719,76 +769,144 @@ export default function ShareScreen() {
       .map((p) => `data:${getImageMimeType(p)};base64,${p.base64}`);
   }
 
-  // ShareCoin valuation preview, debounced like the web form.
-  React.useEffect(() => {
-    if (!name.trim() || !condition || !originalValue || photos.length === 0) {
-      setValuation(null);
-      return;
-    }
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      setIsLoadingValuation(true);
-      try {
-        const res = await apiRequest("POST", "/api/valuation/preview", {
-          name,
-          description,
-          itemType,
-          condition,
-          conditionRating: CONDITION_RATING[condition] ?? 5,
-          originalValue,
-          photos: photoDataUrls(),
-        });
-        const data = await res.json();
-        if (!cancelled && data.shareCoinsValue) {
-          setValuation({ shareCoinsValue: data.shareCoinsValue, internalItemValue: data.internalItemValue, replacementValue: data.replacementValue });
-          setRateInput(null);
-        }
-      } catch {
-        if (!cancelled) setValuation(null);
-      } finally {
-        if (!cancelled) setIsLoadingValuation(false);
-      }
-    }, 500);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [name, description, itemType, condition, originalValue, photos]);
+  const currentText = (): ValuationText => ({ name: name.trim(), description: description.trim(), brand: brand.trim() });
+  // The owner has finished editing a field (or made a choice): the estimate may now look at the new text.
+  function commitText() {
+    setCommitted((prev) => {
+      const next = currentText();
+      return prev.name === next.name && prev.description === next.description && prev.brand === next.brand ? prev : next;
+    });
+  }
+  const photoKey = photos.map((p) => p.uri).sort().join("|");
+  const valuationKey = (text: ValuationText) =>
+    JSON.stringify([text.name, text.description, text.brand, condition, originalValue, itemType, modes.isLendable, modes.isRentable, photoKey, country]);
 
-  function estimatedItemValue(): number {
-    const midpoint = VALUE_MIDPOINTS[originalValue] || 100;
-    if (valuation?.internalItemValue && valuation.internalItemValue >= midpoint * 0.3) return valuation.internalItemValue;
-    return midpoint;
+  // Asks the server for the item's replacement value. Used once the borrow or rent details are in place, and again, automatically, while
+  // the value is the fallback and the owner has finished editing brand, details or photos (the server stops after its limit). Passing the
+  // previous token lets the server count those re-estimates.
+  function requestValuation(text: ValuationText): Promise<void> {
+    const promise = runValuation(text);
+    valuationPromiseRef.current = promise;
+    return promise;
   }
 
-  // The cap on a non-return charge, exactly as the server's valuation endpoint returns it (the rule that locks the item's replacement value
-  // at listing time). Never worked out here: while it loads the row shows "...", and if the preview failed the row is left out.
-  const maxNonReturnCharge = valuation?.replacementValue && valuation.replacementValue > 0
-    ? `$${Math.round(valuation.replacementValue)}`
-    : isLoadingValuation ? "..." : null;
+  async function runValuation(text: ValuationText): Promise<void> {
+    const seq = ++valuationSeq.current;
+    const key = valuationKey(text);
+    setIsLoadingValuation(true);
+    try {
+      const res = await apiRequest("POST", "/api/valuation/preview", {
+        name: text.name,
+        description: text.description,
+        itemType,
+        category: itemType,
+        brand: text.brand || undefined,
+        condition,
+        conditionRating: CONDITION_RATING[condition] ?? 5,
+        originalValue,
+        country,
+        photos: photoDataUrls(),
+        isLendable: modes.isLendable,
+        isRentable: modes.isRentable,
+        valuationToken: valuationTokenRef.current || undefined,
+      });
+      const data = (await res.json()) as ValuationPreview;
+      if (seq !== valuationSeq.current) return;
+      valuationTokenRef.current = data.valuationToken;
+      valuationKeyRef.current = key;
+      valuationUnavailableRef.current = false;
+      setValuation(data);
+      setValuationUnavailable(false);
+      setValuationError(null);
+      setValuationCanadaOnly(false);
+    } catch (error) {
+      if (seq !== valuationSeq.current) return;
+      const code = (error as { code?: string }).code;
+      setValuationCanadaOnly(code === "BORROW_RENT_CANADA_ONLY");
+      valuationTokenRef.current = null;
+      setValuation(null);
+      if (code === "VALUATION_UNAVAILABLE" || code === "VALUATION_RATE_LIMITED") {
+        valuationKeyRef.current = key;
+        valuationUnavailableRef.current = true;
+        setValuationUnavailable(true);
+        setValuationError(null);
+      } else {
+        valuationKeyRef.current = "";
+        valuationUnavailableRef.current = false;
+        setValuationUnavailable(false);
+        setValuationError((error as Error).message || "Couldn't estimate the value. Please try again.");
+      }
+    } finally {
+      if (seq === valuationSeq.current) setIsLoadingValuation(false);
+    }
+  }
 
-  const rentalCalc = calculateRentalRate(estimatedItemValue(), itemType || "");
-  const rentalDepositCalc = calculateRentalDeposit(estimatedItemValue(), tier ?? 1);
+  React.useEffect(() => {
+    if (autofillTick > 0) commitText();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autofillTick]);
+
+  // The estimate runs only when borrow or rent is part of the listing, on committed text (field blur) and discrete choices (photos,
+  // condition, price range, category), debounced, never per keystroke. Swap and gift listings never call it.
+  const aiConsented = (user?.aiConsents ?? []).includes("ai_listings");
+  React.useEffect(() => {
+    if (!wantsBorrowRent || !aiConsented || !committed.name || !condition || !originalValue || !itemType || photos.length === 0) {
+      valuationSeq.current += 1;
+      setValuation(null);
+      setValuationUnavailable(false);
+      setValuationError(null);
+      setValuationCanadaOnly(false);
+      setIsLoadingValuation(false);
+      valuationPromiseRef.current = null;
+      valuationTokenRef.current = null;
+      valuationKeyRef.current = "";
+      valuationUnavailableRef.current = false;
+      return;
+    }
+    const timer = setTimeout(() => { void requestValuation(committed); }, 800);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantsBorrowRent, aiConsented, committed, condition, originalValue, itemType, photoKey, country]);
+
+  // What the server says the item is worth (its maximum charge) and what follows from it. Nothing is worked out here.
+  const maxNonReturnCharge = valuation ? formatMoney(Math.round(valuation.maxCharge)) : null;
+  // Over the borrow and rent limit: the pricing is hidden and one message says so (swap and gift still work).
+  const overBorrowRentCap = !!valuation?.borrowRentBlocked;
+  // "Maximum charge if not returned" on the Borrow and Rental cards: the server's value only, with a note when it is the fallback, and
+  // a brief state while an automatic re-estimate runs. The owner cannot edit it; they accept it or turn borrow and rent off.
+  const maxChargeBlock = (borderColor: string, paddingLeft: number) =>
+    maxNonReturnCharge || isLoadingValuation || valuationUnavailable || valuationError ? (
+      <View style={[wf.infoDivider, { borderTopColor: borderColor, paddingLeft, gap: 4 }]}>
+        {maxNonReturnCharge ? (
+          <Text style={wf.infoLabel}>
+            Maximum charge if not returned: <Text testID="max-charge" style={wf.infoValueSm}>{maxNonReturnCharge}</Text>
+          </Text>
+        ) : null}
+        {isLoadingValuation ? (
+          <View testID="updating-estimate" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <ActivityIndicator size="small" color={colors.primary} />
+            <Text style={wf.infoNote}>{valuation ? "Updating estimate…" : "Estimating replacement value…"}</Text>
+          </View>
+        ) : null}
+        {valuation?.valuationSource === "fallback" && !isLoadingValuation ? (
+          <Text testID="low-confidence-note" style={wf.infoNote}>{LOW_CONFIDENCE_NOTE}</Text>
+        ) : null}
+        {valuationUnavailable && !isLoadingValuation ? (
+          <Text testID="valuation-unavailable" style={wf.infoNote}>
+            We can't estimate the value right now. You can still list this item: borrowing and renting will stay off until it has been valued, and we'll let you know.
+          </Text>
+        ) : null}
+        {valuationError && !isLoadingValuation ? <Text style={wf.error}>{valuationError}</Text> : null}
+      </View>
+    ) : null;
+  const rentalDefaultRate = valuation?.rentalWeeklyRate ?? null;
+  const rentalDefaultDeposit = valuation?.rentalDeposit ?? null;
   const parsedRate = rateInput !== null ? parseInt(rateInput, 10) : NaN;
   const parsedDeposit = depositInput !== null ? parseInt(depositInput, 10) : NaN;
-  const rentalRate = !isNaN(parsedRate) && parsedRate >= 1 ? parsedRate : rentalCalc.weeklyRate;
-  const rentalDeposit = !isNaN(parsedDeposit) && parsedDeposit >= 0 ? parsedDeposit : rentalDepositCalc.deposit;
-
-  const { data: marketPricing } = useQuery<{ suggestedWeeklyRate: number; suggestedDeposit: number }>({
-    queryKey: ["/api/rental-pricing-suggestion", itemType, originalValue, tier, condition],
-    queryFn: async () => {
-      const params = new URLSearchParams({
-        category: itemType || "",
-        itemValue: String(estimatedItemValue()),
-        tier: String(tier ?? 1),
-        condition: condition || "Good",
-      });
-      const res = await apiRequest("GET", `/api/rental-pricing-suggestion?${params}`);
-      return res.json();
-    },
-    enabled: modes.isRentable && !!originalValue,
-    staleTime: 30000,
-  });
+  const rentalRate = !isNaN(parsedRate) && parsedRate >= 1 ? parsedRate : rentalDefaultRate;
+  const rentalDeposit = !isNaN(parsedDeposit) && parsedDeposit >= 0
+    ? (valuation ? capDepositAtValue(parsedDeposit, valuation.replacementValue) : parsedDeposit)
+    : rentalDefaultDeposit;
 
   function applyAiData(data: {
     title?: string;
@@ -842,7 +960,7 @@ export default function ShareScreen() {
       return;
     }
     // Names OpenAI and what is shared before the first photo leaves the device.
-    if (!(await ensureAiConsent("listing_autofill"))) {
+    if (!(await ensureAiConsent("ai_listings"))) {
       setAiScanEnabled(false);
       return;
     }
@@ -855,6 +973,7 @@ export default function ShareScreen() {
         const mapped = mapOriginalPrice(String(data.catalogMatch.msrp));
         if (mapped) setOriginalValue(mapped);
       }
+      setAutofillTick((n) => n + 1);
       Alert.alert("Listing details generated", "Review and edit before publishing.");
     } catch {
       Alert.alert("Couldn't generate listing details. Try again.");
@@ -873,6 +992,8 @@ export default function ShareScreen() {
   if (!condition) errors.condition = "Condition is required";
   if (photos.length === 0) errors.photos = "Please add at least one photo";
   if (!Object.values(modes).some(Boolean)) errors.modes = "Please select at least one option";
+  if (wantsBorrowRent && valuationCanadaOnly && valuationError) errors.value = valuationError;
+  if (wantsBorrowRent && valuation?.borrowRentBlocked) errors.value = overCapMessage(valuation.borrowRentCap);
   if (!hasLocation) errors.location = "Location is required - please enter a postal code";
   if (availability === "custom" && (availableFrom && !DATE_RE.test(availableFrom) || availableTo && !DATE_RE.test(availableTo))) {
     errors.dates = "Use the format YYYY-MM-DD";
@@ -881,7 +1002,7 @@ export default function ShareScreen() {
   const analyzeMutation = useMutation({
     mutationFn: async (assets: ImagePicker.ImagePickerAsset[]) => {
       // The photos go to OpenAI: ask first. Without agreement ShareScan is unavailable and the listing is filled in by hand.
-      if (!(await ensureAiConsent("smartscan"))) throw Object.assign(new Error("ShareScan needs your permission to send photos to OpenAI."), { aiDeclined: true });
+      if (!(await ensureAiConsent("ai_listings"))) throw Object.assign(new Error("ShareScan needs your permission to send photos to OpenAI."), { aiDeclined: true });
       const formData = new FormData();
       await Promise.all(
         assets.map((asset, i) =>
@@ -903,6 +1024,7 @@ export default function ShareScreen() {
         (analysis.suggestedValueRange && VALUE_RANGE_MAP[analysis.suggestedValueRange]) || ""
       );
       setImportVisible(false);
+      setAutofillTick((n) => n + 1);
     },
     onError: (error: Error) => {
       if ((error as { aiDeclined?: boolean }).aiDeclined) return;
@@ -942,10 +1064,28 @@ export default function ShareScreen() {
       formData.append("conditionRating", String(CONDITION_RATING[condition] ?? 7));
       formData.append("originalValue", originalValue);
       if (brand) formData.append("brand", brand);
+      formData.append("country", country);
       Object.entries(modes).forEach(([key, value]) => {
         formData.append(key, String(value));
       });
-      if (tier) formData.append("tier", String(tier));
+
+      // Borrow and rent: make sure the estimate is for exactly what is being published (a field may not have been left yet), then send its
+      // signed token. The owner never sends a value. If the AI could not be reached, borrow and rent are saved off and valued later.
+      if (wantsBorrowRent) {
+        // An estimate still running (it can take a minute) is waited for, not abandoned; a newer one that started meanwhile is waited for too.
+        while (valuationPromiseRef.current) {
+          const running = valuationPromiseRef.current;
+          await running;
+          if (valuationPromiseRef.current === running) break;
+        }
+        const text = currentText();
+        if (valuationKeyRef.current !== valuationKey(text)) await requestValuation(text);
+        if (valuationTokenRef.current) {
+          formData.append("valuationToken", valuationTokenRef.current);
+        } else if (!valuationUnavailableRef.current) {
+          throw new Error(valuationError || "We couldn't estimate the item's value. Please try again, or turn off Borrow and Rent.");
+        }
+      }
 
       if (postalCode.trim()) formData.append("postalCode", postalCode.trim());
       if (coords) {
@@ -965,8 +1105,8 @@ export default function ShareScreen() {
       }
 
       if (modes.isRentable) {
-        formData.append("dollarsPrice", String(rentalRate));
-        formData.append("rentalSecurityDeposit", String(rentalDeposit));
+        if (rentalRate !== null) formData.append("dollarsPrice", String(rentalRate));
+        if (rentalDeposit !== null) formData.append("rentalSecurityDeposit", String(rentalDeposit));
       }
 
       await Promise.all(
@@ -1002,10 +1142,15 @@ export default function ShareScreen() {
         // Matching failed silently — listing still succeeded
       }
 
+      const pending = !!data?.borrowRentPending;
       resetForm();
-      Alert.alert("Listed!", "Your item is now live for neighbours to see.", [
-        { text: "View it", onPress: () => router.push(`/item/${data.id}` as any) },
-      ]);
+      Alert.alert(
+        "Listed!",
+        pending
+          ? "Your item is now live for neighbours to see. We couldn't estimate its value just now, so borrowing and renting are off for the moment. We'll value it and let you know, and you can turn them on then."
+          : "Your item is now live for neighbours to see.",
+        [{ text: "View it", onPress: () => router.push(`/item/${data.id}` as any) }],
+      );
     },
     onError: (error: Error) => {
       Alert.alert("Couldn't list item", error.message);
@@ -1355,7 +1500,7 @@ export default function ShareScreen() {
                 placeholderTextColor={colors.mutedForeground}
                 value={name}
                 onChangeText={setName}
-                onBlur={() => detectItemCategory(name)}
+                onBlur={() => { commitText(); detectItemCategory(name); }}
               />
               {showErrors && errors.name ? <Text style={wf.error}>{errors.name}</Text> : null}
               <Pressable
@@ -1381,6 +1526,7 @@ export default function ShareScreen() {
                 ]}
                 value={description}
                 onChangeText={setDescription}
+                onBlur={commitText}
                 multiline
                 numberOfLines={4}
               />
@@ -1430,14 +1576,7 @@ export default function ShareScreen() {
             {/* ShareCoin tier preview */}
             {tier ? (
               <View style={[wf.section, { borderTopColor: colors.border }]}>
-                <ShareCoinValueCard
-                  tier={tier}
-                  value={
-                    valuation && !isLoadingValuation
-                      ? Math.round(Number(valuation.shareCoinsValue))
-                      : TIER_WEEKLY_COINS[tier]
-                  }
-                />
+                {tierCoins !== null ? <ShareCoinValueCard tier={tier} value={tierCoins} /> : null}
               </View>
             ) : null}
 
@@ -1493,36 +1632,33 @@ export default function ShareScreen() {
               {(modes.isLendable || modes.isRentable || modes.isSwappable) && tier ? (
                 <View style={{ gap: 12, marginTop: 4 }}>
                   {/* Borrow card */}
-                  {modes.isLendable ? (
+                  {overBorrowRentCap && (modes.isLendable || modes.isRentable) ? (
+                    <Text testID="over-cap-message" style={wf.error}>{overCapMessage(valuation?.borrowRentCap)}</Text>
+                  ) : null}
+
+                  {modes.isLendable && !overBorrowRentCap ? (
                     <View style={[wf.infoCard, { backgroundColor: "#f0fdfa", borderColor: "#ccfbf1" }]}>
                       <View style={[wf.rowCenter, { flexWrap: "wrap" }]}>
                         <ShareCoinIcon size={14} />
                         <Text style={{ fontSize: 14, color: "#0f766e", fontFamily: "Inter_700Bold" }}>Borrow Rate:</Text>
                         <Text style={wf.infoValue}>
-                          {valuation ? Math.round(Number(valuation.shareCoinsValue)) : isLoadingValuation ? "..." : TIER_WEEKLY_COINS[tier]}
+                          {tierCoins ?? "—"}
                           <Text style={{ fontFamily: "Inter_400Regular", color: "#000" }}> ShareCoins<Text style={{ fontFamily: "Inter_300Light", fontSize: 12 }}>/week</Text></Text>
                         </Text>
                       </View>
                       <View style={[wf.infoDivider, { borderTopColor: "#ccfbf1", paddingLeft: 20 }]}>
                         <Text style={wf.infoLabel}>
                           Trust Deposit:{" "}
-                          <Text style={wf.infoValueSm}>${Math.round(calculateSecurityDeposit(tier, originalValue, 0).baseDeposit)}</Text>
+                          <Text style={wf.infoValueSm}>{valuation ? formatMoney(Math.round(valuation.borrowDepositBase)) : "—"}</Text>
                         </Text>
                         <Text style={wf.infoNote} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>Amount varies based on borrower's trust score.</Text>
                       </View>
-                      {maxNonReturnCharge ? (
-                        <View style={[wf.infoDivider, { borderTopColor: "#ccfbf1", paddingLeft: 20 }]}>
-                          <Text style={wf.infoLabel}>
-                            Maximum charge if not returned:{" "}
-                            <Text style={wf.infoValueSm}>{maxNonReturnCharge}</Text>
-                          </Text>
-                        </View>
-                      ) : null}
+                      {maxChargeBlock("#ccfbf1", 20)}
                     </View>
                   ) : null}
 
                   {/* Rental card */}
-                  {modes.isRentable ? (
+                  {modes.isRentable && !overBorrowRentCap ? (
                     <View style={[wf.infoCard, { backgroundColor: "#ecfdf5", borderColor: "#d1fae5" }]}>
                       <View style={[wf.rowCenter, { flexWrap: "wrap" }]}>
                         <Feather name="dollar-sign" size={16} color="#059669" />
@@ -1532,8 +1668,9 @@ export default function ShareScreen() {
                           style={[wf.smallInput, { width: 64 }]}
                           onLayout={(e) => setRateInputX(e.nativeEvent.layout.x)}
                           keyboardType="number-pad"
-                          value={rateInput !== null ? rateInput : String(rentalRate)}
-                          onFocus={() => setRateInput(String(rentalRate))}
+                          value={rateInput !== null ? rateInput : rentalRate !== null ? String(rentalRate) : ""}
+                          placeholder="—"
+                          onFocus={() => setRateInput(rentalRate !== null ? String(rentalRate) : "")}
                           onChangeText={setRateInput}
                           onBlur={() => {
                             const val = parseInt(rateInput ?? "", 10);
@@ -1543,9 +1680,9 @@ export default function ShareScreen() {
                         <Text style={{ fontSize: 12, color: "#6b7280" }}>/week</Text>
                       </View>
                       <View style={[wf.suggestRow, { marginLeft: rateInputX }]}>
-                        <Sparkles size={12} color="#F97316" />
+                        <Sparkles size={12} color="#F97316" style={{ flexShrink: 0 }} />
                         <Text style={wf.suggestAi}>
-                          AI Suggestion: ${marketPricing ? marketPricing.suggestedWeeklyRate : rentalCalc.weeklyRate}/wk
+                          Suggested: {rentalDefaultRate !== null ? `${formatMoney(rentalDefaultRate)}/wk` : "—"}
                         </Text>
                       </View>
                       <View style={[wf.infoDivider, { borderTopColor: "#d1fae5" }]}>
@@ -1556,9 +1693,16 @@ export default function ShareScreen() {
                             style={[wf.smallInput, { width: 80 }]}
                             onLayout={(e) => setDepositInputX(e.nativeEvent.layout.x)}
                             keyboardType="number-pad"
-                            value={depositInput !== null ? depositInput : String(rentalDeposit)}
-                            onFocus={() => setDepositInput(String(rentalDeposit))}
-                            onChangeText={setDepositInput}
+                            value={depositInput !== null ? depositInput : rentalDeposit !== null ? String(rentalDeposit) : ""}
+                            placeholder="—"
+                            onFocus={() => setDepositInput(rentalDeposit !== null ? String(rentalDeposit) : "")}
+                            onChangeText={(text) => {
+                              // Never more than the item is worth.
+                              const val = parseInt(text, 10);
+                              const over = !!valuation && !isNaN(val) && val > valuation.replacementValue;
+                              setDepositOverMax(over);
+                              setDepositInput(over && valuation ? String(Math.round(valuation.replacementValue)) : text);
+                            }}
                             onBlur={() => {
                               const val = parseInt(depositInput ?? "", 10);
                               if (isNaN(val) || val < 0) setDepositInput(null);
@@ -1566,20 +1710,14 @@ export default function ShareScreen() {
                           />
                         </View>
                         <View style={[wf.suggestRow, { marginLeft: depositInputX }]}>
-                          <Sparkles size={12} color="#F97316" />
+                          <Sparkles size={12} color="#F97316" style={{ flexShrink: 0 }} />
                           <Text style={wf.suggestAi}>
-                            AI Suggestion: ${marketPricing ? marketPricing.suggestedDeposit : rentalDepositCalc.deposit}
+                            Suggested: {rentalDefaultDeposit !== null ? formatMoney(rentalDefaultDeposit) : "—"}
                           </Text>
                         </View>
+                        {depositOverMax ? <Text testID="deposit-over-max" style={wf.error}>Cannot exceed the maximum charge if not returned.</Text> : null}
                       </View>
-                      {maxNonReturnCharge ? (
-                        <View style={[wf.infoDivider, { borderTopColor: "#d1fae5" }]}>
-                          <Text style={wf.infoLabel}>
-                            Maximum charge if not returned:{" "}
-                            <Text style={wf.infoValueSm}>{maxNonReturnCharge}</Text>
-                          </Text>
-                        </View>
-                      ) : null}
+                      {maxChargeBlock("#d1fae5", 0)}
                       <View style={[wf.infoDivider, { borderTopColor: "#d1fae5", gap: 4 }]}>
                         <View style={wf.feeRow}>
                           <Text style={wf.feeLabel}>Platform fee</Text>
@@ -1607,7 +1745,7 @@ export default function ShareScreen() {
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                           <Text style={{ fontSize: 12, color: "#0f766e", fontFamily: "Inter_500Medium" }}>{TIER_SUBTITLES[tier]}:</Text>
                           <ShareCoinIcon size={12} />
-                          <Text style={{ fontSize: 12, color: "#0f766e", fontFamily: "Inter_500Medium" }}>{TIER_WEEKLY_COINS[tier]}</Text>
+                          <Text style={{ fontSize: 12, color: "#0f766e", fontFamily: "Inter_500Medium" }}>{tierCoins ?? "—"}</Text>
                           <Feather name="info" size={11} color="#0f766e" />
                         </View>
                       </Pressable>
@@ -1717,10 +1855,12 @@ export default function ShareScreen() {
               setShowErrors(true);
               createItemMutation.mutate();
             }}
-            disabled={createItemMutation.isPending}
+            disabled={createItemMutation.isPending || (wantsBorrowRent && isLoadingValuation)}
           >
             {createItemMutation.isPending ? (
               <ActivityIndicator color={colors.primaryForeground} />
+            ) : wantsBorrowRent && isLoadingValuation ? (
+              <Text testID="publish-waiting" style={[styles.submitBtnText, { color: colors.primaryForeground }]}>Estimating replacement value…</Text>
             ) : (
               <Text style={[styles.submitBtnText, { color: colors.primaryForeground }]}>List Item</Text>
             )}

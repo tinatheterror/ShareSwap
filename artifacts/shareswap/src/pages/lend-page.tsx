@@ -31,9 +31,14 @@ import {
   validateRentalDeposit,
   formatCurrency,
 } from "@/lib/rental-calculator";
+import { usePricingBands, shareCoinTierFor, shareCoinsForTierFromBands } from "@/lib/pricing-bands";
+import { formatMoney } from "@/lib/money";
+
+const overCapMessage = (cap: number | null | undefined) => `Items valued over ${cap ? formatMoney(cap) : "the limit"} can't be borrowed or rented yet. You can still list it for swap or gift.`;
+import { MaxChargeNote } from "@/components/shared/max-charge-note";
+import { shouldStartValuation, publishValuationStep } from "@/lib/valuation-flow";
 import {
   getSwapEligibility,
-  getTierShareCoins,
   getAcceptableSwapsLabel,
 } from "@/lib/swap-calculator";
 import { useLocation, useSearch } from "wouter";
@@ -114,7 +119,7 @@ const ORIGINAL_VALUES = [
   "Under $50",
   "$50–$199",
   "$200–$499",
-  "$500–$2,000",
+  "$500+",
 ] as const;
 
 const TIER_NAMES: Record<number, string> = {
@@ -138,51 +143,11 @@ const TIER_SUBTITLES: Record<number, string> = {
   4: "High Value Item",
 };
 
-const TIER_WEEKLY_BANDS: Record<
-  number,
-  { min: number; max: number; display: string }
-> = {
-  1: { min: 5, max: 5, display: "5" },
-  2: { min: 10, max: 10, display: "10" },
-  3: { min: 20, max: 20, display: "20" },
-  4: { min: 40, max: 40, display: "40" },
-};
-
 const snapConditionRating = (raw: number): number => {
   const valid = [3, 5, 7, 10];
   return valid.reduce((prev, curr) =>
     Math.abs(curr - raw) < Math.abs(prev - raw) ? curr : prev,
   );
-};
-
-const calculateTier = (originalValue: string, condition: string): number => {
-  let baseTier = 1;
-  if (originalValue === "Under $50") baseTier = 1;
-  else if (originalValue === "$50–$199") baseTier = 2;
-  else if (originalValue === "$200–$499") baseTier = 3;
-  else if (originalValue === "$500–$2,000") baseTier = 4;
-  else if (originalValue === "$50–$150") baseTier = 2;
-  else if (originalValue === "$150–$300") baseTier = 3;
-  else if (originalValue === "$300–$1,000") baseTier = 4;
-  else if (originalValue === "$300+") baseTier = 4;
-
-  if (condition === "Fair" || condition === "Well Loved") {
-    baseTier = Math.max(1, baseTier - 1);
-  }
-
-  return baseTier;
-};
-
-const calculateShareCoinsForDays = (
-  tier: number,
-  days: number,
-): { min: number; max: number } => {
-  const band = TIER_WEEKLY_BANDS[tier] || TIER_WEEKLY_BANDS[1];
-  const dailyMin = band.min / 7;
-  const dailyMax = band.max / 7;
-  const minCoins = Math.max(1, Math.floor(dailyMin * days));
-  const maxCoins = Math.max(1, Math.floor(dailyMax * days));
-  return { min: minCoins, max: maxCoins };
 };
 
 const baseFormSchema = z
@@ -777,7 +742,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
       itemType: "",
       condition: "",
       originalValue: "",
-      isLendable: true,
+      isLendable: false,
       isSwappable: false,
       isRentable: false,
       isGift: false,
@@ -803,20 +768,46 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
   // Check if we have at least one photo (used for tier calculation and validation)
   const hasPhotos = selectedPhotos.length > 0 || existingPhotos.length > 0;
 
+  // The ShareCoin tier comes only from the owner's price range and the condition, read from the server's table (the same one
+  // the server uses): never from the AI value.
+  const bands = usePricingBands();
   const calculatedTier =
     watchCondition && watchOriginalValue && watchItemType && hasPhotos
-      ? calculateTier(watchOriginalValue, watchCondition)
+      ? shareCoinTierFor(watchOriginalValue, watchCondition, bands)
       : null;
+  const shareCoinValue = shareCoinsForTierFromBands(calculatedTier, bands);
 
-  // AI valuation state
-  const [valuationResult, setValuationResult] = useState<{
-    shareCoinsValue: number;
-    tierBand: { min: number; max: number };
-    reasoning: string;
-    internalItemValue?: number;
-  } | null>(null);
-  const [isLoadingValuation, setIsLoadingValuation] = useState(false);
+  // The replacement value (the maximum charge if the item is not returned) exists for borrow and rent only. The server works it out
+  // (the AI's estimate, or the fallback) and signs it; the owner cannot change it.
+  type ListingValue = {
+    token: string;
+    currency: string;
+    valuationSource: "ai" | "fallback";
+    maxCharge: number;
+    borrowDepositBase: number;
+    rentalDeposit: number;
+    rentalWeeklyRate: number;
+    borrowRentBlocked: boolean;
+    borrowRentCap: number | null;
+    borrowRentMessage: string | null;
+  };
+  const [listingValue, setListingValue] = useState<ListingValue | null>(null);
+  const [valuationStatus, setValuationStatus] = useState<"idle" | "loading" | "unavailable" | "error">("idle");
+  // The signed value, handed back when the listing is created.
+  const valuationTokenRef = useRef<string | null>(null);
+  const valuedKeyRef = useRef<string | null>(null);
+  const valuationSeq = useRef(0);
+  // The newest request still running, and the last value it (or an earlier one) delivered: publishing waits on the first and uses the second.
+  const valuationInFlightRef = useRef<Promise<ListingValue | null> | null>(null);
+  const latestValueRef = useRef<ListingValue | null>(null);
+  const [valuationMessage, setValuationMessage] = useState<string | null>(null);
   const valuationTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  // What the owner has finished typing (set on blur, never per keystroke).
+  const [committedName, setCommittedName] = useState("");
+  const [committedDescription, setCommittedDescription] = useState("");
+  const watchBorrow = form.watch("isLendable");
+  const watchRent = form.watch("isRentable");
+  const wantsBorrowRent = !!(watchBorrow || watchRent);
 
   // Rental rate state
   const [customRentalRate, setCustomRentalRate] = useState<number | null>(null);
@@ -1059,7 +1050,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
     if (price < 50) return "Under $50";
     if (price < 200) return "$50–$199";
     if (price < 500) return "$200–$499";
-    return "$500–$2,000";
+    return "$500+";
   };
 
   const applyAiData = (data: {
@@ -1136,6 +1127,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
       if (mapped) form.setValue("originalValue", mapped);
     }
     if (data.title) detectItemCategory(data.title);
+    commitDetails();
   };
 
   const clearAiFields = () => {
@@ -1145,14 +1137,25 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
     form.setValue("conditionRating", 5);
     form.setValue("itemType", "");
     form.setValue("originalValue", "");
+    commitDetails();
   };
 
   const { ensureAiConsent } = useAiConsent();
 
+  // ShareScan is optional. Turning it on names OpenAI and what is shared first (the one "AI for listings" consent); on "Not now" it stays off.
+  const handleScanToggle = async (checked: boolean) => {
+    if (checked) {
+      if (!(await ensureAiConsent("ai_listings"))) return;
+      setAiScanEnabled(true);
+      void handleAiAutofill();
+    } else {
+      setAiScanEnabled(false);
+      clearAiFields();
+    }
+  };
+
   const handleAiAutofill = async () => {
     if (selectedPhotos.length === 0) return;
-    // Names OpenAI and what is shared before the first photo leaves the device; without agreement the form is filled in by hand.
-    if (!(await ensureAiConsent("listing_autofill"))) return;
     setIsAiGenerating(true);
     try {
       const dataUrls = await getPhotoDataUrls();
@@ -1183,69 +1186,201 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
     }
   };
 
-  // Fetch AI valuation when relevant fields change (debounced)
-  useEffect(() => {
-    if (!watchName || !watchCondition || !watchOriginalValue || !hasPhotos) {
-      setValuationResult(null);
-      return;
+  // The details the value is worked out from, as one key: what was valued is compared with what is about to be published.
+  const liveValuationKey = () =>
+    JSON.stringify([
+      form.getValues("name"), form.getValues("description"), form.getValues("brand") ?? "", form.getValues("itemType"),
+      form.getValues("condition"), form.getValues("conditionRating"), form.getValues("originalValue"),
+      selectedPhotos.map((photo) => `${photo.name}:${photo.size}`),
+    ]);
+
+  // Asks the server for the value (borrow and rent only). It hands back the previous signed value, so the server can tell a repeat from
+  // an automatic re-estimate (it limits those, and only re-estimates while the value is the fallback).
+  const requestListingValue = (): Promise<ListingValue | null> => {
+    const run = fetchListingValue();
+    valuationInFlightRef.current = run;
+    void run.finally(() => {
+      if (valuationInFlightRef.current === run) valuationInFlightRef.current = null;
+    });
+    return run;
+  };
+
+  // Waits for any estimate still running (it can take about a minute when the AI searches the web), then returns the value for exactly
+  // what is on the form, asking again only if the details moved on since.
+  const ensureListingValue = async (): Promise<ListingValue | null> => {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const running = valuationInFlightRef.current;
+      const step = publishValuationStep({
+        inFlight: !!running,
+        hasToken: !!valuationTokenRef.current,
+        tokenMatchesForm: valuedKeyRef.current === liveValuationKey(),
+      });
+      if (step === "wait") {
+        await running!.catch(() => null);
+        continue; // a newer request may have replaced it while it ran
+      }
+      if (step === "use") return latestValueRef.current;
+      return requestListingValue();
     }
+    return latestValueRef.current;
+  };
 
-    // Clear previous timeout
-    if (valuationTimeoutRef.current) {
-      clearTimeout(valuationTimeoutRef.current);
-    }
-
-    // Debounce the API call
-    valuationTimeoutRef.current = setTimeout(async () => {
-      setIsLoadingValuation(true);
-      try {
-        // Get photo data URLs for AI analysis
-        const photoDataUrls = await getPhotoDataUrls();
-
-        const response = await apiRequest("POST", "/api/valuation/preview", {
-          name: watchName,
-          description: watchDescription || "",
-          itemType: watchItemType || "",
-          condition: watchCondition,
-          conditionRating: watchConditionRating || 5,
-          originalValue: watchOriginalValue,
-          photos: photoDataUrls,
-        });
-        const data = await response.json();
-        if (data.shareCoinsValue) {
-          setValuationResult({
-            shareCoinsValue: data.shareCoinsValue,
-            tierBand: data.tierBand,
-            reasoning: data.reasoning,
-            internalItemValue: data.internalItemValue,
-          });
-          // Reset custom rental rate when valuation changes
+  const fetchListingValue = async (): Promise<ListingValue | null> => {
+    const seq = ++valuationSeq.current;
+    setValuationMessage(null);
+    const key = liveValuationKey();
+    setValuationStatus("loading");
+    try {
+      const photos = await getPhotoDataUrls();
+      const response = await apiRequest("POST", "/api/valuation/preview", {
+        name: form.getValues("name"),
+        description: form.getValues("description") || "",
+        itemType: form.getValues("itemType") || "",
+        category: form.getValues("itemType") || "",
+        brand: form.getValues("brand") || undefined,
+        condition: form.getValues("condition"),
+        conditionRating: form.getValues("conditionRating") || 5,
+        originalValue: form.getValues("originalValue"),
+        photos,
+        isLendable: !!form.getValues("isLendable"),
+        isRentable: !!form.getValues("isRentable"),
+        valuationToken: valuationTokenRef.current || undefined,
+      });
+      const data = await response.json();
+      if (seq !== valuationSeq.current) return null; // a newer request is the one that counts
+      const next: ListingValue = {
+        token: data.valuationToken,
+        currency: data.currency,
+        valuationSource: data.valuationSource,
+        maxCharge: Number(data.maxCharge ?? data.replacementValue),
+        borrowDepositBase: Number(data.borrowDepositBase),
+        rentalDeposit: Number(data.rentalDeposit),
+        rentalWeeklyRate: Number(data.rentalWeeklyRate),
+        borrowRentBlocked: !!data.borrowRentBlocked,
+        borrowRentCap: data.borrowRentCap ?? null,
+        borrowRentMessage: data.borrowRentMessage ?? null,
+      };
+      valuationTokenRef.current = next.token;
+      valuedKeyRef.current = key;
+      latestValueRef.current = next;
+      setListingValue((previous) => {
+        // A different value means the rental rate and deposit start again from the server's numbers.
+        if (!previous || previous.maxCharge !== next.maxCharge) {
           setCustomRentalRate(null);
+          setCustomRentalDeposit(null);
           setRentalRateWarning(null);
         }
-      } catch (error) {
-        console.error("Failed to get valuation:", error);
-        // Use fallback band display
-        setValuationResult(null);
-      } finally {
-        setIsLoadingValuation(false);
+        return next;
+      });
+      setValuationStatus("idle");
+      return next;
+    } catch (error: any) {
+      if (seq !== valuationSeq.current) return null;
+      valuationTokenRef.current = null;
+      valuedKeyRef.current = null;
+      latestValueRef.current = null;
+      setListingValue(null);
+      if (error?.code === "BORROW_RENT_CANADA_ONLY") {
+        // Borrowing and renting are for items in Canada for now: say so, and keep swap and gift publishable.
+        setValuationStatus("idle");
+        setValuationMessage(error.message || "Borrowing and renting are only available for items in Canada for now. You can still list this item for swap or gift.");
+        return null;
       }
-    }, 500);
+      if (error?.code === "AI_CONSENT_REQUIRED") {
+        // Consent was withdrawn: borrow and rent go back to unselected unless it is given again.
+        setValuationStatus("idle");
+        if (!(await ensureAiConsent("ai_listings"))) {
+          form.setValue("isLendable", false);
+          form.setValue("isRentable", false);
+        }
+        return null;
+      }
+      setValuationStatus(error?.code === "VALUATION_UNAVAILABLE" ? "unavailable" : "error");
+      if (error?.code !== "VALUATION_UNAVAILABLE") console.error("Failed to get the item's value:", error);
+      return null;
+    }
+  };
 
+  // The value is worked out when the listing has what it needs and borrow or rent is selected, and again, by itself, when the owner
+  // finishes editing: a field's blur, a photo added or removed, a choice made. Never per keystroke; the short wait only lets several of
+  // those settle into one request. The server counts the automatic re-estimates and stops at its limit.
+  const valuationTrigger = JSON.stringify([
+    committedName, committedDescription, watchItemType, watchCondition, watchConditionRating, watchOriginalValue,
+    selectedPhotos.map((photo) => `${photo.name}:${photo.size}`),
+  ]);
+  useEffect(() => {
+    if (isEditMode) return; // an existing item keeps its value; the server re-estimates when a fallback item's details are saved
+    if (valuationTimeoutRef.current) {
+      clearTimeout(valuationTimeoutRef.current);
+      valuationTimeoutRef.current = null;
+    }
+    if (!wantsBorrowRent) {
+      // Swap and gift listings have no value and never call the AI.
+      valuationSeq.current += 1;
+      valuationTokenRef.current = null;
+      valuedKeyRef.current = null;
+      latestValueRef.current = null;
+      setListingValue(null);
+      setValuationMessage(null);
+      setValuationStatus("idle");
+      return;
+    }
+    // It starts in the background as soon as these are filled in, so it is ready by publish.
+    if (!shouldStartValuation({ wantsBorrowRent, name: committedName, condition: watchCondition, originalValue: watchOriginalValue, hasPhotos })) return;
+    if (valuationTokenRef.current && valuedKeyRef.current === liveValuationKey()) return; // already valued exactly this
+    valuationTimeoutRef.current = setTimeout(() => {
+      valuationTimeoutRef.current = null;
+      void requestListingValue();
+    }, 800);
     return () => {
       if (valuationTimeoutRef.current) {
         clearTimeout(valuationTimeoutRef.current);
+        valuationTimeoutRef.current = null;
       }
     };
-  }, [
-    watchName,
-    watchDescription,
-    watchItemType,
-    watchCondition,
-    watchConditionRating,
-    watchOriginalValue,
-    selectedPhotos,
-  ]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantsBorrowRent, valuationTrigger, isEditMode]);
+
+  // Takes what the owner has typed so far as final (after ShareScan fills fields, or a field loses focus).
+  const commitDetails = () => {
+    setCommittedName(form.getValues("name") || "");
+    setCommittedDescription(form.getValues("description") || "");
+  };
+
+  // What the owner sees for the item's value: the one just worked out, or an existing item's stored one (edit mode).
+  const editValue = isEditMode && editItem ? Number((editItem as any).replacementValue) : 0;
+  const effectiveValue: {
+    currency: string;
+    valuationSource: "ai" | "fallback" | null;
+    maxCharge: number;
+    borrowDepositBase: number | null;
+    rentalDeposit: number | null;
+    rentalWeeklyRate: number | null;
+    blockedMessage: string | null;
+  } | null = listingValue
+    ? {
+        currency: listingValue.currency,
+        valuationSource: listingValue.valuationSource,
+        maxCharge: listingValue.maxCharge,
+        borrowDepositBase: listingValue.borrowDepositBase,
+        rentalDeposit: listingValue.rentalDeposit,
+        rentalWeeklyRate: listingValue.rentalWeeklyRate,
+        blockedMessage: valuationMessage ?? null,
+      }
+    : editValue > 0
+      ? {
+          currency: (editItem as any).valuationCurrency || "CAD",
+          valuationSource: (editItem as any).valuationSource ?? null,
+          maxCharge: editValue,
+          borrowDepositBase: calculateSecurityDeposit(editValue, 0, bands)?.baseDeposit ?? null,
+          rentalDeposit: calculateRentalDeposit(editValue, bands)?.deposit ?? null,
+          rentalWeeklyRate: calculateRentalRate(editValue, watchItemType || "", bands)?.weeklyRate ?? null,
+          blockedMessage: null,
+        }
+      : null;
+
+  const overBorrowRentCap = !!listingValue?.borrowRentBlocked;
+  const [depositOverMax, setDepositOverMax] = useState(false);
 
   // Trigger tier glow animation when tier first appears
   useEffect(() => {
@@ -1289,68 +1424,6 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
   // Get all community wishlists for matching
   const { data: allWishlists = [] } = useQuery({
     queryKey: ["/api/all-wishlists"],
-  });
-
-  const watchIsRentableForQuery = form.watch("isRentable");
-  const { data: marketPricing } = useQuery<{
-    suggestedWeeklyRate: number;
-    suggestedDeposit: number;
-    demandLevel: "low" | "moderate" | "high";
-    demandSignals: {
-      totalRentalRequests: number;
-      rentWishlistCount: number;
-      categoryWishlistCount: number;
-      totalRentableItems: number;
-    };
-    marketData: {
-      sameCategoryCount: number;
-      sameTierCount: number;
-      marketAvgRate: number | null;
-      marketAvgDeposit: number | null;
-    };
-    reasoning: string[];
-    itemValue: number;
-  }>({
-    queryKey: [
-      "/api/rental-pricing-suggestion",
-      watchItemType,
-      watchOriginalValue,
-      calculatedTier,
-      watchCondition,
-    ],
-    queryFn: async () => {
-      const getVal = () => {
-        const rangeMap: Record<string, number> = {
-          "Under $50": 30,
-          "$50–$199": 125,
-          "$200–$499": 350,
-          "$500–$2,000": 1250,
-          "$50–$150": 100,
-          "$150–$300": 225,
-          "$300–$1,000": 650,
-          "$300+": 500,
-        };
-        const rangeMidpoint = rangeMap[watchOriginalValue] || 100;
-        if (
-          valuationResult?.internalItemValue &&
-          valuationResult.internalItemValue >= rangeMidpoint * 0.3
-        ) {
-          return valuationResult.internalItemValue;
-        }
-        return rangeMidpoint;
-      };
-      const params = new URLSearchParams({
-        category: watchItemType || "",
-        itemValue: String(getVal()),
-        tier: String(calculatedTier),
-        condition: watchCondition || "Good",
-      });
-      const res = await fetch(`/api/rental-pricing-suggestion?${params}`);
-      if (!res.ok) throw new Error("Failed to fetch pricing");
-      return res.json();
-    },
-    enabled: !!watchIsRentableForQuery && !!watchOriginalValue,
-    staleTime: 30000,
   });
 
   // Smart matching function: requires substantial word coverage before showing match
@@ -1489,6 +1562,31 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
 
   const queryClient = useQueryClient();
 
+  // The form's fields plus what the server needs to value and price a borrow or rent: the signed value, and the owner's rate and deposit
+  // (which start at the server's numbers; the deposit is never more than the item is worth).
+  const buildItemFormData = (data: z.infer<typeof formSchema>, latest: ListingValue | null) => {
+    const formData = new FormData();
+    selectedPhotos.forEach((photo) => {
+      formData.append("photos", photo);
+    });
+    Object.entries(data).forEach(([key, value]) => {
+      if (value !== null && value !== undefined) {
+        formData.append(key, String(value));
+      }
+    });
+    // Auto-enable notifications whenever a desired swap item is entered
+    if (data.swapDesiredItem?.trim()) {
+      formData.set("swapNotifyOnMatch", "true");
+    }
+    if ((data.isLendable || data.isRentable) && latest?.token) formData.append("valuationToken", latest.token);
+    if (data.isRentable && latest) {
+      formData.append("dollarsPrice", String(customRentalRate !== null ? customRentalRate : latest.rentalWeeklyRate));
+      const deposit = customRentalDeposit !== null ? customRentalDeposit : latest.rentalDeposit;
+      formData.append("rentalSecurityDeposit", String(Math.min(deposit, latest.maxCharge)));
+    }
+    return formData;
+  };
+
   const createItemMutation = useMutation({
     mutationFn: async (data: z.infer<typeof formSchema>) => {
       // Require at least 1 photo
@@ -1496,75 +1594,28 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
         throw new Error("Please upload at least one photo of your item");
       }
 
-      const formData = new FormData();
-
-      selectedPhotos.forEach((photo) => {
-        formData.append("photos", photo);
-      });
-
-      Object.entries(data).forEach(([key, value]) => {
-        if (value !== null && value !== undefined) {
-          formData.append(key, String(value));
+      // Anything the owner changed since the value was worked out is valued again first, so what is published is what they saw.
+      let latest = listingValue;
+      const borrowOrRent = !!(data.isLendable || data.isRentable);
+      if (borrowOrRent) {
+        if (valuationTimeoutRef.current) {
+          clearTimeout(valuationTimeoutRef.current);
+          valuationTimeoutRef.current = null;
         }
-      });
-
-      // Auto-enable notifications whenever a desired swap item is entered
-      if (data.swapDesiredItem?.trim()) {
-        formData.set("swapNotifyOnMatch", "true");
+        latest = await ensureListingValue();
       }
-
-      // Calculate and add tier
-      if (data.condition && data.originalValue) {
-        const tier = calculateTier(data.originalValue, data.condition);
-        formData.append("tier", String(tier));
+      try {
+        const res = await apiRequest("POST", "/api/items", buildItemFormData(data, latest));
+        return await res.json();
+      } catch (error: any) {
+        if (borrowOrRent && error?.code === "VALUATION_STALE") {
+          valuationTokenRef.current = null;
+          latest = await ensureListingValue();
+          const res = await apiRequest("POST", "/api/items", buildItemFormData(data, latest));
+          return await res.json();
+        }
+        throw error;
       }
-
-      // Include custom rental rate and rental security deposit if rentable
-      if (data.isRentable) {
-        const rentalRate =
-          customRentalRate !== null
-            ? customRentalRate
-            : (() => {
-                const valueMap: Record<string, number> = {
-                  "Under $50": 25,
-                  "$50–$199": 125,
-                  "$200–$499": 350,
-                  "$500–$2,000": 1250,
-                  "$50–$150": 100,
-                  "$150–$300": 225,
-                  "$300–$1,000": 650,
-                  "$300+": 500,
-                };
-                const itemValue = valueMap[data.originalValue] || 100;
-                return calculateRentalRate(itemValue, data.itemType || "")
-                  .weeklyRate;
-              })();
-        formData.append("dollarsPrice", String(rentalRate));
-
-        const rentalDeposit =
-          customRentalDeposit !== null
-            ? customRentalDeposit
-            : (() => {
-                const valueMap: Record<string, number> = {
-                  "Under $50": 25,
-                  "$50–$199": 125,
-                  "$200–$499": 350,
-                  "$500–$2,000": 1250,
-                  "$50–$150": 100,
-                  "$150–$300": 225,
-                  "$300–$1,000": 650,
-                  "$300+": 500,
-                };
-                const itemValue = valueMap[data.originalValue] || 100;
-                const tier = calculateTier(data.originalValue, data.condition);
-                return calculateRentalDeposit(itemValue, tier).deposit;
-              })();
-        formData.append("rentalSecurityDeposit", String(rentalDeposit));
-      }
-
-      const res = await apiRequest("POST", "/api/items", formData);
-      const result = await res.json();
-      return result;
     },
     onSuccess: (data) => {
       // Invalidate item queries to refresh lists
@@ -1574,6 +1625,12 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
       // Refresh user so wallet balance updates and coin animation fires
       queryClient.invalidateQueries({ queryKey: ["/api/user"] });
 
+      if (data?.borrowRentPending) {
+        toast({
+          title: "Listed. Borrowing and renting are waiting",
+          description: "We couldn't estimate the value just now. We'll value it automatically and let you know so you can confirm and turn borrowing and renting on.",
+        });
+      }
       // Check if there are wishlist matches - show modal after listing
       setListedItemData(data);
       if (matchedWishlists.length > 0) {
@@ -1622,53 +1679,12 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
         formData.set("swapNotifyOnMatch", "true");
       }
 
-      // Calculate and add tier
-      if (data.condition && data.originalValue) {
-        const tier = calculateTier(data.originalValue, data.condition);
-        formData.append("tier", String(tier));
-      }
-
-      // Include custom rental rate and rental security deposit if rentable
-      if (data.isRentable) {
-        const rentalRate =
-          customRentalRate !== null
-            ? customRentalRate
-            : (() => {
-                const valueMap: Record<string, number> = {
-                  "Under $50": 25,
-                  "$50–$199": 125,
-                  "$200–$499": 350,
-                  "$500–$2,000": 1250,
-                  "$50–$150": 100,
-                  "$150–$300": 225,
-                  "$300–$1,000": 650,
-                  "$300+": 500,
-                };
-                const itemValue = valueMap[data.originalValue] || 100;
-                return calculateRentalRate(itemValue, data.itemType || "")
-                  .weeklyRate;
-              })();
-        formData.append("dollarsPrice", String(rentalRate));
-
-        const rentalDeposit =
-          customRentalDeposit !== null
-            ? customRentalDeposit
-            : (() => {
-                const valueMap: Record<string, number> = {
-                  "Under $50": 25,
-                  "$50–$199": 125,
-                  "$200–$499": 350,
-                  "$500–$2,000": 1250,
-                  "$50–$150": 100,
-                  "$150–$300": 225,
-                  "$300–$1,000": 650,
-                  "$300+": 500,
-                };
-                const itemValue = valueMap[data.originalValue] || 100;
-                const tier = calculateTier(data.originalValue, data.condition);
-                return calculateRentalDeposit(itemValue, tier).deposit;
-              })();
-        formData.append("rentalSecurityDeposit", String(rentalDeposit));
+      // The owner's rental rate and deposit (the deposit is never more than the item is worth). The value itself is the server's:
+      // it works it out when borrow or rent is turned on, and again, by itself, when a fallback item's details change.
+      if (data.isRentable && effectiveValue) {
+        formData.append("dollarsPrice", String(customRentalRate !== null ? customRentalRate : effectiveValue.rentalWeeklyRate ?? ""));
+        const deposit = customRentalDeposit !== null ? customRentalDeposit : effectiveValue.rentalDeposit;
+        if (deposit !== null) formData.append("rentalSecurityDeposit", String(Math.min(deposit, effectiveValue.maxCharge)));
       }
 
       const res = await apiRequest(
@@ -1899,11 +1915,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                           <Switch
                             checked={aiScanEnabled}
                             disabled={selectedPhotos.length === 0}
-                            onCheckedChange={(checked) => {
-                              setAiScanEnabled(checked);
-                              if (checked) handleAiAutofill();
-                              else clearAiFields();
-                            }}
+                            onCheckedChange={handleScanToggle}
                           />
                         )}
                       </div>
@@ -1959,6 +1971,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                 onBlur={(e) => {
                                   field.onBlur();
                                   detectItemCategory(e.target.value);
+                                  commitDetails();
                                 }}
                               />
                             </FormControl>
@@ -2014,7 +2027,14 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                         render={({ field }) => (
                           <FormItem>
                             <FormControl>
-                              <Textarea {...field} rows={4} />
+                              <Textarea
+                                {...field}
+                                rows={4}
+                                onBlur={() => {
+                                  field.onBlur();
+                                  commitDetails();
+                                }}
+                              />
                             </FormControl>
                             <FormMessage />
                           </FormItem>
@@ -2108,11 +2128,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                     {calculatedTier && (
                       <ShareCoinValueCard
                         tier={calculatedTier}
-                        value={
-                          valuationResult && !isLoadingValuation
-                            ? Math.round(Number(valuationResult.shareCoinsValue))
-                            : TIER_WEEKLY_BANDS[calculatedTier]?.display || "5"
-                        }
+                        value={shareCoinValue ?? "—"}
                       />
                     )}
                   </div>
@@ -2144,10 +2160,11 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                         variant="outline"
                         className={`h-auto min-h-[56px] py-2 px-2 flex flex-col items-center justify-center gap-1 transition-all ${watchIsLendable ? "bg-[#0DCEA1] hover:bg-[#0bb88f] text-black border-[#0DCEA1]" : "bg-white hover:bg-gray-50"} ${watchIsGift ? "opacity-50 cursor-not-allowed" : ""}`}
                         disabled={watchIsGift}
-                        onClick={() => {
-                          if (!watchIsGift) {
-                            form.setValue("isLendable", !watchIsLendable);
-                          }
+                        onClick={async () => {
+                          if (watchIsGift) return;
+                          // Borrow and rent use AI to set the value: the one consent is asked for the first time either is picked.
+                          if (!watchIsLendable && !(await ensureAiConsent("ai_listings"))) return;
+                          form.setValue("isLendable", !watchIsLendable);
                         }}
                       >
                         <HandHeart className="h-4 w-4 shrink-0" />
@@ -2161,10 +2178,10 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                         variant="outline"
                         className={`h-auto min-h-[56px] py-2 px-2 flex flex-col items-center justify-center gap-1 transition-all ${watchIsRentable ? "bg-[#0DCEA1] hover:bg-[#0bb88f] text-black border-[#0DCEA1]" : "bg-white hover:bg-gray-50"} ${watchIsGift ? "opacity-50 cursor-not-allowed" : ""}`}
                         disabled={watchIsGift}
-                        onClick={() => {
-                          if (!watchIsGift) {
-                            form.setValue("isRentable", !watchIsRentable);
-                          }
+                        onClick={async () => {
+                          if (watchIsGift) return;
+                          if (!watchIsRentable && !(await ensureAiConsent("ai_listings"))) return;
+                          form.setValue("isRentable", !watchIsRentable);
                         }}
                       >
                         <DollarSign className="h-4 w-4 shrink-0" />
@@ -2223,110 +2240,75 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                     {(watchIsLendable || watchIsRentable || watchIsSwappable) &&
                       calculatedTier && (
                         <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                          {/* One message instead of repeating it on both cards */}
+                          {overBorrowRentCap && (watchIsLendable || watchIsRentable) && (
+                            <p className="text-xs text-red-600 sm:col-span-2 lg:col-span-3" data-testid="over-cap-message">
+                              {overCapMessage(listingValue?.borrowRentCap)}
+                            </p>
+                          )}
+
                           {/* Borrow Card */}
-                          {watchIsLendable && (
+                          {watchIsLendable && !overBorrowRentCap && (
                             <div className="p-3 bg-gradient-to-r from-teal-50 to-emerald-50 rounded-lg border border-teal-100">
                               <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                                 <Coins className="h-4 w-4 text-teal-600" />
                                 <span className="text-xs text-teal-700">
                                   Borrow Rate:
                                 </span>
-                              <div className="text-sm font-semibold text-gray-800">
-                                {valuationResult ? (
-                                  <>{Math.round(Number(valuationResult.shareCoinsValue))}</>
-
-                                ) : isLoadingValuation ? (
-                                  <span className="text-gray-500">...</span>
-                                ) : (
-                                  <>
-                                    {TIER_WEEKLY_BANDS[calculatedTier].display}
-                                  </>
-                                )}
-                                <span className="font-normal text-black">
-                                  {" "}
-                                  ShareCoins/week
-                                </span>
+                                <div className="text-sm font-semibold text-gray-800">
+                                  {shareCoinValue ?? "—"}
+                                  <span className="font-normal text-black">
+                                    {" "}
+                                    ShareCoins/week
+                                  </span>
+                                </div>
                               </div>
+                              <div className="mt-2 pt-2 border-t border-teal-100">
+                                <div className="flex items-center gap-1">
+                                  <span className="text-xs font-medium text-gray-700">Trust Deposit:</span>
+                                  <span className="text-xs font-semibold text-gray-800" data-testid="owner-borrow-deposit">
+                                    {effectiveValue?.borrowDepositBase != null ? formatMoney(effectiveValue.borrowDepositBase, effectiveValue.currency) : "—"}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-gray-400 mt-0.5">
+                                  Deposit amount may vary based on borrower's trust score.
+                                </div>
                               </div>
-                              {(() => {
-                                // Show base deposit without discount - owner doesn't get discount on their own item
-                                const depositCalc = calculateSecurityDeposit(
-                                  calculatedTier,
-                                  watchOriginalValue,
-                                  0, // No trust score applied for owner's own item
-                                );
-                                return (
-                                  <div className="mt-2 pt-2 border-t border-teal-100">
-                                    <div className="flex items-center gap-1">
-                                      <span className="text-xs font-medium text-gray-700">Trust Deposit:</span>
-                                      <span className="text-xs font-semibold text-gray-800">${Math.round(depositCalc.baseDeposit)}</span>
-                                    </div>
-                                    <div className="text-[10px] text-gray-400 mt-0.5">
-                                      Deposit amount may vary based on borrower's trust score.
-                                    </div>
-                                  </div>
-                                );
-                              })()}
+                              <MaxChargeNote
+                                maxCharge={effectiveValue?.maxCharge}
+                                valuationSource={effectiveValue?.valuationSource}
+                                updating={valuationStatus === "loading"}
+                                unavailable={valuationStatus === "unavailable"}
+                                blockedMessage={effectiveValue?.blockedMessage ?? valuationMessage}
+                              />
                             </div>
                           )}
 
                           {/* Rental Card */}
-                          {watchIsRentable && (
+                          {watchIsRentable && !overBorrowRentCap && (
                             <div className="p-3 bg-gradient-to-r from-emerald-50 to-green-50 rounded-lg border border-emerald-100">
                               {(() => {
-                                const getEstimatedValue = () => {
-                                  const valueMap: Record<string, number> = {
-                                    "Under $50": 30,
-                                    "$50–$199": 125,
-                                    "$200–$499": 350,
-                                    "$500–$2,000": 1250,
-                                    "$50–$150": 100,
-                                    "$150–$300": 225,
-                                    "$300–$1,000": 650,
-                                    "$300+": 500,
-                                  };
-                                  const rangeMidpoint =
-                                    valueMap[watchOriginalValue] || 100;
-                                  if (
-                                    valuationResult?.internalItemValue &&
-                                    valuationResult.internalItemValue >=
-                                      rangeMidpoint * 0.3
-                                  ) {
-                                    return valuationResult.internalItemValue;
-                                  }
-                                  return rangeMidpoint;
-                                };
-
-                                const itemValue = getEstimatedValue();
-                                const rentalCalc = calculateRentalRate(
-                                  itemValue,
-                                  watchItemType || "",
-                                );
-                                const depositCalc = calculateRentalDeposit(
-                                  itemValue,
-                                  calculatedTier,
-                                );
-                                const displayRate =
-                                  customRentalRate !== null
-                                    ? customRentalRate
-                                    : rentalCalc.weeklyRate;
-                                const displayDeposit =
-                                  customRentalDeposit !== null
-                                    ? customRentalDeposit
-                                    : depositCalc.deposit;
-
+                                // The rate and deposit start at the server's numbers for the item's value; the owner can change both.
+                                // The deposit is never more than the item is worth.
+                                const suggestedRate = effectiveValue?.rentalWeeklyRate ?? null;
+                                const suggestedDeposit = effectiveValue?.rentalDeposit ?? null;
+                                const depositCap = effectiveValue?.maxCharge ?? null;
                                 const rateInputValue =
                                   rentalRateInput !== ""
                                     ? rentalRateInput
                                     : customRentalRate !== null
                                       ? String(customRentalRate)
-                                      : String(rentalCalc.weeklyRate);
+                                      : suggestedRate !== null
+                                        ? String(suggestedRate)
+                                        : "";
                                 const depositInputValue =
                                   rentalDepositInput !== ""
                                     ? rentalDepositInput
                                     : customRentalDeposit !== null
                                       ? String(customRentalDeposit)
-                                      : String(depositCalc.deposit);
+                                      : suggestedDeposit !== null
+                                        ? String(suggestedDeposit)
+                                        : "";
 
                                 return (
                                   <>
@@ -2341,6 +2323,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                         type="number"
                                         min="1"
                                         value={rateInputValue}
+                                        disabled={suggestedRate === null && customRentalRate === null}
                                         onChange={(e) => {
                                           setRentalRateInput(e.target.value);
                                           const val = parseInt(e.target.value);
@@ -2353,9 +2336,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                         onBlur={() => {
                                           const val = parseInt(rentalRateInput);
                                           if (isNaN(val) || val < 1) {
-                                            setCustomRentalRate(
-                                              rentalCalc.weeklyRate,
-                                            );
+                                            setCustomRentalRate(suggestedRate);
                                           }
                                           setRentalRateInput("");
                                         }}
@@ -2369,13 +2350,11 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                       </span>
                                     </div>
                                     </div>
-                                    <div className="text-[10px] text-emerald-700 mt-0.5">
-                                      AI Suggestion: $
-                                      {marketPricing
-                                        ? marketPricing.suggestedWeeklyRate
-                                        : rentalCalc.weeklyRate}
-                                      /wk
-                                    </div>
+                                    {suggestedRate !== null && (
+                                      <div className="text-[10px] text-emerald-700 mt-0.5">
+                                        Suggested: {formatMoney(suggestedRate, effectiveValue?.currency)}/wk
+                                      </div>
+                                    )}
                                     <div className="mt-2 pt-2 border-t border-emerald-100">
                                       <div className="flex items-center gap-1.5">
                                       <span className="text-xs font-medium text-gray-700">
@@ -2386,8 +2365,10 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                         <input
                                           type="number"
                                           min="0"
+                                          max={depositCap ?? undefined}
                                           step="1"
                                           value={depositInputValue}
+                                          disabled={suggestedDeposit === null && customRentalDeposit === null}
                                           onChange={(e) => {
                                             setRentalDepositInput(
                                               e.target.value,
@@ -2395,20 +2376,19 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                             const val = parseInt(
                                               e.target.value,
                                             );
+                                            setDepositOverMax(depositCap !== null && !isNaN(val) && val > depositCap);
                                             if (!isNaN(val)) {
-                                              setCustomRentalDeposit(
-                                                Math.max(0, val),
-                                              );
+                                              const clamped = Math.max(0, val);
+                                              setCustomRentalDeposit(depositCap !== null ? Math.min(depositCap, clamped) : clamped);
                                             }
                                           }}
                                           onBlur={() => {
                                             const val =
                                               parseInt(rentalDepositInput);
                                             if (isNaN(val) || val < 0) {
-                                              setCustomRentalDeposit(
-                                                depositCalc.deposit,
-                                              );
+                                              setCustomRentalDeposit(suggestedDeposit);
                                             }
+                                            setDepositOverMax(false);
                                             setRentalDepositInput("");
                                           }}
                                           onFocus={(e) => {
@@ -2420,26 +2400,35 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                         />
                                       </div>
                                       </div>
-                                      <div className="text-[10px] text-emerald-700 mt-0.5">
-                                        AI Suggestion: $
-                                        {marketPricing
-                                          ? marketPricing.suggestedDeposit
-                                          : depositCalc.deposit}
-                                      </div>
+                                      {suggestedDeposit !== null && (
+                                        <div className="text-[10px] text-emerald-700 mt-0.5">
+                                          Suggested: {formatMoney(suggestedDeposit, effectiveValue?.currency)}
+                                        </div>
+                                      )}
+                                      {depositOverMax && (
+                                        <div className="text-[11px] text-red-600 mt-0.5" data-testid="deposit-over-max">
+                                          Cannot exceed the maximum charge if not returned.
+                                        </div>
+                                      )}
                                     </div>
+                                    <MaxChargeNote
+                                      maxCharge={effectiveValue?.maxCharge}
+                                      valuationSource={effectiveValue?.valuationSource}
+                                      updating={valuationStatus === "loading"}
+                                      unavailable={valuationStatus === "unavailable"}
+                                      blockedMessage={effectiveValue?.blockedMessage ?? valuationMessage}
+                                    />
                                     <div className="mt-2 pt-2 border-t border-emerald-100 space-y-1">
                                       <div className="flex justify-between text-xs">
                                         <span className="text-gray-600">Platform fee</span>
                                         <span className="font-medium text-emerald-600">0% for 2026</span>
                                       </div>
-                                      <div className="flex justify-between text-xs">
-                                        <span className="text-gray-600">Multi-week rentals (14–27 days)</span>
-                                        <span className="font-medium text-teal-600">10% off</span>
-                                      </div>
-                                      <div className="flex justify-between text-xs">
-                                        <span className="text-gray-600">Monthly rentals (28+ days)</span>
-                                        <span className="font-medium text-teal-600">20% off</span>
-                                      </div>
+                                      {[...(bands?.rentalDiscounts ?? [])].reverse().map((discount) => (
+                                        <div key={discount.minDays} className="flex justify-between text-xs">
+                                          <span className="text-gray-600">Rentals of {discount.minDays}+ days</span>
+                                          <span className="font-medium text-teal-600">{discount.percent}% off</span>
+                                        </div>
+                                      ))}
                                     </div>
                                   </>
                                 );
@@ -2451,9 +2440,6 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                           {watchIsSwappable && (
                             <div className="p-3 bg-gradient-to-r from-[#E6FBF5] to-teal-50 rounded-lg border border-[#0DCEA1]/20">
                               {(() => {
-                                const tierSC =
-                                  getTierShareCoins(calculatedTier);
-
                                 return (
                                   <>
                                     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -2469,7 +2455,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                               <span className="flex items-center gap-1">
                                                 {TIER_SUBTITLES[calculatedTier] || "Item"}:
                                                 <Coins className="h-3 w-3" />
-                                                {getTierShareCoins(calculatedTier)}
+                                                {shareCoinValue ?? "—"}
                                               </span>
                                             </Badge>
                                           </button>
@@ -2839,11 +2825,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                           <Switch
                             checked={aiScanEnabled}
                             disabled={selectedPhotos.length === 0}
-                            onCheckedChange={(checked) => {
-                              setAiScanEnabled(checked);
-                              if (checked) handleAiAutofill();
-                              else clearAiFields();
-                            }}
+                            onCheckedChange={handleScanToggle}
                           />
                         )}
                       </div>

@@ -78,7 +78,7 @@ async function consentedClient(label: string) {
   const client = new Client(baseUrl);
   assert.equal((await client.post("/api/login", { username: user.username, password: PASSWORD })).status, 200);
   await client.fetchCsrfToken();
-  assert.equal((await client.post("/api/ai-consent", { feature: "smartscan" })).status, 200);
+  assert.equal((await client.post("/api/ai-consent", { feature: "ai_listings" })).status, 200);
   return { client, user };
 }
 

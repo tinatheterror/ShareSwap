@@ -28,7 +28,7 @@ import { Camera, Check, Coins, ExternalLink } from "lucide-react-native";
 import { useColors } from "@/hooks/useColors";
 import { apiGet, photoUrl } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
-import { MAX_SWAP_OFFSET, calcSwap, getTierSC } from "@/components/SwapInventorySelector";
+import { MAX_SWAP_OFFSET, calcSwap, useTierSC } from "@/components/SwapInventorySelector";
 import { SwapFairnessSummary } from "@/components/SwapFairnessSummary";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -148,6 +148,8 @@ function SwapItemChip({
   width: number;
   variant: "mine" | "theirs";
 }) {
+  const { sc: chipSC } = useTierSC();
+  const tierText = (tier?: number | null) => chipSC(tier) ?? "—";
   const colors = useColors();
   const uri = photoUrl(item.photos?.[0]);
   const mine = variant === "mine";
@@ -193,7 +195,7 @@ function SwapItemChip({
         </Text>
         <View style={chipStyles.scRow}>
           <Coins size={9} color={colors.mutedForeground} strokeWidth={2} />
-          <Text style={[chipStyles.sc, { color: colors.mutedForeground }]}>{getTierSC(item.tier)} ShareCoins</Text>
+          <Text style={[chipStyles.sc, { color: colors.mutedForeground }]}>{tierText(item.tier)} ShareCoins</Text>
         </View>
       </View>
     </Pressable>
@@ -425,10 +427,11 @@ export default function CounterProposalSheet({
   const knownItems = new Map<number, { tier?: number | null }>();
   for (const i of [...(request.swapOfferedItems ?? []), ...(request.swapRequestedItems ?? []), ...(request.item ? [request.item] : [])]) knownItems.set(i.id, i);
   for (const i of [...ownerPanelItems, ...requesterPanelItems]) knownItems.set(i.id, i);
-  const sideValue = (ids: number[]) => ids.reduce((sum, id) => sum + (knownItems.has(id) ? getTierSC(knownItems.get(id)?.tier) : 0), 0);
+  const { sc: tierSC, ready: tiersReady } = useTierSC();
+  const sideValue = (ids: number[]) => ids.reduce((sum, id) => sum + (knownItems.has(id) ? (tierSC(knownItems.get(id)?.tier) ?? 0) : 0), 0);
   const myValue = sideValue(mySelectedIds);
   const theirValue = sideValue(theirSelectedIds);
-  const showSwapSummary = isSwap && mySelectedIds.length > 0 && theirSelectedIds.length > 0;
+  const showSwapSummary = isSwap && tiersReady && mySelectedIds.length > 0 && theirSelectedIds.length > 0;
   const swapResult = calcSwap(myValue, theirValue);
 
   // ── Validation & submit ───────────────────────────────────────────────────

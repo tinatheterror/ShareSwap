@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftRight, Camera, Check, ChevronDown, ChevronUp, Coins, ExternalLink, Package, Plus, AlertTriangle, Info } from "lucide-react";
 import type { SelectItem } from "@db/schema";
-import { getTierShareCoins, calculateMultiSwap, MAX_SWAP_OFFSET } from "@/lib/swap-calculator";
+import { getTierShareCoins, sumTierShareCoins, calculateMultiSwap, MAX_SWAP_OFFSET } from "@/lib/swap-calculator";
+import { usePricingBands } from "@/lib/pricing-bands";
 
 type Props = {
   targetItem: SelectItem;
@@ -15,6 +16,7 @@ type Props = {
 };
 
 export function SwapInventorySelector({ targetItem, ownerId, isOpen, onClose, onSelectItem }: Props) {
+  const bands = usePricingBands(); // the server's ShareCoin tier table (re-renders this dialog when it loads)
   const [selectedItemIds, setSelectedItemIds] = useState<number[]>([]);
   const [selectedOwnerItemIds, setSelectedOwnerItemIds] = useState<number[]>([]);
   const [showAllOwnerItems, setShowAllOwnerItems] = useState(false);
@@ -43,7 +45,7 @@ export function SwapInventorySelector({ targetItem, ownerId, isOpen, onClose, on
   const ownerItems: SelectItem[] = Array.isArray(ownerItemsRaw) ? ownerItemsRaw : [];
 
   const targetTier = (targetItem as any).tier || 2;
-  const targetSC = getTierShareCoins(targetTier);
+  const targetSCOrNull = getTierShareCoins(targetTier, bands);
 
   const swappableItems = myItems.filter(
     (item) => item.id !== targetItem.id && item.isSwappable && item.isAvailable !== false && !item.isSwapped && !(item as any).isGifted,
@@ -52,17 +54,19 @@ export function SwapInventorySelector({ targetItem, ownerId, isOpen, onClose, on
   const ownerExtraItems = ownerItems.filter(item => item.id !== targetItem.id);
   const previewOwnerItems = showAllOwnerItems ? ownerExtraItems : ownerExtraItems.slice(0, 6);
 
-  const yourSC = selectedItemIds.reduce((sum, id) => {
-    const item = swappableItems.find((i) => i.id === id);
-    return sum + (item ? getTierShareCoins((item as any).tier || 2) : 0);
-  }, 0);
-
-  const ownerExtraSC = selectedOwnerItemIds.reduce((sum, id) => {
-    const item = ownerExtraItems.find(i => i.id === id);
-    return sum + (item ? getTierShareCoins((item as any).tier || 2) : 0);
-  }, 0);
-
-  const theirSC = targetSC + ownerExtraSC;
+  const yourSCOrNull = sumTierShareCoins(
+    selectedItemIds.flatMap((id) => { const item = swappableItems.find((i) => i.id === id); return item ? [(item as any).tier || 2] : []; }),
+    bands,
+  );
+  const ownerExtraSCOrNull = sumTierShareCoins(
+    selectedOwnerItemIds.flatMap((id) => { const item = ownerExtraItems.find((i) => i.id === id); return item ? [(item as any).tier || 2] : []; }),
+    bands,
+  );
+  // Until the server's tier table has loaded there are no totals: nothing is shown as a number and the swap cannot be sent.
+  const totalsReady = targetSCOrNull !== null && yourSCOrNull !== null && ownerExtraSCOrNull !== null;
+  const targetSC = targetSCOrNull ?? "—";
+  const yourSC = yourSCOrNull ?? 0;
+  const theirSC = (targetSCOrNull ?? 0) + (ownerExtraSCOrNull ?? 0);
   const valuation = calculateMultiSwap(yourSC, theirSC);
 
   const toggleItem = (id: number) => {
@@ -77,13 +81,13 @@ export function SwapInventorySelector({ targetItem, ownerId, isOpen, onClose, on
     if (selectedItemIds.length === 0) return;
     const selected = swappableItems.filter((i) => selectedItemIds.includes(i.id));
     const selectedOwner = ownerExtraItems.filter(i => selectedOwnerItemIds.includes(i.id));
-    if (valuation.exceedsMax) return;
+    if (!totalsReady || valuation.exceedsMax) return;
 
     // No balance check here: the server checks whoever would pay when the request is sent and answers with the modal.
     onSelectItem(selected, selectedOwner);
   };
 
-  const canSubmit = selectedItemIds.length > 0 && !valuation.exceedsMax;
+  const canSubmit = selectedItemIds.length > 0 && totalsReady && !valuation.exceedsMax;
 
   return (
     <>
@@ -134,7 +138,7 @@ export function SwapInventorySelector({ targetItem, ownerId, isOpen, onClose, on
                 <div className="grid grid-cols-3 gap-2">
                   {swappableItems.map((item) => {
                     const tier = (item as any).tier || 2;
-                    const sc = getTierShareCoins(tier);
+                    const sc = getTierShareCoins(tier, bands) ?? "—";
                     const isSelected = selectedItemIds.includes(item.id);
                     return (
                       <div
@@ -213,7 +217,7 @@ export function SwapInventorySelector({ targetItem, ownerId, isOpen, onClose, on
                   </div>
                   {previewOwnerItems.map((item) => {
                     const tier = (item as any).tier || 2;
-                    const sc = getTierShareCoins(tier);
+                    const sc = getTierShareCoins(tier, bands) ?? "—";
                     const isSelected = selectedOwnerItemIds.includes(item.id);
                     return (
                       <div
@@ -273,7 +277,7 @@ export function SwapInventorySelector({ targetItem, ownerId, isOpen, onClose, on
             )}
 
             {/* Fairness summary */}
-            {(selectedItemIds.length > 0 || selectedOwnerItemIds.length > 0) && (
+            {totalsReady && (selectedItemIds.length > 0 || selectedOwnerItemIds.length > 0) && (
               <div className={`rounded-lg px-3 py-3 text-xs border ${
                 valuation.exceedsMax
                   ? "bg-red-50 border-red-200 text-red-700"

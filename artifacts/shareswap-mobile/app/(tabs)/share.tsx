@@ -478,7 +478,6 @@ type ValuationPreview = {
   rentalWeeklyRate: number;
   borrowRentCap: number;
   borrowRentBlocked: boolean;
-  borrowRentCap?: number | null;
   borrowRentMessage: string | null;
   reestimatesRemaining: number;
   reestimateLimitReached: boolean;

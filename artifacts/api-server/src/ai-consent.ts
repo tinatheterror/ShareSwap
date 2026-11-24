@@ -10,7 +10,7 @@ import { csrfProtection } from "./csrf";
  *
  * Bump AI_CONSENT_VERSION when what is shared or who receives it changes, so everyone is asked again.
  */
-export const AI_CONSENT_VERSION = "2026-11-03";
+export const AI_CONSENT_VERSION = "2026-11-24";
 
 export const AI_PROVIDER = "OpenAI";
 
@@ -55,29 +55,20 @@ export const AI_FEATURES = [
     fallback: "no-ai",
   },
   {
-    key: "smartscan",
-    title: "ShareScan",
-    purpose: "Identifies an item from photos and fills in its name, description, category, brand and condition.",
-    shared: "The item photos you give ShareScan.",
+    key: "ai_listings",
+    title: "AI for listings",
+    purpose: "Fills in a listing from your photos with ShareScan, and estimates an item's replacement value for borrowing and renting. That value is the most a borrower can be charged if the item is not returned, and it sets the deposits.",
+    shared: "Up to 3 item photos, with location data removed, and the details you typed: the name, brand, model, condition, category and features. For dearer items the request can also look up current prices on the web.",
     notShared: NEVER,
-    withoutConsent: "ShareScan is unavailable. You can fill in the listing yourself.",
-    fallback: "unavailable",
-  },
-  {
-    key: "listing_autofill",
-    title: "Listing autofill from photos",
-    purpose: "Suggests a title, description, condition, category, brand, model and price from your item photos.",
-    shared: "Up to 3 item photos.",
-    notShared: NEVER,
-    withoutConsent: "Autofill is unavailable. You can fill in the listing yourself.",
+    withoutConsent: "ShareScan is off and borrowing and renting are unavailable. You can still list items for swap or gift yourself.",
     fallback: "unavailable",
     prompt: {
-      title: "Autofill your listing from photos",
-      intro: `ShareScan uses ${AI_PROVIDER} to suggest your title, description, category, price and more. Always review suggestions before posting.`,
-      shared: "up to 3 item photos (location data removed).",
-      notShared: "your name, email or account details.",
+      title: "AI for listings",
+      intro: `We use AI (${AI_PROVIDER}) to autofill listings with ShareScan and to estimate replacement values for borrowing and renting.`,
+      shared: "Up to 3 item photos are shared, with location data removed.",
+      notShared: "Your name, email and account details are never sent.",
       avoid: "Avoid photos showing faces, addresses or personal documents.",
-      withoutConsent: "If you say no, you can still fill in the listing yourself.",
+      withoutConsent: "If you say no, you can still list items for swap or gift yourself.",
     },
   },
   {

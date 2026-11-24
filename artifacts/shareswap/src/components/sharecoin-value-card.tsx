@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Coins, Sparkles } from "lucide-react";
+import { Coins } from "lucide-react";
 
 // Tier names as shown on the FAQ page.
 export const FAQ_TIER_NAMES: Record<number, string> = {
@@ -44,10 +44,6 @@ export function ShareCoinValueCard({
           <span className="text-xl font-bold leading-none">{value}</span>
         </div>
         <p className="text-sm font-medium text-gray-700">{FAQ_TIER_NAMES[tier]}</p>
-        <p className="flex items-center gap-1 text-[11px] font-semibold text-amber-500">
-          <Sparkles className="h-3 w-3 text-orange-500" />
-          Valued by AI
-        </p>
       </div>
     </div>
   );

@@ -21,6 +21,7 @@ import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/context/AuthContext";
 import { apiGet, apiRequest, photoUrl } from "@/lib/api";
 import { fmtDate } from "@/lib/dateUtils";
+import { shareCoinsForTier, usePricingBands } from "@/lib/pricing-bands";
 import { NotificationBell } from "@/components/NotificationBell";
 import { getInventoryStatus, isListingExpired, type StatusKey, type FilterGroup, type InventoryStatus, type MyItem } from "@/lib/inventoryStatus";
 
@@ -37,7 +38,6 @@ function getStatusColors(status: InventoryStatus): { bg: string; dot: string } {
   }
 }
 
-const TIER_SHARECOINS: Record<number, number> = { 1: 5, 2: 10, 3: 20, 4: 40 };
 
 const STATUS_ORDER: Record<StatusKey, number> = {
   available: 0, lent_out: 1, rented_out: 2, unavailable: 3, gifted: 4, swapped: 5,
@@ -65,6 +65,7 @@ type RelistOption = (typeof RELIST_OPTIONS)[number]["key"];
 // ─── Screen ────────────────────────────────────────────────────────────────────
 
 export default function MySharedItemsScreen() {
+  const bands = usePricingBands();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const colors = useColors();
@@ -233,7 +234,7 @@ export default function MySharedItemsScreen() {
           {item.tier ? (
             <View style={[s.tierRow, { backgroundColor: colors.muted }]}>
               <Coins size={14} color="#0DCEA1" strokeWidth={2} />
-              <Text style={[s.tierCoins, { color: colors.foreground }]}>{TIER_SHARECOINS[item.tier] ?? 5}</Text>
+              <Text style={[s.tierCoins, { color: colors.foreground }]}>{shareCoinsForTier(bands, item.tier ?? 1) ?? "—"}</Text>
               <Text style={[s.tierLabel, { color: colors.mutedForeground }]}> ShareCoins/week</Text>
               <View style={s.aiBadge}>
                 <Feather name="zap" size={10} color="#f59e0b" />

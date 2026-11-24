@@ -259,6 +259,14 @@ export const items = pgTable("items", {
   dollarsPrice: decimal("dollars_price", { precision: 10, scale: 2 }),
   estimatedValue: decimal("estimated_value", { precision: 10, scale: 2 }),
   replacementValue: integer("replacement_value"),
+  // Where the replacement value (the maximum charge for borrow and rent) came from: 'ai' or 'fallback' (the owner's price range midpoint
+  // times a condition factor, used when the AI was not sure enough). Null when the item has no value (a swap or gift listing).
+  valuationSource: text("valuation_source"),
+  // The currency of replacement_value, security_deposit and dollars_price. Existing rows are CAD.
+  valuationCurrency: text("valuation_currency").default("CAD").notNull(),
+  // How replacement_value was reached (what the AI recognized and said, the re-estimate count, or a pending borrow/rent waiting for the
+  // AI); see api-server item-valuation.ts and pending-valuation.ts.
+  valuation: jsonb("valuation"),
   isAvailable: boolean("is_available").default(true),
   isSwapped: boolean("is_swapped").default(false),
   isDeleted: boolean("is_deleted").default(false),
@@ -517,6 +525,8 @@ export const itemRequests = pgTable("item_requests", {
   pinLockedUntil: timestamp("pin_locked_until", { withTimezone: true }), // code entry is locked until then (5 wrong tries = 15 minutes)
   // The most that can be charged if the item is not returned, as the borrower saw and acknowledged it when requesting (0038). Separate from trust_deposit_amount.
   maxLiabilityAmount: decimal("max_liability_amount", { precision: 10, scale: 2 }),
+  // The currency of max_liability_amount (the item's valuation currency when the request was made). Existing rows are CAD.
+  maxLiabilityCurrency: text("max_liability_currency").default("CAD").notNull(),
   replacementValueAcknowledgedAt: timestamp("replacement_value_acknowledged_at", { withTimezone: true }),
   // When the borrower agreed that their saved card may be charged off-session, up to the maximum, after an approved non-return claim (0038).
   offSessionConsentAt: timestamp("off_session_consent_at", { withTimezone: true }),

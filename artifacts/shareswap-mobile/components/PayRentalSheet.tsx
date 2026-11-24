@@ -34,11 +34,14 @@ import { useColors } from "@/hooks/useColors";
 import { apiPost } from "@/lib/api";
 import { paymentErrorMessage } from "@/lib/payment-error";
 import {
-  calculateRentalRate,
-  calculateRentalDeposit,
   calculateRentalPrice,
+  capDepositAtValue,
+  defaultRentalDeposit,
+  defaultWeeklyRate,
   getDiscountLabel,
+  processingFee as processingFeeFor,
 } from "@/lib/rental-calculator";
+import { usePricingBands } from "@/lib/pricing-bands";
 
 const PRIMARY_GREEN = "#16a34a";
 
@@ -112,25 +115,32 @@ export function PayRentalSheet({
 
   // ── Rental pricing ────────────────────────────────────────────────────────────
 
-  const itemValue = item.replacementValue ?? 100;
-  const depositCalc = calculateRentalDeposit(itemValue, item.tier ?? 2);
-  const rentalCalc = calculateRentalRate(itemValue, item.category ?? "Home & Kitchen");
+  // The owner's own weekly rate and deposit when they set them; otherwise the server's numbers for the item's replacement value (never a
+  // default value). The deposit is never more than the item is worth.
+  const bands = usePricingBands();
+  const itemValue = Number(item.replacementValue) > 0 ? Number(item.replacementValue) : 0;
   const lenderDeposit = item.securityDeposit ? Number(item.securityDeposit) : null;
+  const lenderRate = item.dollarsPrice ? parseFloat(item.dollarsPrice) : null;
 
   const days = parseDays(startDate, endDate);
-  const weeklyRate = item.dollarsPrice ? parseFloat(item.dollarsPrice) : rentalCalc.weeklyRate;
-  const pricing = calculateRentalPrice(weeklyRate, days);
+  const weeklyRate = lenderRate && lenderRate > 0 ? lenderRate : defaultWeeklyRate(bands, itemValue, item.category ?? "Home & Kitchen");
+  const defaultDeposit = defaultRentalDeposit(bands, itemValue);
+  const depositBase = lenderDeposit && lenderDeposit > 0 ? capDepositAtValue(lenderDeposit, itemValue || lenderDeposit) : defaultDeposit;
+  const quoted = weeklyRate !== null && depositBase !== null ? calculateRentalPrice(bands, weeklyRate, days) : null;
+  // Until the numbers have loaded nothing is shown as a price and the button stays off.
+  const pricesReady = !!quoted && depositBase !== null;
+  const pricing = quoted ?? { days, weeklyRate: 0, dailyRate: 0, subtotal: 0, discountPct: 0, discountAmount: 0, total: 0 };
 
   const rentalPrice = pricing.total;
   const rentalSubtotal = pricing.subtotal;
   const discountPct = pricing.discountPct;
   const discountAmount = pricing.discountAmount;
-  const depositAmount = lenderDeposit && lenderDeposit > 0 ? lenderDeposit : depositCalc.deposit;
-  const processingFee = Math.round((rentalPrice + depositAmount) * 0.03 * 100) / 100;
+  const depositAmount = depositBase ?? 0;
+  const processingFee = processingFeeFor(bands, rentalPrice, depositAmount) ?? 0;
   const dailyRate = days > 0 ? rentalSubtotal / days : 0;
   // The security deposit is a temporary hold (not a charge), so it is not part of what is charged today.
   const totalDueToday = rentalPrice + processingFee;
-  const discountLabel = getDiscountLabel(days);
+  const discountLabel = getDiscountLabel(bands, days);
 
   // ── Pay handler ──────────────────────────────────────────────────────────────
 
@@ -438,7 +448,7 @@ export function PayRentalSheet({
                 <Pressable
                   style={[s.primaryBtn, { flex: 1, backgroundColor: PRIMARY_GREEN, opacity: processing ? 0.7 : 1 }]}
                   onPress={handlePay}
-                  disabled={processing}
+                  disabled={processing || !pricesReady}
                 >
                   {processing ? (
                     <ActivityIndicator size="small" color="#fff" />

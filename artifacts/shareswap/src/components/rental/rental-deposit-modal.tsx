@@ -15,6 +15,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { paymentErrorMessage } from "@/lib/payment-error";
 import { Tag, Shield, Truck, Loader2, CreditCard, Info, RefreshCw } from "lucide-react";
 import { calculateRentalDeposit, calculateRentalRate, calculateRentalPrice, getDiscountLabel } from "@/lib/rental-calculator";
+import { usePricingBands } from "@/lib/pricing-bands";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import { getStripePromise } from "@/lib/stripe-client";
 import { HOLD_COVERAGE_NOTE, NOT_CHARGED_UNLESS_CLAIM, formatMoney, holdPendingNotice, holdReleaseExplainer, temporaryHoldLabel } from "@/lib/deposit-copy";
@@ -145,7 +146,7 @@ function BreakdownRows({ rentalPrice, rentalSubtotal, discountPct, discountAmoun
   depositAmount: number; processingFee: number; deliveryFee: number; days: number;
 }) {
   const dailyRate = days > 0 ? rentalSubtotal / days : 0;
-  const discountLabel = getDiscountLabel(days);
+  const discountLabel = getDiscountLabel(days, usePricingBands());
   const totalChargedToday = rentalPrice + processingFee + deliveryFee;
   return (
     <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 space-y-1.5 text-sm">
@@ -300,10 +301,13 @@ export function RentalDepositModal({
   const [consent, setConsent] = useState<DepositConsent | null>(null);
   const [authenticationClientSecret, setAuthenticationClientSecret] = useState<string | null>(null);
 
-  const itemValue = item.replacementValue || 100;
-  const depositCalc = calculateRentalDeposit(itemValue, item.tier || 2);
-  const rentalCalc = calculateRentalRate(itemValue, item.category || "Home & Kitchen");
-  // Use lender's set deposit if available, fall back to tier-formula default
+  // The item's replacement value (the AI value, or the fallback) sets the defaults; there is no guessed value. The server's tables arrive
+  // from /api/pricing-bands and the amounts are not shown or charged until they have.
+  const bands = usePricingBands();
+  const itemValue = Number(item.replacementValue) || 0;
+  const depositCalc = calculateRentalDeposit(itemValue, bands);
+  const rentalCalc = calculateRentalRate(itemValue, item.category || "Home & Kitchen", bands);
+  // Use lender's set deposit if available (never more than the item is worth), fall back to the band default
   const lenderDeposit = item.securityDeposit ? Number(item.securityDeposit) : null;
 
   const days = request.startDate && request.endDate
@@ -312,14 +316,17 @@ export function RentalDepositModal({
 
   const weeklyRate = item.dollarsPrice
     ? parseFloat(item.dollarsPrice)
-    : rentalCalc.weeklyRate;
-  const pricing = calculateRentalPrice(weeklyRate, days);
-  const rentalPrice = pricing.total;
-  const rentalSubtotal = pricing.subtotal;
-  const discountPct = pricing.discountPct;
-  const discountAmount = pricing.discountAmount;
+    : rentalCalc?.weeklyRate ?? 0;
+  const pricing = weeklyRate > 0 ? calculateRentalPrice(weeklyRate, days, bands) : null;
+  const pricingReady = pricing !== null;
+  const rentalPrice = pricing?.total ?? 0;
+  const rentalSubtotal = pricing?.subtotal ?? 0;
+  const discountPct = pricing?.discountPct ?? 0;
+  const discountAmount = pricing?.discountAmount ?? 0;
 
-  const depositAmount = lenderDeposit && lenderDeposit > 0 ? lenderDeposit : depositCalc.deposit;
+  const depositAmount = lenderDeposit && lenderDeposit > 0
+    ? (itemValue > 0 ? Math.min(lenderDeposit, itemValue) : lenderDeposit)
+    : depositCalc?.deposit ?? 0;
   const processingFee = Math.round((rentalPrice + depositAmount) * 0.03 * 100) / 100;
   const deliveryFee = 0;
 
@@ -398,11 +405,12 @@ export function RentalDepositModal({
     },
   });
 
+  const amountsReady = pricingReady && depositAmount > 0;
   useEffect(() => {
-    if (isOpen && !clientSecret && !consent && !createPaymentHoldMutation.isPending) {
+    if (isOpen && amountsReady && !clientSecret && !consent && !createPaymentHoldMutation.isPending) {
       createPaymentHoldMutation.mutate();
     }
-  }, [isOpen]);
+  }, [isOpen, amountsReady]);
 
   const handleClose = () => {
     setClientSecret(null);
@@ -425,6 +433,12 @@ export function RentalDepositModal({
             Renting <span className="font-medium text-gray-900">{item.name}</span>
           </DialogDescription>
         </DialogHeader>
+
+        {itemValue > 0 && (
+          <p className="text-xs text-gray-600 text-center" data-testid="text-max-charge">
+            Maximum charge if not returned: <span className="font-semibold">{formatMoney(itemValue)}</span>
+          </p>
+        )}
 
         <div className="py-2">
           {consent ? (

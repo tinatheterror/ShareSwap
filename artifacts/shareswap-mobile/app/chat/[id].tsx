@@ -25,7 +25,7 @@ import { apiGet, apiPost, apiPatch, photoUrl } from "@/lib/api";
 import { fmtCalendarDate, fmtCalendarRange, fmtDate as fmtDateUtil, safeDate } from "@/lib/dateUtils";
 import { REQUEST_DATES_PASSED_MESSAGE, REQUEST_NOT_ACCEPTABLE_NOW_CODE, REQUEST_NOT_ACCEPTABLE_NOW_MESSAGE, acceptBlockedByDates } from "@/lib/requestDates";
 import { useAuth } from "@/context/AuthContext";
-import { calcSwap, getTierSC } from "@/components/SwapInventorySelector";
+import { calcSwap, useTierSC } from "@/components/SwapInventorySelector";
 import { InsufficientShareCoinsModal } from "@/components/InsufficientShareCoinsModal";
 import { PayDepositSheet } from "@/components/PayDepositSheet";
 import { PayRentalSheet } from "@/components/PayRentalSheet";
@@ -289,6 +289,7 @@ export default function ChatScreen() {
   const { id, requestId } = useLocalSearchParams<{ id: string; requestId?: string }>();
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { sc: tierSC } = useTierSC();
   const { user } = useAuth();
   const qc = useQueryClient();
   const router = useRouter();
@@ -918,8 +919,8 @@ export default function ChatScreen() {
               ];
           if (leftItems.length === 0 && rightItems.length === 0) return null;
           const result = calcSwap(
-            leftItems.reduce((sum, i) => sum + getTierSC(i.tier), 0),
-            rightItems.reduce((sum, i) => sum + getTierSC(i.tier), 0),
+            leftItems.reduce((sum, i) => sum + (tierSC(i.tier) ?? 0), 0),
+            rightItems.reduce((sum, i) => sum + (tierSC(i.tier) ?? 0), 0),
           );
           const receives = result.offsetDirection === "you_receive";
           const renderSide = (items: SwapSummaryItem[], bg: string, border: string, text: string) => (
@@ -933,7 +934,7 @@ export default function ChatScreen() {
                   )}
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={[card.swapItemName, { color: text }]} numberOfLines={2}>{i.name}</Text>
-                    <Text style={[card.swapItemValue, { color: text }]}>{getTierSC(i.tier)} ShareCoins</Text>
+                    <Text style={[card.swapItemValue, { color: text }]}>{tierSC(i.tier) ?? "—"} ShareCoins</Text>
                   </View>
                 </View>
               ))}

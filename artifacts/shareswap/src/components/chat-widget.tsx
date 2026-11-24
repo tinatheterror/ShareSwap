@@ -48,7 +48,8 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { format } from "date-fns";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
-import { getTierShareCoins, calculateMultiSwap } from "@/lib/swap-calculator";
+import { usePricingBands } from "@/lib/pricing-bands";
+import { sumTierShareCoins, calculateMultiSwap } from "@/lib/swap-calculator";
 import { TrustDepositModal } from "@/components/borrow/trust-deposit-modal";
 import { RentalDepositModal } from "@/components/rental/rental-deposit-modal";
 import { HandoffConfirmationModal } from "@/components/borrow/handoff-confirmation-modal";
@@ -362,6 +363,7 @@ const reviewPromptChecked = new Set<number>();
 
 export function ChatWidget() {
   const { user } = useAuth();
+  const pricingBands = usePricingBands(); // the server's deposit bands (re-renders the chat when they load)
   const { toast } = useToast();
   const qc = useQueryClient();
   const [, navigate] = useLocation();
@@ -1438,10 +1440,12 @@ export function ChatWidget() {
 
                 if (leftItems.length === 0 && rightItems.length === 0) return null;
 
-                const leftSC = leftItems.reduce((s, oi) => s + getTierShareCoins(oi.tier ?? 2), 0);
-                const rightSC = rightItems.reduce((s, oi) => s + getTierShareCoins(oi.tier ?? 2), 0);
+                // The totals come from the server's tier table; until it has loaded there is no offset to show.
+                const leftSCOrNull = sumTierShareCoins(leftItems.map((oi) => oi.tier ?? 2), pricingBands);
+                const rightSCOrNull = sumTierShareCoins(rightItems.map((oi) => oi.tier ?? 2), pricingBands);
+                const swapTotalsReady = leftSCOrNull !== null && rightSCOrNull !== null;
                 // From the requester's perspective: left=offered, right=receiving
-                const result = calculateMultiSwap(leftSC, rightSC);
+                const result = calculateMultiSwap(leftSCOrNull ?? 0, rightSCOrNull ?? 0);
                 const positive = result.offsetDirection === "you_receive";
                 return (
                   <div className="mt-2 mb-1 flex items-start gap-2">
@@ -1474,7 +1478,7 @@ export function ChatWidget() {
                           <span className="text-[10px] text-teal-900 font-medium truncate">{oi.name}</span>
                         </div>
                       ))}
-                      {!result.isFair && (
+                      {swapTotalsReady && !result.isFair && (
                         <div className={`text-[10px] font-semibold px-1.5 py-0.5 rounded text-center ${positive ? "text-teal-700 bg-teal-50 border border-teal-200" : "text-amber-700 bg-amber-50 border border-amber-300"}`}>
                           {result.offset} ShareCoins
                         </div>
@@ -2191,9 +2195,10 @@ export function ChatWidget() {
                                 const requesterTiers = (msg.metadata.swapRequesterItemTiers as number[] | undefined) ?? [];
                                 const cnote = msg.metadata.counterNote as string | undefined;
                                 // Compute coin offset (requester-first, same as main swap card)
-                                const ownerSC = ownerTiers.reduce((s, t) => s + getTierShareCoins(t), 0);
-                                const requesterSC = requesterTiers.reduce((s, t) => s + getTierShareCoins(t), 0);
-                                const swapResult = calculateMultiSwap(requesterSC, ownerSC);
+                                const ownerSC = sumTierShareCoins(ownerTiers, pricingBands);
+                                const requesterSC = sumTierShareCoins(requesterTiers, pricingBands);
+                                const counterTotalsReady = ownerSC !== null && requesterSC !== null;
+                                const swapResult = calculateMultiSwap(requesterSC ?? 0, ownerSC ?? 0);
                                 const ownerPays = swapResult.offsetDirection === "you_receive"; // requester receives = owner pays
                                 return (
                                   <div className="w-full pl-[70px] mt-1">
@@ -2227,7 +2232,7 @@ export function ChatWidget() {
                                             <span className="text-[10px] text-teal-900 font-medium truncate">{n}</span>
                                           </div>
                                         ))}
-                                        {!swapResult.isFair && (
+                                        {counterTotalsReady && !swapResult.isFair && (
                                           <div className={`text-[10px] font-semibold px-1.5 py-0.5 rounded text-center ${ownerPays ? "text-teal-700 bg-teal-50 border border-teal-200" : "text-amber-700 bg-amber-50 border border-amber-300"}`}>
                                             {swapResult.offset} ShareCoins
                                           </div>
@@ -2415,7 +2420,7 @@ export function ChatWidget() {
                     pr.requestType === "BORROW" &&
                     !(pr.depositMethod === "in_person")
                   ) {
-                    const dc = calculateSecurityDeposit(pr.item.tier || 2, pr.item.originalValue || "$50–$150", bt);
+                    const dc = calculateSecurityDeposit(Number(pr.item.replacementValue), bt, pricingBands);
                     return (
                       <div className="px-3 py-2 border-t border-teal-100 bg-teal-50">
                         <Button className="w-full h-10 bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium rounded-xl"
@@ -2424,7 +2429,7 @@ export function ChatWidget() {
                             setShowTrustDepositModal(true);
                           }}>
                           <Shield className="h-4 w-4 mr-2" />
-                          Pay ${dc.finalDeposit} deposit
+                          {dc ? `Pay $${dc.finalDeposit} deposit` : "Pay deposit"}
                         </Button>
                       </div>
                     );
@@ -2826,7 +2831,8 @@ export function ChatWidget() {
           item={{
             name: selectedRequest.item.name,
             tier: selectedRequest.item.tier || 2,
-            originalValue: selectedRequest.item.originalValue || "$50–$150",
+            originalValue: selectedRequest.item.originalValue,
+            replacementValue: selectedRequest.item.replacementValue,
             shareCoinPrice: selectedRequest.item.shareCoinPrice || "5",
             photos: selectedRequest.item.photos,
           }}

@@ -116,7 +116,7 @@ export function AiConsentProvider({ children }: { children: ReactNode }) {
               {error ? <Text testID="ai-consent-error" style={styles.error}>{error}</Text> : null}
               <Pressable testID="ai-consent-allow" accessibilityRole="button" disabled={saving} onPress={allow}
                 style={[styles.button, { backgroundColor: colors.primary, opacity: saving ? 0.6 : 1 }]}>
-                {saving ? <ActivityIndicator color={colors.primaryForeground} /> : <Text style={[styles.buttonText, { color: colors.primaryForeground }]}>Allow and continue</Text>}
+                {saving ? <ActivityIndicator color={colors.primaryForeground} /> : <Text style={[styles.buttonText, { color: colors.primaryForeground }]}>Continue</Text>}
               </Pressable>
               <Pressable testID="ai-consent-decline" accessibilityRole="button" disabled={saving} onPress={() => settle(false)} style={styles.secondary}>
                 <Text style={[styles.secondaryText, { color: colors.mutedForeground }]}>Not now</Text>

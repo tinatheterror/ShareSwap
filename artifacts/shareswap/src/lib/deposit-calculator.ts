@@ -1,37 +1,8 @@
 import { formatMoney } from "./money";
+import { depositBandFor, getPricingBands, type PricingBands } from "./pricing-bands";
 
-// Trust-Based Security Deposit Calculator
-
-// Tier-based deposit percentages
-const TIER_DEPOSIT_PERCENTAGES: Record<number, number> = {
-  1: 0.10, // 10% for Tier 1 (Under $50)
-  2: 0.20, // 20% for Tier 2 ($50-$199)
-  3: 0.30, // 30% for Tier 3 ($200-$499)
-  4: 0.40, // 40% for Tier 4 ($500-$2,000)
-};
-
-// Trust Deposit discount by trust level. The level comes straight from the trust score (the same thresholds as
-// the levels on the achievements page and in the API's trust-score-service.ts). The API applies the same table
-// (api-server trust-deposit-discount.ts) and decides the amount actually held, so keep the two in step.
-const TRUST_LEVEL_DISCOUNTS: { name: string; minScore: number; discount: number }[] = [
-  { name: "ShareSwap Champion", minScore: 500, discount: 0.60 },
-  { name: "Community Pillar", minScore: 300, discount: 0.40 },
-  { name: "Trusted Member", minScore: 150, discount: 0.20 },
-  { name: "Neighbour", minScore: 50, discount: 0.10 },
-  { name: "Newcomer", minScore: 0, discount: 0 },
-];
-
-// Estimated midpoint values for each original value range
-const VALUE_RANGE_MIDPOINTS: Record<string, number> = {
-  "Under $50": 25,
-  "$50–$199": 125,
-  "$200–$499": 350,
-  "$500–$2,000": 1250,
-  "$50–$150": 100,
-  "$150–$300": 225,
-  "$300–$1,000": 650,
-  "$300+": 500,
-};
+// Trust-Based Security Deposit Calculator. Every percentage, floor and trust-level discount comes from the server
+// (GET /api/pricing-bands, via lib/pricing-bands.ts); nothing is written down here. The API works out the amount actually held.
 
 export interface DepositCalculation {
   baseDeposit: number;
@@ -41,57 +12,43 @@ export interface DepositCalculation {
   trustScore: number;
 }
 
-/** The discount for a trust score (points, not a percentage): its level's discount. */
-export function getTrustScoreDiscount(trustScore: number): { discount: number; percentage: number } {
-  const level = TRUST_LEVEL_DISCOUNTS.find((l) => (trustScore || 0) >= l.minScore);
-  const discount = level?.discount ?? 0;
-  return { discount, percentage: Math.round(discount * 100) };
+/** The discount for a trust score (points, not a percentage): its level's discount. Null until the tables have loaded. */
+export function getTrustScoreDiscount(trustScore: number, bands: PricingBands | null = getPricingBands()): { discount: number; percentage: number } | null {
+  if (!bands) return null;
+  const level = bands.trustDepositLevels.find((l) => (trustScore || 0) >= l.minScore);
+  const percentage = level?.discountPercent ?? 0;
+  return { discount: percentage / 100, percentage };
 }
 
+/**
+ * The borrow Trust Deposit for an item worth `replacementValue` (its AI value, or the fallback): the value's deposit band share, then the
+ * borrower's trust-level discount, never under the floor. Null until the tables have loaded, or when the item has no value.
+ */
 export function calculateSecurityDeposit(
-  tier: number,
-  originalValue: string,
+  replacementValue: number | null | undefined,
   trustScore: number = 0, // the borrower's trust score in points; its level sets the discount
-  customItemValue?: number // Optional: for luxury items with known higher value
-): DepositCalculation {
-  // Get the estimated item value
-  const itemValue = customItemValue || VALUE_RANGE_MIDPOINTS[originalValue] || 100;
-  
-  // Get the tier-based deposit percentage
-  const depositPercentage = TIER_DEPOSIT_PERCENTAGES[tier] || 0.20;
-  
-  // Calculate base deposit
-  const baseDeposit = itemValue * depositPercentage;
-  
-  // If base deposit is already at or below the $5 minimum, no discount applies
-  if (Math.round(baseDeposit) <= 5) {
-    return {
-      baseDeposit: 5,
-      trustDiscount: 0,
-      discountPercentage: 0,
-      finalDeposit: 5,
-      trustScore,
-    };
+  bands: PricingBands | null = getPricingBands(),
+): DepositCalculation | null {
+  const value = Number(replacementValue);
+  if (!bands || !(value > 0)) return null;
+  const band = depositBandFor(value, bands);
+  if (!band) return null;
+  const floor = bands.floors.borrowDeposit;
+  const baseDeposit = Math.max(floor, Math.round(value * band.borrowDepositPercent));
+
+  // At the floor already: no discount applies
+  if (baseDeposit <= floor) {
+    return { baseDeposit: floor, trustDiscount: 0, discountPercentage: 0, finalDeposit: floor, trustScore };
   }
-
-  // Get trust score discount
-  const { discount, percentage } = getTrustScoreDiscount(trustScore);
-  
-  // Calculate trust discount amount
-  const trustDiscount = baseDeposit * discount;
-  
-  // Calculate final deposit (minimum $5)
-  const discountedAmount = Math.round(baseDeposit - trustDiscount);
-  const finalDeposit = Math.max(5, discountedAmount);
-
-  // If the minimum floor kicked in, the discount wasn't actually applied — clear it
-  const effectiveDiscountPercentage = finalDeposit === 5 && discountedAmount < 5 ? 0 : percentage;
-  const effectiveTrustDiscount = finalDeposit === 5 && discountedAmount < 5 ? 0 : Math.round(trustDiscount);
-  
+  const { discount, percentage } = getTrustScoreDiscount(trustScore, bands)!;
+  const discountedAmount = Math.round(baseDeposit - baseDeposit * discount);
+  const finalDeposit = Math.max(floor, discountedAmount);
+  // If the floor kicked in, the discount wasn't actually applied
+  const floored = finalDeposit === floor && discountedAmount < floor;
   return {
-    baseDeposit: Math.round(baseDeposit),
-    trustDiscount: effectiveTrustDiscount,
-    discountPercentage: effectiveDiscountPercentage,
+    baseDeposit,
+    trustDiscount: floored ? 0 : Math.round(baseDeposit * discount),
+    discountPercentage: floored ? 0 : percentage,
     finalDeposit,
     trustScore,
   };

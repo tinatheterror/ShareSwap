@@ -42,6 +42,7 @@ import {
   hasValidReplacementValue,
 } from "@/lib/replacement-value";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
+import { usePricingBands } from "@/lib/pricing-bands";
 import { useAuth } from "@/hooks/use-auth";
 import { formatDisplayName } from "@/lib/utils";
 import {
@@ -83,6 +84,7 @@ export default function ItemDetailsPage() {
   const [location] = useLocation();
   const { toast } = useToast();
   const { user } = useAuth();
+  const bands = usePricingBands(); // the server's deposit bands (re-renders this page when they load)
 
   // Extract item ID from URL
   const itemId = location.split("/").pop();
@@ -211,12 +213,10 @@ export default function ItemDetailsPage() {
   // Create ordered sharing options based on context
   const getSharingOptions = (ownerView = false) => {
     const itemReplacementValue = (item as any).replacementValue;
-    const itemTier = (item as any).tier || 2;
-    const itemOriginalValue = (item as any).originalValue || "$50–$150";
+    const itemTier = (item as any).tier || 2; // the ShareCoin tier (owner's price range + condition); it has nothing to do with the deposit
     const viewerTrustScore = user?.trustScore || 0;
-    const depositCalc = ownerView
-      ? calculateSecurityDeposit(itemTier, itemOriginalValue, 0)
-      : calculateSecurityDeposit(itemTier, itemOriginalValue, viewerTrustScore);
+    // The deposit comes from the item's replacement value (its deposit band), less the viewer's trust discount.
+    const depositCalc = calculateSecurityDeposit(Number(itemReplacementValue), ownerView ? 0 : viewerTrustScore, bands);
 
     const borrowOption = item.isLendable ? (
       <div
@@ -233,7 +233,9 @@ export default function ItemDetailsPage() {
           </div>
           <p className="text-sm text-muted-foreground">
             Trust Deposit:{" "}
-            {depositCalc.discountPercentage > 0 ? (
+            {!depositCalc ? (
+              "—"
+            ) : depositCalc.discountPercentage > 0 ? (
               <TooltipProvider delayDuration={0}>
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -343,7 +345,7 @@ export default function ItemDetailsPage() {
                         <span className="flex items-center gap-1">
                           {TIER_SUBTITLES[itemTier] || "Item"}:
                           <Coins className="h-3 w-3" />
-                          {getTierShareCoins(itemTier)}
+                          {getTierShareCoins(itemTier, bands) ?? "—"}
                         </span>
                       </Badge>
                     </button>

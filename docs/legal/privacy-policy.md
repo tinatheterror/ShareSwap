@@ -60,13 +60,12 @@ Most of these providers are based in the United States, and they and their own s
 
 ## AI features and your consent
 
-Five features send content to OpenAI, an AI provider, to produce their result. ShareSwap does not hold its own OpenAI account: the requests are made through Replit's AI Integrations service, which forwards them to OpenAI. Each one asks for your permission the first time you use it, names OpenAI, and says what will be shared. Nothing is sent to OpenAI before you agree to that feature, and you can say no and carry on:
+Four features send content to OpenAI, an AI provider, to produce their result. ShareSwap does not hold its own OpenAI account: the requests are made through Replit's AI Integrations service, which forwards them to OpenAI. Each one asks for your permission the first time you use it, names OpenAI, and says what will be shared. Nothing is sent to OpenAI before you agree to that feature, and you can say no and carry on:
 
 - **Profile photo check.** Sends the profile photo you upload, which shows your face, so OpenAI can check that it shows a clear face. If you decline, your photo is saved without the check.
-- **ShareScan.** Sends the item photos you give it, to identify the item and fill in its details. If you decline, ShareScan is unavailable and you can fill in the listing yourself.
-- **Listing autofill from photos.** Sends up to 3 item photos, to suggest a title, description, condition, category, brand, model and price. If you decline, it is unavailable.
 - **Import from a screenshot.** Sends the screenshots you upload (up to 5), which can show whatever the original listing showed, such as names, prices and photos. If you decline, it is unavailable.
 - **Category suggestion.** Sends the item name you type, to suggest a category. If you decline, you choose the category yourself.
+- **AI for listings.** One permission covers two things. ShareScan sends the item photos you give it (up to 3, with location data removed) to identify the item and fill in the listing's details, and "Listing autofill from photos" suggests a title, description, condition, category, brand and model from the same photos. The value estimate, which is only made for items you offer for borrowing or renting, sends up to 3 item photos and the details you typed (name, brand, model, condition, category and features), so OpenAI can identify the item and estimate what it is worth today; for dearer items the request can also look up current prices on the web. That value is the most a borrower can be charged if the item is not returned, it sets the deposits, and you cannot change it. Swap and gift listings never use the value estimate. We ask the first time you turn on ShareScan or choose borrowing or renting. If you decline, ShareScan stays off, borrowing and renting are unavailable, and you can still list items for swap or gift yourself.
 
 We never send your name, email address or account details to OpenAI. Before a photo or screenshot is sent, we remove the information embedded in the file, such as GPS location, camera or phone details and dates. We also remove that information from every photo you upload to ShareSwap.
 

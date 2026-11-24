@@ -67,7 +67,7 @@ import { addSimplifiedRoutes } from "../simplified-routes";
 import { addProblemReportRoutes } from "../problem-reports";
 import { installErrorHandlers } from "../friendly-errors";
 import { requireCurrentTerms } from "../terms-enforcement";
-import { hasAiConsent, registerAiConsentRoutes, requireAiConsent } from "../ai-consent";
+import { AI_CONSENT_REQUIRED_CODE, AI_FEATURES, aiConsentRequiredMessage, hasAiConsent, registerAiConsentRoutes, requireAiConsent } from "../ai-consent";
 import { BIOMETRIC_CONSENT_REQUIRED_CODE, BIOMETRIC_CONSENT_REQUIRED_MESSAGE, hasBiometricConsent, registerBiometricConsentRoutes } from "../biometric-consent";
 import { refuseIfPersonaSandboxInProduction } from "../persona-key-guard";
 import { computeAuthoritativeRentalPricing } from "../rental-pricing";
@@ -218,8 +218,17 @@ import {
   trustLevelForScore,
   trustLevelForSqlScore,
 } from "../trust-score-service";
-import { calculateAIValuation, getTierBand, type ItemValuationInput } from "../ai-valuation";
-import { calculateReplacementValueAndTier } from "../replacement-value";
+import { getTierBand, shareCoinsByTierPayload, shareCoinsForTier } from "../tier-bands";
+import { isOriginalValueRange, ORIGINAL_VALUE_RANGES, shareCoinTierForRange, shareCoinTiersPayload } from "../replacement-value";
+import { borrowDepositBase, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, pricingBandsPayload } from "../deposit-bands";
+import {
+  BORROW_RENT_CAP_MESSAGE, borrowRentAvailableIn, CANADA_ONLY_CODE, CANADA_ONLY_MESSAGE, exceedsBorrowRentCap, marketForCountry, valuationConfig, VALUATION_CONSENT_FEATURE, verifyValuationSnapshot,
+  ValuationUnavailableError, valueItem, type ValuationInput,
+} from "../item-valuation";
+import {
+  confirmPendingValuation, inputFromItem, pendingValuationColumns, photosForAi, runPendingValuationSweep, storedValuation, valueForListing,
+  valuationColumns, ValuationBudgetError,
+} from "../valuation-service";
 import { claimCeiling, retryAdditionalCharges } from "../non-return-recovery";
 import {
   OVERDUE_POLICY,
@@ -1197,10 +1206,11 @@ function refundableConsentBody(requestId: number, depositAmount: number, require
 }
 
 export function computeAuthoritativeBorrowDeposit(item: any, trustScore: number | null) {
-  const valueMap: Record<string, number> = { "Under $50": 25, "$50–$199": 125, "$200–$499": 350, "$500–$2,000": 1250, "$50–$150": 100, "$150–$300": 225, "$300–$1,000": 650, "$300+": 500 };
-  const pct: Record<number, number> = { 1: .10, 2: .20, 3: .30, 4: .40 };
-  const value = valueMap[item.originalValue || ""] ?? (Number(item.replacementValue) || 100);
-  const base = Math.max(5, Math.round(value * (pct[item.tier || 2] ?? .20)));
+  // The deposit comes from the item's replacement value (the AI's value, or the fallback) and its deposit band, never from the owner's
+  // price range or the ShareCoin tier. An item with no value cannot be borrowed (requests are refused before this is reached).
+  const value = Number(item.replacementValue);
+  if (!(value > 0)) throw new Error(`Item ${item.id ?? ""} has no replacement value, so it has no borrow deposit`);
+  const base = borrowDepositBase(value);
   // The discount follows the borrower's trust level (Newcomer 0% ... ShareSwap Champion 60%).
   const trust = trustScore || 0;
   const discount = trustDepositDiscountPercent(trust);
@@ -3440,7 +3450,7 @@ Respond with ONLY valid JSON in this exact format:
     }
   });
 
-  app.post("/api/smartscan/analyze", requireAiConsent("smartscan"), upload.array("photos", 10), async (req, res) => {
+  app.post("/api/smartscan/analyze", requireAiConsent("ai_listings"), upload.array("photos", 10), async (req, res) => {
     if (!req.isAuthenticated()) {
       return res.sendStatus(401);
     }
@@ -3634,7 +3644,7 @@ IMPORTANT: For luxury designer items, do NOT undervalue. A genuine Chanel purse 
   });
 
   // AI-powered listing autofill from uploaded photos
-  app.post("/api/listings/ai-generate", csrfProtection, requireAiConsent("listing_autofill"), async (req, res) => {
+  app.post("/api/listings/ai-generate", csrfProtection, requireAiConsent("ai_listings"), async (req, res) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
 
     const { imageDataUrls } = req.body;
@@ -3792,13 +3802,13 @@ Rule: noun only, no adjectives, max 4 words, lowercase.
   "visibleDamage": "describe any visible damage or wear, or empty string if none",
   "modelVersion": "model number, version, year, size or empty string",
   "isLuxury": <true or false>,
-  "originalValue": "Under $50" or "$50–$199" or "$200–$499" or "$500–$2,000",
+  "originalValue": "Under $50" or "$50–$199" or "$200–$499" or "$500+",
   "suggestedTier": <1, 2, 3, or 4>,
   "photoScores": [<0.0-1.0 per image>]
 }
 
 Condition mapping: new/like new/mint → "New / Like New" (rating 9-10); good/great/excellent → "Good" (7-8); fair/used/okay → "Fair" (5-6); worn/damaged/poor → "Well Loved" (1-4).
-IMPORTANT — originalValue is the item's ORIGINAL RETAIL PRICE when bought new (not the current asking/listing price). Estimate based on item type, brand, and model. Examples: basic clothing/shoes → "$50–$199"; branded electronics/appliances → "$200–$499" or "$500–$2,000"; luxury goods → "$500–$2,000". Do NOT use the marketplace listing price to determine originalValue.
+IMPORTANT — originalValue is the item's ORIGINAL RETAIL PRICE when bought new (not the current asking/listing price). Estimate based on item type, brand, and model. Examples: basic clothing/shoes → "$50–$199"; branded electronics/appliances → "$200–$499" or "$500+"; luxury goods → "$500–$2,000". Do NOT use the marketplace listing price to determine originalValue.
 Tier: under $50 → tier 1; $50-$199 → tier 2; $200-$499 → tier 3; $500+ → tier 4. Tier is based on originalValue only.
 Luxury: true if brand is designer/premium (e.g. Gucci, LV, Apple, Sony, Dyson, Rolex, etc).
 photoScores: for each image in order, rate 0.0-1.0 how clearly it shows the main product item (not marketplace UI, not profile photos, not nav/icons). Score 0.8+ for a clear product photo taking up most of the image, 0.5-0.7 for product visible but small or partially obscured, below 0.5 for UI-only/text-only/no product visible.
@@ -3842,7 +3852,7 @@ Return only the JSON object, no other text.`
 
       const validConditions = ['New / Like New', 'Good', 'Fair', 'Well Loved'];
       const validTiers = [1, 2, 3, 4];
-      const validValues = ['Under $50', '$50–$199', '$200–$499', '$500–$2,000'];
+      const validValues = ['Under $50', '$50–$199', '$200–$499', '$500+'];
 
       const rawScores = Array.isArray(extracted.photoScores) ? extracted.photoScores : [];
       const photoScores = files.map((_, i) =>
@@ -3952,72 +3962,92 @@ Respond with ONLY the category name, nothing else.`
     }
   });
 
-  // Real-time AI valuation preview endpoint
-  app.post("/api/valuation/preview", csrfProtection, async (req, res) => {
+  // The numbers the web and mobile apps show before the server is asked to charge anything: the deposit bands, rental rates, discounts,
+  // trust-level discounts and ShareCoin tiers. The apps keep no copy of these tables.
+  app.get("/api/pricing-bands", (_req, res) => {
+    res.json({
+      ...pricingBandsPayload(),
+      trustDepositLevels: [500, 300, 150, 50, 0].map((minScore) => ({ minScore, name: trustLevelForScore(minScore), discountPercent: trustDepositDiscountPercent(minScore) })),
+      shareCoins: { ...shareCoinTiersPayload(), byTier: shareCoinsByTierPayload() },
+      borrowRentCap: valuationConfig().borrowRentCap,
+    });
+  });
+
+  // The listing's details as the valuation takes them (the preview sends JSON, the listing form sends multipart text).
+  const listingValuationInput = (body: any, photos: string[] = []): ValuationInput => ({
+    name: String(body.name ?? ""),
+    brand: body.brand || null,
+    model: body.model || null,
+    edition: body.edition || null,
+    material: body.material || null,
+    condition: String(body.condition ?? "Good"),
+    conditionRating: parseInt(body.conditionRating) || 5,
+    category: body.category || null,
+    itemType: body.itemType || null,
+    description: body.description || "",
+    originalValue: body.originalValue ? String(body.originalValue) : null,
+    country: body.country || null,
+    photos,
+  });
+
+  // What the AI value drives, for the owner's screen: the maximum charge, and the borrow deposit and rental prefills that follow from it.
+  const borrowRentFigures = (value: number, category: string | null | undefined) => ({
+    maxCharge: value,
+    borrowDepositBase: borrowDepositBase(value),
+    rentalDeposit: defaultRentalDeposit(value),
+    rentalWeeklyRate: defaultWeeklyRate(value, category),
+  });
+
+  const aiConsentRefusal = (res: any) => {
+    const definition = AI_FEATURES.find((feature) => feature.key === VALUATION_CONSENT_FEATURE)!;
+    return res.status(403).json({ code: AI_CONSENT_REQUIRED_CODE, feature: definition.key, message: aiConsentRequiredMessage(definition) });
+  };
+
+  // The item's replacement value (its maximum charge) for a listing that includes borrow or rent. The listing form asks once at its
+  // review step, and again by itself (never per keystroke) while the value is the fallback and the owner finishes editing brand, model,
+  // details or photos. It returns a signed snapshot (valuationToken) that POST /api/items takes back, so the value can only be one the
+  // server worked out. The owner cannot change it. Swap and gift listings never come here.
+  app.post("/api/valuation/preview", csrfProtection, requireAiConsent(VALUATION_CONSENT_FEATURE), async (req: any, res) => {
     try {
-      const { name, description, itemType, category, brand, condition, conditionRating, originalValue, estimatedValue, photos } = req.body;
-
-      if (!name || !condition || !originalValue) {
-        return res.status(400).json({ error: "Missing required fields: name, condition, originalValue" });
+      const body = req.body ?? {};
+      if (!body.name || !body.condition) return res.status(400).json({ error: "Missing required fields: name, condition" });
+      if (!isOriginalValueRange(body.originalValue)) {
+        return res.status(400).json({ error: `Choose an original price range: ${ORIGINAL_VALUE_RANGES.join(", ")}.`, code: "INVALID_ORIGINAL_VALUE" });
       }
-
-      // Calculate tier and replacement value using new priority logic:
-      // 1. If AI estimated value exists → use it, calculate tier from it
-      // 2. If no AI → use midpoint of original value range, calculate tier from it
-      const { replacementValue: calculatedRV, tier, source: rvSource } = calculateReplacementValueAndTier(
-        estimatedValue,
-        originalValue,
-        condition
-      );
-
-      // Validate and limit photos
-      let validPhotos: string[] = [];
-      if (photos && Array.isArray(photos)) {
-        validPhotos = photos.slice(0, 3).filter((p: string) => 
-          typeof p === 'string' && (p.startsWith('data:image/') || p.startsWith('/uploads/') || p.startsWith('http'))
-        );
+      const wantsBorrow = body.isLendable === true || body.isLendable === "true";
+      const wantsRent = body.isRentable === true || body.isRentable === "true";
+      if (!wantsBorrow && !wantsRent) {
+        return res.status(400).json({ error: "A value estimate is only made for items that can be borrowed or rented.", code: "VALUATION_NOT_NEEDED" });
       }
-
-      // Prepare valuation input
-      const valuationInput: ItemValuationInput = {
-        tier,
-        condition,
-        conditionRating: parseInt(conditionRating) || 5,
-        brand: brand || null,
-        category: category || null,
-        itemType: itemType || null,
-        name,
-        description: description || "",
-        originalValue: originalValue || null,
-        estimatedValue: estimatedValue || null,
-        photos: validPhotos.length > 0 ? validPhotos : undefined,
-      };
-
-      // allowAi is false on purpose: every tier band is a single value, so the valuation never needs OpenAI. To use it again, add a
-      // feature to ai-consent.ts (and the Privacy Policy) and pass that consent here.
-      const result = await calculateAIValuation(valuationInput, { allowAi: false });
-      
-      // Replacement value = max(AI market estimate, original value range midpoint).
-      // This ensures the owner is protected at least at the original purchase price level
-      // even if AI estimates a lower current resale value.
-      const finalReplacementValue = Math.max(
-        result.internalItemValue > 0 ? result.internalItemValue : calculatedRV,
-        calculatedRV
-      );
-      
-      res.json({
-        tier,
-        replacementValue: finalReplacementValue,
-        replacementValueSource: result.internalItemValue > 0 ? 'ai_analysis' : rvSource,
-        shareCoinsValue: result.shareCoinsValue,
-        tierBand: result.tierBand,
-        reasoning: result.reasoning,
-        factors: result.factors,
-        internalItemValue: result.internalItemValue,
+      if (!borrowRentAvailableIn(body.country)) return res.status(400).json({ code: CANADA_ONLY_CODE, error: CANADA_ONLY_MESSAGE });
+      const photos: string[] = Array.isArray(body.photos)
+        ? body.photos.slice(0, 3).filter((p: unknown): p is string => typeof p === "string" && (p.startsWith("data:image/") || p.startsWith("/uploads/") || p.startsWith("/storage/") || p.startsWith("http")))
+        : [];
+      const input = listingValuationInput(body, photos);
+      const config = valuationConfig();
+      const valued = await valueForListing(req.user.id, input, { previousToken: body.valuationToken, config });
+      const { outcome } = valued;
+      const blocked = exceedsBorrowRentCap(outcome.value, config);
+      return res.json({
+        valuationToken: valued.token,
+        currency: outcome.currency,
+        valuationSource: outcome.valuationSource,
+        // The replacement value is the maximum charge if the item is not returned.
+        replacementValue: outcome.value,
+        ...borrowRentFigures(outcome.value, input.category || input.itemType),
+        borrowRentCap: config.borrowRentCap,
+        borrowRentBlocked: blocked,
+        borrowRentMessage: blocked ? BORROW_RENT_CAP_MESSAGE : null,
+        reestimatesRemaining: outcome.valuationSource === "fallback" ? Math.max(0, config.maxAutoReestimates - outcome.reestimates) : 0,
+        reestimateLimitReached: valued.reestimateLimitReached,
       });
     } catch (error: any) {
+      if (error instanceof ValuationUnavailableError) {
+        return res.status(503).json({ code: "VALUATION_UNAVAILABLE", error: "We can't estimate the value right now. You can still list this item for swap or gift, and we'll let you know when borrowing and renting can be turned on." });
+      }
+      if (error instanceof ValuationBudgetError) return res.status(429).json({ code: "VALUATION_RATE_LIMITED", error: error.message });
       console.error("Valuation preview error:", error);
-      res.status(500).json({ error: "Failed to calculate valuation" });
+      return res.status(500).json({ error: "Failed to calculate valuation" });
     }
   });
 
@@ -4076,109 +4106,58 @@ Respond with ONLY the category name, nothing else.`
       const isRentable = req.body.isRentable === "true";
       const isGift = req.body.isGift === "true";
 
-    // Calculate tier and replacement value using new priority logic:
-    // 1. If AI estimated value exists → use it as replacement value, calculate tier from it
-    // 2. If no AI → use midpoint of original value range as replacement value, calculate tier from it
-    const { replacementValue: calculatedRV, tier: calculatedTier, source: rvSource } = calculateReplacementValueAndTier(
-      req.body.estimatedValue,
-      req.body.originalValue,
-      req.body.condition
-    );
-    
-    const tier = calculatedTier;
-    
-    // Calculate ShareCoins reward using AI valuation when tier is available
-    let shareCoinsReward = 5; // Default base reward
-    let aiValuationResult = null;
+    // Two separate things, which never affect each other:
+    //  1. The ShareCoin tier and value come only from the owner's original price range and the item's condition. No AI.
+    //  2. The replacement value (the maximum charge, and what sets the borrow and rental deposits) exists only when the listing includes
+    //     borrow or rent. It is the one the owner saw at the review step (the signed valuationToken); the app's own number is never
+    //     trusted and the owner cannot change it. A swap or gift listing never calls the AI and has no dollar value at all.
+    if (!isOriginalValueRange(req.body.originalValue)) {
+      return res.status(400).json({ code: "INVALID_ORIGINAL_VALUE", error: `Choose an original price range: ${ORIGINAL_VALUE_RANGES.join(", ")}.` });
+    }
+    const tier = shareCoinTierForRange(req.body.originalValue, req.body.condition)!;
+    const shareCoinsReward = shareCoinsForTier(tier);
 
-    if (tier && tier >= 1 && tier <= 4) {
-      // Use AI to calculate exact ShareCoin value within the tier band
-      const valuationInput: ItemValuationInput = {
-        tier,
-        condition: req.body.condition || "Good",
-        conditionRating: parseInt(req.body.conditionRating) || 5,
-        brand: req.body.brand || null,
-        category: req.body.category || null,
-        itemType: req.body.itemType || null,
-        name: req.body.name,
-        description: req.body.description || "",
-        originalValue: req.body.originalValue || null,
-        estimatedValue: req.body.estimatedValue || null,
-      };
-
-      try {
-        aiValuationResult = await calculateAIValuation(valuationInput, { allowAi: false });
-        shareCoinsReward = aiValuationResult.shareCoinsValue;
-        console.log(`AI Valuation for "${req.body.name}": ${shareCoinsReward} ShareCoins (Tier ${tier}, Band: ${aiValuationResult.tierBand.min}-${aiValuationResult.tierBand.max})`);
-        console.log(`Reasoning: ${aiValuationResult.reasoning}`);
-      } catch (error) {
-        console.error("AI valuation failed, using fallback:", error);
-        // Fallback to tier-based minimum
-        const band = getTierBand(tier);
-        shareCoinsReward = band.min;
-      }
-    } else {
-      // No tier provided - use legacy calculation based on sharing modes
-      const baseReward = 5;
-      shareCoinsReward = baseReward;
-
-      if (isLendable) {
-        const securityDeposit = parseFloat(req.body.securityDeposit || "0");
-        const lendingDuration = parseInt(req.body.lendingDuration || "0");
-        
-        if (!isNaN(securityDeposit) && !isNaN(lendingDuration)) {
-          const lendingReward = Math.max(
-            10,
-            Math.floor(securityDeposit * lendingDuration * 0.01),
-          );
-          shareCoinsReward += lendingReward;
-        } else {
-          shareCoinsReward += 10;
+    const valuationSettings = valuationConfig();
+    const valuationInput = listingValuationInput(req.body);
+    const wantsBorrowRent = isLendable || isRentable;
+    // What goes on the item: nothing for swap and gift; the valued columns for borrow/rent with a token; a pending record (borrow and rent
+    // off until the AI has valued it) for borrow/rent without one.
+    let valuedColumns: Record<string, unknown> = {};
+    let valuedItem: { value: number; currency: string; valuationSource: string } | null = null;
+    let borrowRentPending = false;
+    let liveLendable = isLendable;
+    let liveRentable = isRentable;
+    const hasValuationDetails = { model: valuationInput.model, edition: valuationInput.edition, material: valuationInput.material };
+    if (wantsBorrowRent) {
+      if (!borrowRentAvailableIn(req.body.country)) return res.status(400).json({ code: CANADA_ONLY_CODE, message: CANADA_ONLY_MESSAGE, error: CANADA_ONLY_MESSAGE });
+      if (!(await hasAiConsent(req.user.id, VALUATION_CONSENT_FEATURE))) return aiConsentRefusal(res);
+      if (req.body.valuationToken) {
+        const checked = verifyValuationSnapshot(req.body.valuationToken, req.user.id, valuationInput);
+        if (!checked.ok) {
+          return res.status(409).json({
+            code: "VALUATION_STALE",
+            message: "The item's details changed since its value was estimated. Please refresh the estimate and try again.",
+            error: "The item's details changed since its value was estimated. Please refresh the estimate and try again.",
+          });
         }
-      }
-
-      if (isSwappable) {
-        shareCoinsReward += 20;
-      }
-
-      if (isRentable) {
-        const securityDeposit = parseFloat(req.body.securityDeposit || "0");
-        if (!isNaN(securityDeposit)) {
-          const rentalReward = 25 + Math.floor(securityDeposit * 0.05);
-          shareCoinsReward += rentalReward;
-        } else {
-          shareCoinsReward += 25;
+        const outcome = checked.snapshot.outcome;
+        if (exceedsBorrowRentCap(outcome.value, valuationSettings)) {
+          return res.status(400).json({ code: "OVER_BORROW_RENT_CAP", message: BORROW_RENT_CAP_MESSAGE, error: BORROW_RENT_CAP_MESSAGE });
         }
+        valuedColumns = valuationColumns(outcome, hasValuationDetails);
+        valuedItem = { value: outcome.value, currency: outcome.currency, valuationSource: outcome.valuationSource };
+      } else {
+        // No value to show for it: the AI was not reached at the review step. Save it, keep borrow and rent off, value it when the AI is back.
+        valuedColumns = pendingValuationColumns({ isLendable, isRentable }, hasValuationDetails);
+        liveLendable = false;
+        liveRentable = false;
+        borrowRentPending = true;
       }
-
-      if (isGift) {
-        shareCoinsReward += 5;
-      }
     }
-
-    // Ensure shareCoinsReward is a valid number
-    if (isNaN(shareCoinsReward)) {
-      shareCoinsReward = 5; // Fallback to base reward
-    }
-
-    // Set replacement value for all items (locked at listing time)
-    // Always take the MAX of AI market estimate and original value range midpoint.
-    // The owner paid the original price — replacement value must protect them at that level
-    // even if the AI's current resale estimate is lower.
-    let replacementValue: number | null = null;
-    if (aiValuationResult && aiValuationResult.internalItemValue > 0) {
-      replacementValue = Math.max(aiValuationResult.internalItemValue, calculatedRV);
-      console.log(`Replacement value: $${replacementValue} (AI: $${aiValuationResult.internalItemValue}, range midpoint: $${calculatedRV})`);
-    } else {
-      replacementValue = calculatedRV;
-      console.log(`Replacement value from ${rvSource === 'ai' ? 'ShareScan' : 'range midpoint'}: $${replacementValue}`);
-    }
-
-    if (replacementValue !== null && replacementValue > 2000) {
-      return res.status(400).json({
-        message: "Items with a replacement value over $2,000 cannot be listed at this time. Please select a lower value range.",
-      });
-    }
+    // The rental security deposit is the owner's to set, but never more than the item is worth.
+    let securityDepositValue: string = req.body.rentalSecurityDeposit || req.body.securityDeposit || "0";
+    if (valuedItem && Number(securityDepositValue) > 0) securityDepositValue = capDepositAtValue(Number(securityDepositValue), valuedItem.value).toString();
+    console.log(`Listing "${req.body.name}": ShareCoin tier ${tier}${valuedItem ? `; replacement value ${valuedItem.value} ${valuedItem.currency} (${valuedItem.valuationSource})` : borrowRentPending ? "; borrow/rent waiting for a value" : "; no replacement value"}`);
 
     // Parse swap preferences
     const swapDesiredItem = req.body.swapDesiredItem || null;
@@ -4201,17 +4180,16 @@ Respond with ONLY the category name, nothing else.`
       city: req.body.city,
       state: req.body.state,
       country: req.body.country,
-      isLendable,
+      isLendable: liveLendable,
       isSwappable,
-      isRentable,
+      isRentable: liveRentable,
       isGift,
-      securityDeposit: req.body.rentalSecurityDeposit || req.body.securityDeposit || "0",
+      securityDeposit: securityDepositValue,
       dollarsPrice: req.body.dollarsPrice || null,
       lendingDuration: parseInt(req.body.lendingDuration || "0") || 0,
       shareCoinsReward: shareCoinsReward.toString(),
       shareCoinPrice: shareCoinsReward.toString(),
-      estimatedValue: replacementValue ? replacementValue.toString() : null,
-      replacementValue: replacementValue,
+      ...valuedColumns,
       isAvailable: true,
       isConditionVerified: false,
       wasSmartScanned: wasSmartScanned,
@@ -4334,18 +4312,12 @@ Respond with ONLY the category name, nothing else.`
       }
     }
 
-    // Prepare response with AI valuation details
-    const responseData: any = {
-      ...item,
-      shareCoinsReward,
-    };
-    
-    if (aiValuationResult) {
-      responseData.aiValuation = {
-        tierBand: aiValuationResult.tierBand,
-        reasoning: aiValuationResult.reasoning,
-        factors: aiValuationResult.factors,
-      };
+    // The item as it was saved. A swap or gift listing has no dollar value; the apps show nothing for it.
+    const responseData: any = { ...item, shareCoinsReward, borrowRentPending };
+    if (!valuedItem) {
+      delete responseData.replacementValue;
+      delete responseData.estimatedValue;
+      delete responseData.valuation;
     }
 
     res.status(201).json(responseData);
@@ -4406,8 +4378,74 @@ Respond with ONLY the category name, nothing else.`
       const isRentable = req.body.isRentable === "true";
       const isGift = req.body.isGift === "true";
 
-      // Parse tier
-      const tier = req.body.tier ? parseInt(req.body.tier) : existingItem.tier;
+      // The ShareCoin tier follows the owner's price range and the condition (never a number the app sends). A range from before the four
+      // current ones, left as it is, keeps its tier.
+      const nextOriginalValue = req.body.originalValue || existingItem.originalValue;
+      if (req.body.originalValue && req.body.originalValue !== existingItem.originalValue && !isOriginalValueRange(req.body.originalValue)) {
+        return res.status(400).json({ code: "INVALID_ORIGINAL_VALUE", error: `Choose an original price range: ${ORIGINAL_VALUE_RANGES.join(", ")}.` });
+      }
+      const nextCondition = req.body.condition || existingItem.condition;
+      const tier = shareCoinTierForRange(nextOriginalValue, nextCondition) ?? existingItem.tier;
+      const tierChanged = tier !== existingItem.tier;
+
+      // The replacement value (the maximum charge) belongs to borrow and rent only, and the owner cannot change it. It is worked out here
+      // when borrow or rent is turned on for an item that has none, and again, automatically, while it is the fallback and the owner has
+      // changed brand, model, details or photos (at most `maxAutoReestimates` times). If the AI cannot be reached, borrow and rent wait.
+      const wantsBorrowRent = isLendable || isRentable;
+      const turningOnBorrowRent = (isLendable && !existingItem.isLendable) || (isRentable && !existingItem.isRentable);
+      if (turningOnBorrowRent && !borrowRentAvailableIn(existingItem.country)) {
+        return res.status(400).json({ code: CANADA_ONLY_CODE, message: CANADA_ONLY_MESSAGE, error: CANADA_ONLY_MESSAGE });
+      }
+      const valuationSettings = valuationConfig();
+      const stored = storedValuation(existingItem);
+      const nextBrand = req.body.brand !== undefined ? (req.body.brand || null) : existingItem.brand;
+      const nextModel = req.body.model !== undefined ? (req.body.model || null) : (stored.model ?? null);
+      const nextDescription = req.body.description || existingItem.description;
+      const photosChanged = JSON.stringify(photoUrls) !== JSON.stringify(existingItem.photos || []);
+      const detailsChanged = nextBrand !== existingItem.brand || nextModel !== (stored.model ?? null) || nextDescription !== existingItem.description || photosChanged;
+      let valueUpdate: Record<string, unknown> = {};
+      let liveLendable = isLendable;
+      let liveRentable = isRentable;
+      let borrowRentPending = false;
+      let valuedNow = false;
+      const waitingForOwner = stored.status === "awaiting_confirmation" || stored.status === "blocked";
+      const needsValue = wantsBorrowRent && (!existingItem.replacementValue || stored.status === "pending");
+      const needsReestimate = wantsBorrowRent && !needsValue && !waitingForOwner && existingItem.valuationSource === "fallback"
+        && detailsChanged && (stored.reestimates ?? 0) < valuationSettings.maxAutoReestimates;
+      if (waitingForOwner) {
+        // A value the AI worked out while the owner was away: borrow and rent go live only when they confirm it (POST /api/items/:id/confirm-valuation).
+        liveLendable = false;
+        liveRentable = false;
+      } else if (needsValue || needsReestimate) {
+        if (!(await hasAiConsent(req.user.id, VALUATION_CONSENT_FEATURE))) return aiConsentRefusal(res);
+        const input: ValuationInput = {
+          ...inputFromItem(existingItem),
+          brand: nextBrand, model: nextModel, description: nextDescription, condition: nextCondition || "Good", originalValue: nextOriginalValue,
+          photos: await photosForAi(photoUrls),
+        };
+        try {
+          const outcome = { ...(await valueItem(input, { config: valuationSettings })), reestimates: needsReestimate ? (stored.reestimates ?? 0) + 1 : 0 };
+          if (exceedsBorrowRentCap(outcome.value, valuationSettings)) {
+            return res.status(400).json({ code: "OVER_BORROW_RENT_CAP", message: BORROW_RENT_CAP_MESSAGE, error: BORROW_RENT_CAP_MESSAGE });
+          }
+          valueUpdate = valuationColumns(outcome, { model: nextModel, edition: stored.edition, material: stored.material });
+          valuedNow = true;
+        } catch (error) {
+          if (!(error instanceof ValuationUnavailableError)) throw error;
+          if (needsValue) {
+            valueUpdate = pendingValuationColumns({ isLendable, isRentable }, { model: nextModel, edition: stored.edition, material: stored.material });
+            liveLendable = false;
+            liveRentable = false;
+            borrowRentPending = true;
+          }
+        }
+      }
+      const valueNow = Number((valueUpdate as any).replacementValue ?? existingItem.replacementValue);
+      if (wantsBorrowRent && !borrowRentPending && !waitingForOwner && exceedsBorrowRentCap(valueNow)) {
+        return res.status(400).json({ code: "OVER_BORROW_RENT_CAP", message: BORROW_RENT_CAP_MESSAGE, error: BORROW_RENT_CAP_MESSAGE });
+      }
+      let nextSecurityDeposit: any = req.body.rentalSecurityDeposit || req.body.securityDeposit || existingItem.securityDeposit;
+      if (valueNow > 0 && Number(nextSecurityDeposit) > 0) nextSecurityDeposit = capDepositAtValue(Number(nextSecurityDeposit), valueNow).toString();
 
       // Parse swap preferences
       const swapDesiredItem = req.body.swapDesiredItem !== undefined 
@@ -4422,17 +4460,20 @@ Respond with ONLY the category name, nothing else.`
         description: req.body.description || existingItem.description,
         itemType: req.body.itemType || existingItem.itemType,
         condition: req.body.condition || existingItem.condition,
-        originalValue: req.body.originalValue || existingItem.originalValue,
+        brand: nextBrand,
+        originalValue: nextOriginalValue,
         tier: tier,
+        ...(tierChanged ? { shareCoinsReward: shareCoinsForTier(tier!).toString(), shareCoinPrice: shareCoinsForTier(tier!).toString() } : {}),
+        ...valueUpdate,
         conditionRating: parseInt(req.body.conditionRating) || existingItem.conditionRating,
         photos: photoUrls,
         latitude: latitude?.toString() || existingItem.latitude,
         longitude: longitude?.toString() || existingItem.longitude,
-        isLendable,
+        isLendable: liveLendable,
         isSwappable,
-        isRentable,
+        isRentable: liveRentable,
         isGift,
-        securityDeposit: req.body.rentalSecurityDeposit || req.body.securityDeposit || existingItem.securityDeposit,
+        securityDeposit: nextSecurityDeposit,
         dollarsPrice: req.body.dollarsPrice || existingItem.dollarsPrice,
         swapDesiredItem: swapDesiredItem,
         swapNotifyOnMatch: swapNotifyOnMatch,
@@ -4445,7 +4486,7 @@ Respond with ONLY the category name, nothing else.`
         .where(eq(items.id, itemId))
         .returning();
 
-      res.json(updatedItem);
+      res.json({ ...updatedItem, borrowRentPending, valueUpdated: valuedNow });
     } catch (error) {
       console.error("Error updating item:", error);
       res.status(500).json({ error: "Failed to update item" });
@@ -4662,6 +4703,8 @@ Respond with ONLY the category name, nothing else.`
       }
 
       const allItems = await db.query.items.findMany({
+        // What the AI said about an item's value is the owner's business; others see only the value.
+        columns: { valuation: false },
         where: and(...whereConditions),
         orderBy: desc(items.createdAt),
         with: {
@@ -5358,6 +5401,10 @@ Respond with ONLY the category name, nothing else.`
         wasSmartScanned: items.wasSmartScanned,
         securityDeposit: items.securityDeposit,
         replacementValue: items.replacementValue,
+        valuationSource: items.valuationSource,
+        valuationCurrency: items.valuationCurrency,
+        // Only the state of a value that is waiting for the owner; what the AI said stays on the server.
+        valuation: sql<{ status: string | null } | null>`jsonb_build_object('status', ${items.valuation}->>'status')`,
         isGift: items.isGift,
         ownerId: items.ownerId,
         createdAt: items.createdAt,
@@ -6832,10 +6879,20 @@ Respond with ONLY the category name, nothing else.`
         .send("This item cannot be rented because it does not have a Replacement Value set.");
     }
 
+    // Borrowing and renting are for items in Canada only, for now.
+    if ((requestType === "BORROW" || requestType === "RENT") && !borrowRentAvailableIn(item.country)) {
+      return res.status(400).json({ error: CANADA_ONLY_MESSAGE, code: CANADA_ONLY_CODE });
+    }
+
+    // Borrowing and renting are limited to items worth $2,000 or less (swaps and gifts are not).
+    if ((requestType === "BORROW" || requestType === "RENT") && exceedsBorrowRentCap(item.replacementValue)) {
+      return res.status(400).json({ error: BORROW_RENT_CAP_MESSAGE, code: "OVER_BORROW_RENT_CAP" });
+    }
+
     // A borrow or rent request carries the borrower's acknowledgment of the maximum non-return charge, checked here and not only in the
     // form: the maximum is recorded on the request from this moment, and with it the borrower's agreement that their saved card may be
     // charged off-session, up to that maximum, if an approved claim for a non-returned item is above the deposit.
-    let nonReturnTerms: { maxLiabilityAmount: string; replacementValueAcknowledgedAt: Date; offSessionConsentAt: Date } | null = null;
+    let nonReturnTerms: { maxLiabilityAmount: string; maxLiabilityCurrency: string; replacementValueAcknowledgedAt: Date; offSessionConsentAt: Date } | null = null;
     if (requestType === "BORROW" || requestType === "RENT") {
       const [standing] = await db.select({ restrictedAt: users.borrowingRestrictedAt }).from(users).where(eq(users.id, req.user.id)).limit(1);
       if (standing?.restrictedAt) {
@@ -6849,7 +6906,7 @@ Respond with ONLY the category name, nothing else.`
           });
         }
         const now = currentTime();
-        nonReturnTerms = { maxLiabilityAmount: Number(item.replacementValue).toFixed(2), replacementValueAcknowledgedAt: now, offSessionConsentAt: now };
+        nonReturnTerms = { maxLiabilityAmount: Number(item.replacementValue).toFixed(2), maxLiabilityCurrency: item.valuationCurrency || "CAD", replacementValueAcknowledgedAt: now, offSessionConsentAt: now };
       }
     }
 
@@ -8634,181 +8691,46 @@ Respond with ONLY the category name, nothing else.`
   });
 
   // =====================================
-  // OPTIMAL RENTAL PRICING SUGGESTION
+  // RENTAL PRICE PREFILL
   // =====================================
 
+  // What the owner's rental rate and security deposit start as: the weekly rate (the category's share of the item's replacement value)
+  // and the deposit (the deposit band's share, never more than the item is worth). It uses only the item's own value on the server (the
+  // AI value, or the fallback); nothing the app sends, and no default. An item with no value cannot be rented. The owner can edit both.
   app.get("/api/rental-pricing-suggestion", async (req: any, res) => {
+    if (!req.isAuthenticated() || !req.user) return res.sendStatus(401);
     try {
-      const { category, itemValue, tier, condition } = req.query;
-      const parsedValue = parseFloat(itemValue as string) || 100;
-      const parsedTier = parseInt(tier as string) || 2;
-      const categoryStr = (category as string) || "";
-      const conditionStr = (condition as string) || "Good";
-
-      const similarItems = await db
-        .select({
-          dollarsPrice: items.dollarsPrice,
-          securityDeposit: items.securityDeposit,
-          itemType: items.itemType,
-          tier: items.tier,
-          condition: items.condition,
-          replacementValue: items.replacementValue,
-        })
-        .from(items)
-        .where(
-          and(
-            eq(items.isRentable, true),
-            eq(items.isAvailable, true),
-            items.dollarsPrice ? sql`${items.dollarsPrice} IS NOT NULL AND ${items.dollarsPrice} != '0'` : sql`true`,
-          )
-        )
-        .limit(100);
-
-      const sameCategoryItems = similarItems.filter(
-        (i) => i.itemType === categoryStr && i.dollarsPrice && parseFloat(i.dollarsPrice) > 0
-      );
-      const sameTierItems = similarItems.filter(
-        (i) => i.tier === parsedTier && i.dollarsPrice && parseFloat(i.dollarsPrice) > 0
-      );
-
-      const rentalDemand = await db
-        .select({ count: sql<number>`count(*)` })
-        .from(itemRequests)
-        .where(eq(itemRequests.requestType, "RENT"));
-      const totalRentalRequests = Number(rentalDemand[0]?.count) || 0;
-
-      const wishlistDemand = await db
-        .select({ count: sql<number>`count(*)` })
-        .from(wishlists)
-        .where(
-          and(
-            eq(wishlists.isActive, true),
-            sql`${wishlists.needType} LIKE '%rent%'`,
-          )
-        );
-      const rentWishlistCount = Number(wishlistDemand[0]?.count) || 0;
-
-      const categoryWishlistDemand = categoryStr ? await db
-        .select({ count: sql<number>`count(*)` })
-        .from(wishlists)
-        .where(
-          and(
-            eq(wishlists.isActive, true),
-            eq(wishlists.category, categoryStr),
-          )
-        ) : [{ count: 0 }];
-      const categoryWishlistCount = Number(categoryWishlistDemand[0]?.count) || 0;
-
-      const totalRentableItems = similarItems.length;
-
-      let demandLevel: "low" | "moderate" | "high" = "moderate";
-      let demandMultiplier = 1.0;
-
-      if (totalRentableItems > 0) {
-        const requestToSupplyRatio = totalRentalRequests / Math.max(1, totalRentableItems);
-        if (requestToSupplyRatio > 2 || categoryWishlistCount >= 3) {
-          demandLevel = "high";
-          demandMultiplier = 1.15;
-        } else if (requestToSupplyRatio < 0.5 && categoryWishlistCount === 0) {
-          demandLevel = "low";
-          demandMultiplier = 0.90;
-        }
+      const itemId = parseInt(String(req.query.itemId));
+      if (!Number.isInteger(itemId)) return res.status(400).json({ error: "itemId is required" });
+      const [item] = await db.select().from(items).where(eq(items.id, itemId));
+      if (!item || item.isDeleted) return res.status(404).json({ error: "Item not found" });
+      if (item.ownerId !== req.user.id) return res.status(403).json({ error: "You can only price your own items" });
+      const value = Number(item.replacementValue);
+      if (!(value > 0)) {
+        return res.status(409).json({ code: "NO_REPLACEMENT_VALUE", error: "This item has no value yet, so it can't be rented." });
       }
-
-      if (categoryWishlistCount >= 5) {
-        demandLevel = "high";
-        demandMultiplier = Math.max(demandMultiplier, 1.20);
-      }
-
-      const CATEGORY_RATES: Record<string, number> = {
-        "Baby & Kids": 0.05,
-        "Electronics": 0.07,
-        "Tools & Equipment": 0.06,
-        "Home & Kitchen": 0.05,
-        "Clothing & Accessories": 0.08,
-        "Hobbies & Collectibles": 0.04,
-      };
-
-      const TIER_DEPOSIT_PCT: Record<number, number> = {
-        1: 0.25,
-        2: 0.30,
-        3: 0.35,
-        4: 0.40,
-      };
-
-      const baseRate = CATEGORY_RATES[categoryStr] || 0.05;
-      let suggestedWeeklyRate = Math.max(3, Math.round(parsedValue * baseRate));
-      const baseDeposit = TIER_DEPOSIT_PCT[parsedTier] || 0.30;
-      let suggestedDeposit = Math.max(10, Math.round(parsedValue * baseDeposit));
-
-      let marketAvgRate: number | null = null;
-      let marketAvgDeposit: number | null = null;
-      const dataSource: string[] = [];
-
-      if (sameCategoryItems.length >= 2) {
-        const rates = sameCategoryItems.map((i) => parseFloat(i.dollarsPrice!));
-        marketAvgRate = Math.round(rates.reduce((a, b) => a + b, 0) / rates.length);
-        const deposits = sameCategoryItems
-          .filter((i) => i.securityDeposit && parseFloat(i.securityDeposit) > 0)
-          .map((i) => parseFloat(i.securityDeposit!));
-        if (deposits.length > 0) {
-          marketAvgDeposit = Math.round(deposits.reduce((a, b) => a + b, 0) / deposits.length);
-        }
-        dataSource.push(`${sameCategoryItems.length} similar ${categoryStr} listings`);
-      } else if (sameTierItems.length >= 2) {
-        const rates = sameTierItems.map((i) => parseFloat(i.dollarsPrice!));
-        marketAvgRate = Math.round(rates.reduce((a, b) => a + b, 0) / rates.length);
-        dataSource.push(`${sameTierItems.length} items in the same value tier`);
-      }
-
-      if (marketAvgRate !== null) {
-        suggestedWeeklyRate = Math.round((suggestedWeeklyRate * 0.6 + marketAvgRate * 0.4));
-        dataSource.push("blended with category base rate");
-      }
-
-      suggestedWeeklyRate = Math.max(3, Math.round(suggestedWeeklyRate * demandMultiplier));
-
-      if (conditionStr === "Like New" || conditionStr === "New") {
-        suggestedWeeklyRate = Math.round(suggestedWeeklyRate * 1.10);
-      } else if (conditionStr === "Fair" || conditionStr === "Well Loved") {
-        suggestedWeeklyRate = Math.round(suggestedWeeklyRate * 0.85);
-      }
-
-      if (marketAvgDeposit !== null) {
-        suggestedDeposit = Math.round((suggestedDeposit * 0.7 + marketAvgDeposit * 0.3));
-      }
-
-      const reasoning: string[] = [];
-      reasoning.push(`Based on ${baseRate * 100}% weekly rate for ${categoryStr || "general"} items`);
-      if (dataSource.length > 0) reasoning.push(`Market data: ${dataSource.join(", ")}`);
-      if (demandLevel === "high") reasoning.push("High demand in this category (+15% boost)");
-      if (demandLevel === "low") reasoning.push("Lower demand (-10% adjustment)");
-      if (conditionStr === "Like New" || conditionStr === "New") reasoning.push("Premium condition (+10%)");
-      if (conditionStr === "Fair" || conditionStr === "Well Loved") reasoning.push("Condition adjustment (-15%)");
-
-      res.json({
-        suggestedWeeklyRate,
-        suggestedDeposit,
-        demandLevel,
-        demandSignals: {
-          totalRentalRequests,
-          rentWishlistCount,
-          categoryWishlistCount,
-          totalRentableItems,
-        },
-        marketData: {
-          sameCategoryCount: sameCategoryItems.length,
-          sameTierCount: sameTierItems.length,
-          marketAvgRate,
-          marketAvgDeposit,
-        },
-        reasoning,
-        itemValue: parsedValue,
+      if (exceedsBorrowRentCap(value)) return res.status(409).json({ code: "OVER_BORROW_RENT_CAP", error: BORROW_RENT_CAP_MESSAGE });
+      return res.json({
+        currency: item.valuationCurrency,
+        valuationSource: item.valuationSource,
+        replacementValue: value,
+        suggestedWeeklyRate: defaultWeeklyRate(value, item.category || item.itemType),
+        suggestedDeposit: defaultRentalDeposit(value),
       });
     } catch (error) {
-      console.error("Error calculating rental pricing suggestion:", error);
-      res.status(500).json({ error: "Failed to calculate pricing suggestion" });
+      console.error("Error calculating rental price prefill:", error);
+      res.status(500).json({ error: "Failed to calculate rental prices" });
     }
+  });
+
+  // The owner's yes to a value the AI worked out while they were away (the AI could not be reached when they listed): borrow and/or rent go live.
+  app.post("/api/items/:id/confirm-valuation", csrfProtection, async (req: any, res) => {
+    if (!req.isAuthenticated() || !req.user) return res.sendStatus(401);
+    const itemId = parseInt(req.params.id);
+    if (!Number.isInteger(itemId)) return res.status(400).json({ error: "Invalid item" });
+    const result = await confirmPendingValuation(itemId, req.user.id);
+    if (!result.ok) return res.status(result.status).json({ error: result.error, code: result.code });
+    return res.json(result.item);
   });
 
   // =====================================
@@ -12930,6 +12852,8 @@ Respond with ONLY the category name, nothing else.`
       backgroundJobs.setInterval(() => void runReturnRecoverySweep(), 60 * 1000);
       backgroundJobs.setInterval(() => void runAdminAlertSweep(), 60 * 1000);
       backgroundJobs.setInterval(() => void runFundsRecheckSweep(), 60 * 1000);
+      // Borrow and rent saved while the AI could not be reached: value them now that it may be back, then the owner confirms.
+      backgroundJobs.setInterval(() => void runPendingValuationSweep().catch((error) => console.error("[valuation] pending sweep failed", error)), 5 * 60 * 1000);
       void runSweepWatchdog();
       backgroundJobs.setInterval(() => void runSweepWatchdog(), SWEEP_WATCHDOG_EVERY_MS);
 

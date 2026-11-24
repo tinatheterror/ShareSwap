@@ -1,40 +1,14 @@
 // Authoritative server-side rental pricing.
 //
-// Mirrors the display-only formulas in artifacts/shareswap/src/lib/rental-calculator.ts
-// (and the identical mobile copy) so the numbers a renter sees match what the server
-// actually charges. This module is the SOURCE OF TRUTH for dollars-and-cents rental
-// pricing — routes.ts must never use client-submitted depositAmount/rentalAmount/
-// processingFee for money movement or bookkeeping. If the underlying item pricing
-// formula ever changes, update it in all of: this file, the web calculator, and the
-// mobile calculator.
+// The tables (category rates, deposit bands, discounts, floors) live in deposit-bands.ts and the apps
+// read them from GET /api/pricing-bands, so what a renter sees matches what the server charges. This
+// module is the SOURCE OF TRUTH for dollars-and-cents rental pricing — routes.ts must never use
+// client-submitted depositAmount/rentalAmount/processingFee for money movement or bookkeeping.
 
-const CATEGORY_RENTAL_RATES: Record<string, number> = {
-  "Baby & Kids": 0.05,
-  "Electronics": 0.07,
-  "Tools & Equipment": 0.06,
-  "Home & Kitchen": 0.05,
-  "Clothing & Accessories": 0.08,
-  "Hobbies & Collectibles": 0.04,
-};
-const DEFAULT_RENTAL_RATE = 0.05;
-
-const TIER_RENTAL_DEPOSIT_PERCENTAGES: Record<number, number> = {
-  1: 0.25,
-  2: 0.30,
-  3: 0.35,
-  4: 0.40,
-};
-const DEFAULT_TIER_DEPOSIT_PERCENTAGE = 0.50;
-
-function getDiscountPct(days: number): number {
-  if (days >= 28) return 20;
-  if (days >= 14) return 10;
-  return 0;
-}
+import { capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, PROCESSING_FEE_RATE, rentalDiscountPercent } from "./deposit-bands";
 
 export interface RentalPricingItemInput {
   replacementValue: number | null | undefined;
-  tier: number | null | undefined;
   category: string | null | undefined;
   securityDeposit: string | number | null | undefined; // lender-set override
   dollarsPrice: string | number | null | undefined; // lender-set weekly rate override
@@ -61,21 +35,16 @@ export function computeAuthoritativeRentalPricing(
   startDate: Date | string | null | undefined,
   endDate: Date | string | null | undefined,
 ): RentalPricingResult | null {
-  const itemValue = item.replacementValue && item.replacementValue > 0 ? item.replacementValue : 100;
-  const tier = item.tier || 2;
-  const category = item.category || "Home & Kitchen";
+  // No replacement value, no rental: the value is the AI's (or the fallback), never a default.
+  const itemValue = Number(item.replacementValue);
+  if (!Number.isFinite(itemValue) || itemValue <= 0) return null;
 
-  const depositPercentage = TIER_RENTAL_DEPOSIT_PERCENTAGES[tier] || DEFAULT_TIER_DEPOSIT_PERCENTAGE;
-  const formulaDeposit = Math.max(10, Math.round(itemValue * depositPercentage));
-
-  const categoryPercentage = CATEGORY_RENTAL_RATES[category] || DEFAULT_RENTAL_RATE;
-  const formulaWeeklyRate = Math.max(3, Math.round(itemValue * categoryPercentage));
-
+  // The lender may set their own deposit and weekly rate; the deposit is never more than the item is worth.
   const lenderDeposit = item.securityDeposit != null ? parseFloat(item.securityDeposit.toString()) : NaN;
-  const depositAmount = Number.isFinite(lenderDeposit) && lenderDeposit > 0 ? lenderDeposit : formulaDeposit;
+  const depositAmount = Number.isFinite(lenderDeposit) && lenderDeposit > 0 ? capDepositAtValue(lenderDeposit, itemValue) : defaultRentalDeposit(itemValue);
 
   const lenderWeeklyRate = item.dollarsPrice != null ? parseFloat(item.dollarsPrice.toString()) : NaN;
-  const weeklyRate = Number.isFinite(lenderWeeklyRate) && lenderWeeklyRate > 0 ? lenderWeeklyRate : formulaWeeklyRate;
+  const weeklyRate = Number.isFinite(lenderWeeklyRate) && lenderWeeklyRate > 0 ? lenderWeeklyRate : defaultWeeklyRate(itemValue, item.category || "Home & Kitchen");
 
   const rawDays = startDate && endDate
     ? Math.ceil((new Date(endDate).getTime() - new Date(startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1
@@ -84,11 +53,11 @@ export function computeAuthoritativeRentalPricing(
 
   const dailyRate = weeklyRate / 7;
   const subtotal = Math.round(dailyRate * days * 100) / 100;
-  const discountPct = getDiscountPct(days);
+  const discountPct = rentalDiscountPercent(days);
   const discountAmount = Math.round(subtotal * discountPct) / 100;
   const rentalAmount = Math.round((subtotal - discountAmount) * 100) / 100;
 
-  const processingFee = Math.round((rentalAmount + depositAmount) * 0.03 * 100) / 100;
+  const processingFee = Math.round((rentalAmount + depositAmount) * PROCESSING_FEE_RATE * 100) / 100;
 
   if (!Number.isFinite(depositAmount) || depositAmount <= 0) return null;
   if (!Number.isFinite(rentalAmount) || rentalAmount < 0) return null;

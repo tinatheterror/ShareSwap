@@ -196,10 +196,10 @@ const FAQS: { section: string; items: Faq[] }[] = [
   {
     section: "Value & Pricing",
     items: [
-      { q: "Who assigns the item ShareCoin value?", blocks: [{ t: "p", text: "The system assigns it automatically based on:" }, { t: "bullets", items: ["Photos", "Brand", "Category", "Condition", "Original price"] }, { t: "i", text: "You don't have to calculate anything." }] },
-      { q: "Can I change the item ShareCoin value?", blocks: [{ t: "p", text: "No. That's locked to keep the system fair for everyone." }] },
-      { q: "Why do I need photos?", blocks: [{ t: "p", text: "Photos help AI:" }, { t: "bullets", items: ["Verify the item", "Estimate value", "Assign the right ShareCoin value", "Calculate fair rates"] }, { t: "i", text: "At least one photo is required. Clear photos = accurate pricing." }] },
-      { q: "Can I edit rental prices?", blocks: [{ t: "p", text: "Yes! Rental prices fully customizable by the owner." }, { t: "bullets", items: ["AI suggests a starting price based on item details", "You can adjust the weekly rental rate to any amount"] }, { t: "i", text: "Set prices that work for you and your community." }] },
+      { q: "Who assigns the item ShareCoin value?", blocks: [{ t: "p", text: "You set your own price and the system works out the ShareCoin value from it:" }, { t: "bullets", items: ["The original price range you choose (Under $50, $50–$199, $200–$499 or $500+)", "The item's condition (Fair and Well Loved drop one level)"] }, { t: "i", text: "You can pick any range. The AI doesn't set ShareCoin values." }] },
+      { q: "Can I change the item ShareCoin value?", blocks: [{ t: "p", text: "Not directly. It follows the price range and condition you choose, which keeps the system consistent for everyone." }] },
+      { q: "Why do I need photos?", blocks: [{ t: "p", text: "Photos help AI:" }, { t: "bullets", items: ["Fill in your listing with ShareScan", "Estimate the replacement value for borrowing and renting"] }, { t: "i", text: "At least one photo is required. Clear photos = a more accurate maximum charge." }] },
+      { q: "Can I edit rental prices?", blocks: [{ t: "p", text: "Yes! Rental prices fully customizable by the owner." }, { t: "bullets", items: ["The starting price is based on the item's replacement value (borrow and rent only)", "You can adjust the weekly rental rate to any amount"] }, { t: "i", text: "Set prices that work for you and your community." }] },
     ],
   },
   {
@@ -211,7 +211,7 @@ const FAQS: { section: string; items: Faq[] }[] = [
         { t: "i", text: "Your deposit is not a fee — it's not charged unless a claim is opened." },
       ] },
       { q: "How are trust deposits calculated?", blocks: [
-        { t: "bullets", items: ["Your trust score lowers the deposit", "Higher trust = smaller deposit", "Each Tier has a base deposit percentage", "Trust score discount is applied on top", "Minimum deposit is $5"] },
+        { t: "bullets", items: ["Your trust score lowers the deposit", "Higher trust = smaller deposit", "Each deposit band (set by the item's replacement value) has a base deposit percentage", "Trust score discount is applied on top", "Minimum deposit is $5"] },
         { t: "i", text: "This keeps borrowing safe without punishing good users." },
         { t: "h", text: "Trust Deposit Exchange Options" },
         { t: "p", text: "You can exchange trust deposits in two ways:" },
@@ -221,7 +221,7 @@ const FAQS: { section: string; items: Faq[] }[] = [
       ] },
       { q: "What is the security deposit for renting?", blocks: [
         { t: "p", text: "A security deposit is a deposit hold during a rental to protect the owner. When the item is returned normally, the hold is released and you were not charged." },
-        { t: "p", text: "AI provides a suggestion that reflects the replacement coverage, but the final price is up to you." },
+        { t: "p", text: "We suggest a deposit based on the item's replacement value, but the final amount is up to you. It can never be more than the item is worth." },
         { t: "i", text: "Deposits are a hold, not a charge. Your card may show the amount as pending. Not charged unless a claim is opened." },
       ] },
       { q: "Deposits don't increase for longer durations", blocks: [{ t: "p", text: "Deposits protect against loss or damage — risks that exist regardless of how long an item is borrowed or rented. For that reason, deposits are based on the item's value, not the borrow duration." }] },
@@ -233,6 +233,15 @@ const FAQS: { section: string; items: Faq[] }[] = [
         { t: "p", text: "Replacement coverage is the maximum amount that may be charged only if an item is not returned." },
         { t: "checks", items: ["It's shown clearly before you send a request", "You must acknowledge it before borrowing", "If the item is returned, you're not charged"] },
         { t: "h", text: "No surprises. Ever." },
+      ] },
+      { q: "What is \"Maximum charge if not returned\" on my listing?", blocks: [
+        { t: "p", text: "When you list an item to borrow or rent, the form shows Maximum charge if not returned. It's the most a borrower or renter could ever be charged if the item is never returned. It's a ceiling, not a price — nobody pays it unless the item isn't returned and a claim is approved." },
+        { t: "h", text: "How it's set" },
+        { t: "bullets", items: ["It's the item's replacement value: what it would cost to buy this item today, in its condition (not what it cost new). When you choose borrow or rent, the AI identifies the brand and model and estimates it. It's used for borrowing and renting only", "If the AI isn't sure enough, we use the middle of the price range you chose, adjusted for condition, and the listing says it's a low-confidence estimate. Adding a brand, model, details or clearer photos re-estimates it automatically", "You can't change it. You can accept it, or turn off borrowing and renting and still list the item for swap or gift", "Borrowers and renters see the same number before they send a request, and must acknowledge it first", "Items valued over $2,000 can't be borrowed or rented yet. They can still be swapped or given away"] },
+        { t: "h", text: "What it means if an item isn't returned" },
+        { t: "p", text: "The deposit is applied first. Only if an approved claim is above the deposit is the rest charged to the borrower's saved card, and the total never goes above this amount. If the item comes back, no one is charged." },
+        // TODO(counsel review): the sentence below is draft wording and needs counsel's approval before launch.
+        { t: "p", text: "Recovery is limited to the approved loss, up to the maximum charge shown at listing. ShareSwap doesn't cover losses beyond what's recovered from the borrower." },
       ] },
       { q: "What happens when the item is returned?", blocks: [{ t: "checks", items: ["The lender confirms the item is returned safely", "Your deposit hold is released — you were not charged", "No extra charges. No hidden fees."] }] },
       { q: "What if the item isn't returned?", blocks: [

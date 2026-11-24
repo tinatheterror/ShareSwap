@@ -71,7 +71,7 @@ function isPublicGet(method: string, path: string) {
   return method === "GET" && (
     /^\/api\/users\/\d+\/public-profile(?:\?|$)/.test(path) ||
     /^\/api\/items(?:\/\d+)?(?:\?|$)/.test(path) ||
-    /^\/api\/(?:categories|cities)(?:\?|$)/.test(path)
+    /^\/api\/(?:categories|cities|pricing-bands)(?:\?|$)/.test(path)
   );
 }
 function handlesSessionFor(method: string, path: string, options?: RequestOptions) {

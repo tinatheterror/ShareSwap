@@ -1,18 +1,26 @@
 // Swap Calculator — value-based with ShareCoin offsets, no tier restrictions
 
-// Fixed ShareCoin values per tier
-const TIER_SHARECOIN_VALUES: Record<number, number> = {
-  1: 5,   // Tier 1: Under $50
-  2: 10,  // Tier 2: $50–$199
-  3: 20,  // Tier 3: $200–$499
-  4: 40,  // Tier 4: $500–$2,000
-};
+import { getPricingBands, shareCoinsForTierFromBands, type PricingBands } from "@/lib/pricing-bands";
+
+// A tier's ShareCoin value comes from the server (GET /api/pricing-bands); the app keeps no table of its own.
 
 // Maximum allowed ShareCoin offset between the two sides of a swap
 export const MAX_SWAP_OFFSET = 20;
 
-export function getTierShareCoins(tier: number): number {
-  return TIER_SHARECOIN_VALUES[tier] || 10;
+/** The ShareCoin value of a tier, or null until the server's tables have loaded (show a dash, never a guess). */
+export function getTierShareCoins(tier: number, bands: PricingBands | null = getPricingBands()): number | null {
+  return shareCoinsForTierFromBands(tier, bands);
+}
+
+/** The total ShareCoin value of several tiers, or null until the tables have loaded. */
+export function sumTierShareCoins(tiers: number[], bands: PricingBands | null = getPricingBands()): number | null {
+  let total = 0;
+  for (const tier of tiers) {
+    const value = getTierShareCoins(tier, bands);
+    if (value === null) return null;
+    total += value;
+  }
+  return total;
 }
 
 export interface MultiSwapResult {
@@ -71,9 +79,10 @@ export interface SwapEligibility {
 }
 
 /** Single-item comparison — kept for any remaining callers */
-export function calculateSwap(yourTier: number, theirTier: number): SwapCalculation {
-  const yourShareCoins = getTierShareCoins(yourTier);
-  const theirShareCoins = getTierShareCoins(theirTier);
+export function calculateSwap(yourTier: number, theirTier: number, bands: PricingBands | null = getPricingBands()): SwapCalculation | null {
+  const yourShareCoins = getTierShareCoins(yourTier, bands);
+  const theirShareCoins = getTierShareCoins(theirTier, bands);
+  if (yourShareCoins === null || theirShareCoins === null) return null;
   const tierDifference = Math.abs(yourTier - theirTier);
   const offset = Math.abs(yourShareCoins - theirShareCoins);
   const offsetDirection =
@@ -102,12 +111,14 @@ export function calculateSwap(yourTier: number, theirTier: number): SwapCalculat
   };
 }
 
-export function getSwapEligibility(tier: number): SwapEligibility {
+export function getSwapEligibility(tier: number, bands: PricingBands | null = getPricingBands()): SwapEligibility | null {
+  const yourShareCoins = getTierShareCoins(tier, bands);
+  if (yourShareCoins === null) return null;
   return {
     canSwap: true,
     acceptableTiers: [1, 2, 3, 4],
     yourTier: tier,
-    yourShareCoins: getTierShareCoins(tier),
+    yourShareCoins,
     fairSwapMessage: `Any tier — value difference settled with ShareCoins (max ${MAX_SWAP_OFFSET} SC offset)`,
   };
 }

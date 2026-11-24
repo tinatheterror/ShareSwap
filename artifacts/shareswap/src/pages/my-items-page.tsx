@@ -31,6 +31,9 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
+import { formatMoney } from "@/lib/money";
+import { getTierShareCoins } from "@/lib/swap-calculator";
+import { usePricingBands } from "@/lib/pricing-bands";
 import { useToast } from "@/hooks/use-toast";
 import type { SelectItem } from "@db/schema";
 import { getInventoryStatus, isListingExpired, type StatusKey, type FilterGroup, type InventoryStatus } from "@/lib/inventory-status";
@@ -40,13 +43,6 @@ const TIER_NAMES: Record<number, string> = {
   2: "Tier 2 – Everyday Household",
   3: "Tier 3 – Premium Item",
   4: "Tier 4 – High Value Item",
-};
-
-const TIER_SHARECOINS: Record<number, number> = {
-  1: 5,
-  2: 10,
-  3: 20,
-  4: 40,
 };
 
 // ─── Flat status system ───────────────────────────────────────────────────────
@@ -80,6 +76,7 @@ function getStatusBadgeClasses(status: InventoryStatus): {
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function MyItemsPage() {
+  const pricingBands = usePricingBands(); // the server's ShareCoin tier table (re-renders this page when it loads)
   const { user } = useAuth();
   const [, navigate] = useLocation();
   const { toast } = useToast();
@@ -99,6 +96,22 @@ export default function MyItemsPage() {
   >({
     queryKey: ["/api/my-items"],
     enabled: !!user,
+  });
+
+  // Borrow or rent saved while the AI could not be reached: once it has valued the item, the owner confirms the maximum charge to turn it on.
+  const awaitingConfirmation = items.filter((i) => (i as any).valuation?.status === "awaiting_confirmation" && Number((i as any).replacementValue) > 0);
+  const confirmValuationMutation = useMutation({
+    mutationFn: async (itemId: number) => {
+      const res = await apiRequest("POST", `/api/items/${itemId}/confirm-valuation`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/my-items"] });
+      toast({ title: "Borrowing and renting are on", description: "Your item can now be requested." });
+    },
+    onError: (error: any) => {
+      toast({ title: "Couldn't turn it on", description: error.message || "Please try again.", variant: "destructive" });
+    },
   });
 
   const deleteItemMutation = useMutation({
@@ -253,6 +266,27 @@ export default function MyItemsPage() {
           </h1>
         </div>
 
+        {awaitingConfirmation.length > 0 && (
+          <div className="mb-6 space-y-2" data-testid="valuation-confirm-banners">
+            {awaitingConfirmation.map((item) => (
+              <div key={item.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-lg border border-teal-200 bg-teal-50 p-3 text-sm" data-testid={`valuation-confirm-${item.id}`}>
+                <p className="text-gray-700">
+                  <span className="font-semibold">{item.name}</span> has been valued. Maximum charge if not returned:{" "}
+                  <span className="font-semibold">{formatMoney(Number((item as any).replacementValue), (item as any).valuationCurrency)}</span>
+                  {(item as any).valuationSource === "fallback" ? (
+                    <span className="block text-xs text-amber-700">
+                      Low-confidence estimate. This is the most you can recover. Add brand, model, details or clearer photos to improve the estimate.
+                    </span>
+                  ) : null}
+                </p>
+                <Button size="sm" disabled={confirmValuationMutation.isPending} onClick={() => confirmValuationMutation.mutate(item.id)} data-testid={`button-confirm-valuation-${item.id}`}>
+                  Turn on borrowing and renting
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Filter Tabs */}
         <div className="flex flex-wrap gap-2 mb-6 items-center">
           {(
@@ -404,7 +438,7 @@ export default function MyItemsPage() {
                           <div className="flex items-center gap-1.5">
                             <Coins className="h-3.5 w-3.5 text-teal-600 shrink-0" />
                             <span className="font-bold text-gray-900 text-sm leading-none">
-                              {TIER_SHARECOINS[(item as any).tier] || 5}
+                              {getTierShareCoins((item as any).tier, pricingBands) ?? "—"}
                             </span>
                             <span className="text-xs text-gray-500">
                               ShareCoins/week

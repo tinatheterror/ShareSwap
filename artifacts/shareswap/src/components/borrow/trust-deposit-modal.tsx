@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { Lock, Loader2, MessageCircle, Coins } from "lucide-react";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
+import { usePricingBands } from "@/lib/pricing-bands";
 import { format } from "date-fns";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { getStripePromise } from "@/lib/stripe-client";
@@ -66,7 +67,8 @@ interface TrustDepositModalProps {
   item: {
     name: string;
     tier: number;
-    originalValue: string;
+    originalValue?: string;
+    replacementValue?: number | string | null;
     shareCoinPrice: string;
     photos: string[];
   };
@@ -94,11 +96,10 @@ export function TrustDepositModal({
   const [consent, setConsent] = useState<DepositConsent | null>(null);
   const [authenticationClientSecret, setAuthenticationClientSecret] = useState<string | null>(null);
 
-  const depositCalc = calculateSecurityDeposit(
-    item.tier || 2,
-    item.originalValue || "$50–$150",
-    trustScore,
-  );
+  const bands = usePricingBands();
+  // The item's replacement value sets the deposit (its deposit band's share, less the trust discount), not its price range or ShareCoin tier.
+  const depositCalc = calculateSecurityDeposit(Number((item as any).replacementValue), trustScore, bands);
+  const depositReady = depositCalc !== null;
 
   const _rawSCPrice = parseFloat(item.shareCoinPrice || "0") || 5;
   const shareCoinAmount = (() => {
@@ -109,7 +110,7 @@ export function TrustDepositModal({
     return Math.max(1, Math.ceil((_rawSCPrice / 7) * borrowDays));
   })();
 
-  const depositAmount = depositCalc.finalDeposit;
+  const depositAmount = depositCalc?.finalDeposit ?? 0;
 
   const { data: feeWaiverData } = useQuery<{
     feeWaived: boolean;
@@ -152,8 +153,8 @@ export function TrustDepositModal({
           depositAmount,
           processingFee: platformFee,
           totalAmount: depositAmount + platformFee,
-          baseDepositAmount: depositCalc.baseDeposit,
-          discountPercentage: depositCalc.discountPercentage,
+          baseDepositAmount: depositCalc?.baseDeposit,
+          discountPercentage: depositCalc?.discountPercentage,
           trustScore,
           paymentIntentId: holdData.paymentIntentId,
           platformFeeChargeId: feeData.chargeId,
@@ -334,10 +335,15 @@ export function TrustDepositModal({
                   <p className="text-gray-700 font-medium">{isRental ? "Security deposit" : "Trust deposit"}</p>
                   <p className="text-xs text-blue-500">{temporaryHoldLabel(depositAmount)} · not charged unless a claim is opened</p>
                 </div>
-                <span className="font-semibold text-gray-900">${depositAmount.toFixed(2)}</span>
+                <span className="font-semibold text-gray-900">{depositReady ? `$${depositAmount.toFixed(2)}` : "—"}</span>
               </div>
             </div>
 
+            {Number((item as any).replacementValue) > 0 && (
+              <p className="text-center text-xs text-gray-600 mb-2" data-testid="text-max-charge">
+                Maximum charge if not returned: <span className="font-semibold">{formatMoney(Number((item as any).replacementValue))}</span>
+              </p>
+            )}
             <p className="text-center text-[11px] text-gray-400 mb-2" data-testid="text-prices-in-cad">{PRICES_IN_CAD_NOTE}</p>
 
             <div className="text-center text-xs text-blue-600 bg-blue-50 rounded-lg px-3 py-2 mb-3 space-y-1" data-testid="text-deposit-hold-explainer">
@@ -355,7 +361,7 @@ export function TrustDepositModal({
 
             <Button
               onClick={() => payDepositMutation.mutate()}
-              disabled={isProcessing}
+              disabled={isProcessing || !depositReady}
               data-testid="button-authorize-deposit"
               className="w-full h-12 bg-teal-600 hover:bg-teal-700 text-white text-base font-medium rounded-xl mb-2"
             >

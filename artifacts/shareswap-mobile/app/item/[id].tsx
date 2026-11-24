@@ -27,6 +27,7 @@ import { apiGet, apiPost, apiDelete } from "@/lib/api";
 import { fmtCalendarDate, fmtDate } from "@/lib/dateUtils";
 import { useAuth } from "@/context/AuthContext";
 import { borrowTrustDepositQuote } from "@/lib/deposit-calculator";
+import { shareCoinsForTier, usePricingBands } from "@/lib/pricing-bands";
 import { TrustDepositLine } from "@/components/TrustDepositLine";
 import { Item } from "@/components/ItemCard";
 import { VerificationGateModal } from "@/components/VerificationGateModal";
@@ -66,6 +67,10 @@ interface ItemDetail extends Item {
   dollarsPrice?: number;
   securityDeposit?: number;
   replacementValue?: number;
+  /** Where the replacement value (the maximum charge) came from: the AI, or the fallback when the AI was not sure enough. */
+  valuationSource?: "ai" | "fallback" | null;
+  /** Set while a value the AI worked out later waits for the owner to confirm (borrow/rent are off until then). */
+  valuation?: { status?: "pending" | "awaiting_confirmation" | "blocked" } | null;
   // Swap
   swapDesiredItem?: string;
   tier?: number;
@@ -134,6 +139,18 @@ export default function ItemDetailScreen() {
     queryKey: [`/api/items/${id}`],
     queryFn: () => apiGet<ItemDetail>(`/api/items/${id}`),
     enabled: !!id,
+  });
+
+  const bands = usePricingBands();
+
+  // A value the AI worked out after the owner listed (it could not be reached at the time): borrow and rent go live when they confirm it.
+  const confirmValuation = useMutation({
+    mutationFn: () => apiPost(`/api/items/${id}/confirm-valuation`, {}),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [`/api/items/${id}`] });
+      qc.invalidateQueries({ queryKey: ["/api/my-items"] });
+    },
+    onError: (e: Error) => Alert.alert("Couldn't turn on borrowing and renting", e.message),
   });
 
   // "Request again" from an expired request lands here; a borrow reopens the sheet.
@@ -382,12 +399,12 @@ export default function ItemDetailScreen() {
   const deposit = Number(item.securityDeposit || 0).toFixed(0);
   // Borrowers pay a Trust Deposit, discounted by the viewer's trust score; rentals show the item's Security Deposit.
   // The owner and a signed-out visitor are not borrowing it, so they see the amount before any discount.
-  const trustQuote = borrowTrustDepositQuote(item as any, (user as any)?.trustScore);
-  const trustDeposit = user && !isOwner ? trustQuote : { ...trustQuote, amount: trustQuote.base, discountPercentage: 0 };
+  // Both come from the server's published numbers; nothing is shown until they have loaded.
+  const trustQuote = borrowTrustDepositQuote(bands, item as any, (user as any)?.trustScore);
+  const trustDeposit = trustQuote && !(user && !isOwner) ? { ...trustQuote, amount: trustQuote.base, discountPercentage: 0 } : trustQuote;
   const TIER_LABELS: Record<number, string> = { 1: "Budget Friendly Item", 2: "Everyday Household Item", 3: "Premium Item", 4: "High Value Item" };
-  const TIER_COINS: Record<number, number> = { 1: 5, 2: 10, 3: 20, 4: 40 };
   const tierLabel = item.tier ? (TIER_LABELS[item.tier] ?? `Tier ${item.tier}`) : null;
-  const tierCoins = item.tier ? (TIER_COINS[item.tier] ?? 5) : null;
+  const tierCoins = item.tier ? shareCoinsForTier(bands, item.tier) : null;
 
   // ─── Request modal ───────────────────────────────────────────────────────────
   function renderRequestModal() {
@@ -511,6 +528,8 @@ export default function ItemDetailScreen() {
   }
 
   function renderActions() {
+    // A value worked out after the owner listed (the AI could not be reached then) that waits for their confirmation.
+    const awaitingValue = item?.valuation?.status === "awaiting_confirmation" ? item?.replacementValue : null;
     // Owner view
     if (isOwner) {
       if (item.isPassedOn) {
@@ -539,6 +558,26 @@ export default function ItemDetailScreen() {
               </View>
             </View>
           )}
+          {awaitingValue ? (
+            <View testID="confirm-valuation" style={[styles.bannerBox, { backgroundColor: colors.muted, borderColor: colors.border }]}>
+              <Feather name="check-circle" size={16} color={colors.primary} />
+              <View style={{ flex: 1, gap: 6 }}>
+                <Text style={[styles.bannerTitle, { color: colors.foreground }]}>Your item has been valued</Text>
+                <Text style={[styles.bannerBody, { color: colors.mutedForeground }]}>
+                  Maximum charge if not returned: ${awaitingValue}. Borrowing and renting are off until you confirm.
+                </Text>
+                <Pressable
+                  testID="confirm-valuation-button"
+                  accessibilityRole="button"
+                  disabled={confirmValuation.isPending}
+                  onPress={() => confirmValuation.mutate()}
+                  style={[styles.editBtn, { borderColor: colors.primary }]}
+                >
+                  <Text style={[styles.editBtnText, { color: colors.primary }]}>Turn on borrowing and renting</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
           {renderPricingRows(true)}
           <Pressable
             style={[styles.editBtn, { borderColor: colors.border }]}
@@ -653,6 +692,20 @@ export default function ItemDetailScreen() {
 
   function renderPricingRows(ownerView: boolean) {
     const rows: React.ReactNode[] = [];
+    // The most a borrower or renter can be charged if the item is not returned: the server's replacement value, which the owner cannot change.
+    const maxCharge = item?.replacementValue;
+    const maxChargeLines = maxCharge ? (
+      <>
+        <Text testID="max-charge" style={[styles.typeRowMicro, { color: colors.mutedForeground }]}>
+          Maximum charge if not returned: ${maxCharge}
+        </Text>
+        {ownerView && item?.valuationSource === "fallback" ? (
+          <Text testID="low-confidence-note" style={[styles.typeRowMicro, { color: colors.mutedForeground }]}>
+            Low-confidence estimate. This is the most you can recover. Add brand, model, details or clearer photos to improve the estimate.
+          </Text>
+        ) : null}
+      </>
+    ) : null;
 
     if (item.isLendable) {
       rows.push(
@@ -664,12 +717,8 @@ export default function ItemDetailScreen() {
               {shareCoinCost} ShareCoins
             </Text>
           </View>
-          <TrustDepositLine base={trustDeposit.base} amount={trustDeposit.amount} discountPercentage={trustDeposit.discountPercentage} />
-          {item.replacementValue ? (
-            <Text style={[styles.typeRowMicro, { color: colors.mutedForeground }]}>
-              Max charge if not returned: ${item.replacementValue}
-            </Text>
-          ) : null}
+          {trustDeposit ? <TrustDepositLine base={trustDeposit.base} amount={trustDeposit.amount} discountPercentage={trustDeposit.discountPercentage} /> : null}
+          {maxChargeLines}
           {!ownerView && (
             hasPendingBorrow
               ? renderPendingBtn("Request Pending")
@@ -705,6 +754,7 @@ export default function ItemDetailScreen() {
           <Text style={[styles.typeRowSub, { color: colors.mutedForeground }]}>
             Security Deposit: ${deposit}
           </Text>
+          {maxChargeLines}
           {!ownerView && (
             hasPendingRent
               ? renderPendingBtn("Request Pending")

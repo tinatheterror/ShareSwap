@@ -27,6 +27,7 @@ import { Shield, Lock, Coins, CheckCircle } from "lucide-react-native";
 import { useColors } from "@/hooks/useColors";
 import { apiPost, apiGet } from "@/lib/api";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
+import { usePricingBands } from "@/lib/pricing-bands";
 import { paymentErrorMessage } from "@/lib/payment-error";
 import { holdTitle, holdPendingNote, holdReleaseExplainer, holdPlacedMessage, HOLD_COVERAGE_NOTE, DEPOSIT_HOLD_FAILURE_NOTE } from "@/lib/depositCopy";
 
@@ -110,11 +111,11 @@ export function PayDepositSheet({
 
   // ── Calculations ─────────────────────────────────────────────────────────────
 
-  const depositCalc = calculateSecurityDeposit(
-    item.tier ?? 2,
-    item.originalValue ?? "$50–$150",
-    trustScore,
-  );
+  // The deposit: the item's replacement value (its maximum charge) in its deposit band, less the trust-level discount, from the server's numbers.
+  const bands = usePricingBands();
+  const quoted = calculateSecurityDeposit(bands, Number((item as any).replacementValue), trustScore);
+  const pricesReady = !!quoted;
+  const depositCalc = quoted ?? { baseDeposit: 0, trustDiscount: 0, discountPercentage: 0, finalDeposit: 0, trustScore };
   const depositAmount = depositCalc.finalDeposit;
   const shareCoins = computeShareCoins(startDate, endDate, item.shareCoinPrice ?? 5);
 
@@ -131,7 +132,7 @@ export function PayDepositSheet({
   });
 
   const STRIPE_MIN_CHARGE = 0.50;
-  const rawFee = Math.round(depositAmount * 0.03 * 100) / 100;
+  const rawFee = Math.round(depositAmount * (bands?.processingFeeRate ?? 0) * 100) / 100;
   const atMinimum = rawFee < STRIPE_MIN_CHARGE;
   const platformFeeDisplay = Math.max(STRIPE_MIN_CHARGE, rawFee);
   const platformFeeLabel = atMinimum ? "Platform fee (min. $0.50)" : "Platform fee (3%)";
@@ -415,7 +416,7 @@ export function PayDepositSheet({
               <Pressable
                 style={[s.primaryBtn, { backgroundColor: PRIMARY, opacity: processing ? 0.7 : 1 }]}
                 onPress={handlePay}
-                disabled={processing}
+                disabled={processing || !pricesReady}
               >
                 {processing ? (
                   <ActivityIndicator size="small" color="#fff" />

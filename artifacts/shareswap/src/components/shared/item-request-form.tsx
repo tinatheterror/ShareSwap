@@ -46,12 +46,15 @@ import { useState, useEffect } from "react";
 import * as z from "zod";
 import { Link } from "wouter";
 import type { SelectItem } from "@db/schema";
-import { getTierShareCoins, calculateMultiSwap } from "@/lib/swap-calculator";
+import { getTierShareCoins, sumTierShareCoins, calculateMultiSwap } from "@/lib/swap-calculator";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
 import {
+  calculateRentalDeposit,
   calculateRentalPrice,
+  calculateRentalRate,
   getDiscountLabel,
 } from "@/lib/rental-calculator";
+import { usePricingBands } from "@/lib/pricing-bands";
 import { useVerification } from "@/hooks/use-verification";
 import { capabilityForRequestType, isLocked, readCapabilities } from "@/lib/verification-capabilities";
 
@@ -102,6 +105,7 @@ export function ItemRequestForm({
 }: Props) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const bands = usePricingBands(); // the server's deposit bands, rental rates and discounts (re-renders this form when they load)
   const { requireCapability, showVerificationModal, VerificationModal } =
     useVerification();
 
@@ -361,7 +365,7 @@ export function ItemRequestForm({
                             </p>
                             <p className="text-xs text-[#0BB88C] flex items-center gap-0.5">
                               <Coins className="h-3 w-3" />
-                              {getTierShareCoins((offerItem as any).tier || 2)}
+                              {getTierShareCoins((offerItem as any).tier || 2, bands) ?? "—"}
                             </p>
                           </div>
                         </div>
@@ -396,7 +400,7 @@ export function ItemRequestForm({
                             </p>
                             <p className="text-xs text-[#0BB88C] flex items-center gap-0.5">
                               <Coins className="h-3 w-3" />
-                              {getTierShareCoins((theirItem as any).tier || 2)}
+                              {getTierShareCoins((theirItem as any).tier || 2, bands) ?? "—"}
                             </p>
                           </div>
                         </div>
@@ -406,14 +410,9 @@ export function ItemRequestForm({
                 </div>
                 {/* Offset summary */}
                 {(() => {
-                  const yourSC = swapOfferItem.reduce(
-                    (s, i) => s + getTierShareCoins((i as any).tier || 2),
-                    0,
-                  );
-                  const theirSC = [item, ...(swapRequestedExtraItems ?? [])].reduce(
-                    (s, i) => s + getTierShareCoins((i as any).tier || 2),
-                    0,
-                  );
+                  const yourSC = sumTierShareCoins(swapOfferItem.map((i) => (i as any).tier || 2), bands);
+                  const theirSC = sumTierShareCoins([item, ...(swapRequestedExtraItems ?? [])].map((i) => (i as any).tier || 2), bands);
+                  if (yourSC === null || theirSC === null) return null;
                   const result = calculateMultiSwap(yourSC, theirSC);
                   return result.isFair ? null : (
                     <div
@@ -565,17 +564,24 @@ export function ItemRequestForm({
                     );
                   }
 
-                  const weeklyRate = Number((item as any).dollarsPrice) || 10;
+                  // The owner's own rate and deposit when set; otherwise what the server's bands give for the item's value.
+                  const itemValue = Number((item as any).replacementValue);
+                  const weeklyRate =
+                    Number((item as any).dollarsPrice) ||
+                    calculateRentalRate(itemValue, (item as any).category || (item as any).itemType, bands)?.weeklyRate ||
+                    0;
                   const pricing =
-                    rentalDays > 0
-                      ? calculateRentalPrice(weeklyRate, rentalDays)
+                    rentalDays > 0 && weeklyRate > 0
+                      ? calculateRentalPrice(weeklyRate, rentalDays, bands)
                       : null;
                   const discountLabel = pricing
-                    ? getDiscountLabel(pricing.days)
+                    ? getDiscountLabel(pricing.days, bands)
                     : "";
 
                   // Deposit (from item's securityDeposit field)
-                  const deposit = Number((item as any).securityDeposit) || 25;
+                  const ownerDeposit = Number((item as any).securityDeposit);
+                  const rawDeposit = ownerDeposit > 0 ? ownerDeposit : calculateRentalDeposit(itemValue, bands)?.deposit ?? 0;
+                  const deposit = itemValue > 0 ? Math.min(rawDeposit, itemValue) : rawDeposit; // never more than the item is worth
 
                   return (
                     <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 space-y-2">
@@ -623,7 +629,7 @@ export function ItemRequestForm({
                                 Security deposit
                               </span>
                               <span className="font-medium">
-                                ${deposit.toFixed(2)}
+                                {deposit > 0 ? `$${deposit.toFixed(2)}` : "—"}
                               </span>
                             </div>
                             <p className="text-[10px] text-gray-400 mt-0.5">
@@ -680,15 +686,12 @@ export function ItemRequestForm({
                       ? Math.max(1, Math.ceil((weeklyPrice / 7) * borrowDays))
                       : weeklyPrice;
 
-                  // Calculate trust-based deposit
-                  const itemTier = (item as any).tier || 2;
-                  const itemOriginalValue =
-                    (item as any).originalValue || "$50–$150";
+                  // Trust-based deposit: the item's replacement value sets it (its deposit band's share), less the trust discount
                   const viewerTrustScore = (user as any)?.trustScore || 0;
                   const depositCalc = calculateSecurityDeposit(
-                    itemTier,
-                    itemOriginalValue,
+                    Number((item as any).replacementValue),
                     viewerTrustScore,
+                    bands,
                   );
 
                   // Check if deposit is applicable (has valid replacement value)
@@ -718,7 +721,7 @@ export function ItemRequestForm({
                             {weeklyPrice} ShareCoins/week × {borrowDays}{" "}
                             {borrowDays === 1 ? "day" : "days"} ÷ 7
                           </p>
-                          {hasDeposit && (
+                          {hasDeposit && depositCalc && (
                             <div className="border-t border-gray-200 pt-1.5 mt-1.5">
                               <div className="flex justify-between">
                                 <span className="text-gray-600 flex items-center gap-1">
@@ -775,19 +778,16 @@ export function ItemRequestForm({
                   name="depositMethod"
                   render={({ field }) => {
                     // Calculate deposit for processing fee display
-                    const itemTierForDeposit = (item as any).tier || 2;
-                    const itemOriginalValueForDeposit =
-                      (item as any).originalValue || "$50–$150";
                     const viewerTrustScoreForDeposit =
                       (user as any)?.trustScore || 0;
                     const depositCalcForFee = calculateSecurityDeposit(
-                      itemTierForDeposit,
-                      itemOriginalValueForDeposit,
+                      Number((item as any).replacementValue),
                       viewerTrustScoreForDeposit,
+                      bands,
                     );
-                    const processingFee = (
-                      depositCalcForFee.finalDeposit * 0.03
-                    ).toFixed(2);
+                    const processingFee = depositCalcForFee
+                      ? (depositCalcForFee.finalDeposit * 0.03).toFixed(2)
+                      : "—";
 
                     const depositValue = field.value;
                     return (

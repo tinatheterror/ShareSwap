@@ -7,7 +7,6 @@ import { aiConsents, db, pool, users } from "@workspace/db";
 import { hashPassword } from "./auth.js";
 import { Client, startApp } from "./auth-test-client.js";
 import { AI_CONSENT_VERSION, AI_FEATURES, AI_FEATURE_KEYS, consentedAiFeatures } from "./ai-consent.js";
-import { calculateAIValuation } from "./ai-valuation.js";
 import { TERMS_VERSION } from "./legal-config.js";
 
 // Nothing goes to OpenAI for a person who has not agreed to that feature: the routes whose whole point is the AI call refuse
@@ -75,8 +74,9 @@ async function signIn(user: { username: string }) {
 }
 
 const GATED: readonly (readonly [string, string])[] = [
-  ["smartscan", "/api/smartscan/analyze"],
-  ["listing_autofill", "/api/listings/ai-generate"],
+  ["ai_listings", "/api/smartscan/analyze"],
+  ["ai_listings", "/api/listings/ai-generate"],
+  ["ai_listings", "/api/valuation/preview"],
   ["screenshot_import", "/api/import-from-screenshot"],
   ["category_suggestion", "/api/detect-category"],
 ];
@@ -108,7 +108,7 @@ test("without consent each AI-only route refuses with AI_CONSENT_REQUIRED and ca
   }
   assert.equal(openAiHits, hitsBefore, "nothing was sent");
 
-  const agreed = await client.post("/api/ai-consent", { features: GATED.map(([feature]) => feature) });
+  const agreed = await client.post("/api/ai-consent", { features: [...new Set(GATED.map(([feature]) => feature))] });
   assert.equal(agreed.status, 200);
   for (const [, path] of GATED) {
     const response = await client.post(path, {});
@@ -122,14 +122,14 @@ test("consent is per person and per feature, can be withdrawn, and a changed wor
   const clientA = await signIn(a);
   const clientB = await signIn(b);
 
-  assert.equal((await clientA.post("/api/ai-consent", { feature: "smartscan" })).status, 200);
-  assert.deepEqual(await consentedAiFeatures(a.id), ["smartscan"]);
+  assert.equal((await clientA.post("/api/ai-consent", { feature: "ai_listings" })).status, 200);
+  assert.deepEqual(await consentedAiFeatures(a.id), ["ai_listings"]);
   assert.deepEqual(await consentedAiFeatures(b.id), [], "another person is not affected");
   assert.equal((await clientB.post("/api/smartscan/analyze", {})).status, 403);
-  assert.equal((await clientA.post("/api/listings/ai-generate", {})).status, 403, "other features are asked separately");
+  assert.equal((await clientA.post("/api/import-from-screenshot", {})).status, 403, "other features are asked separately");
 
   const me = (await (await clientA.get("/api/user")).json()) as { aiConsents: string[] };
-  assert.deepEqual(me.aiConsents, ["smartscan"]);
+  assert.deepEqual(me.aiConsents, ["ai_listings"]);
 
   assert.equal((await clientA.post("/api/ai-consent", { feature: "not-a-feature" })).status, 400);
   assert.equal((await clientA.post("/api/ai-consent", { features: [] })).status, 400);
@@ -139,25 +139,35 @@ test("consent is per person and per feature, can be withdrawn, and a changed wor
   assert.deepEqual(await consentedAiFeatures(a.id), [], "an older wording no longer counts");
   assert.equal((await clientA.post("/api/smartscan/analyze", {})).status, 403);
 
-  assert.equal((await clientA.post("/api/ai-consent", { feature: "smartscan" })).status, 200);
-  assert.equal((await clientA.post("/api/ai-consent", { feature: "smartscan" })).status, 200, "agreeing twice is fine");
-  assert.equal((await clientA.delete("/api/ai-consent/smartscan")).status, 200);
+  assert.equal((await clientA.post("/api/ai-consent", { feature: "ai_listings" })).status, 200);
+  assert.equal((await clientA.post("/api/ai-consent", { feature: "ai_listings" })).status, 200, "agreeing twice is fine");
+  assert.equal((await clientA.delete("/api/ai-consent/ai_listings")).status, 200);
   assert.deepEqual(await consentedAiFeatures(a.id), []);
   assert.equal((await clientA.delete("/api/ai-consent/nope")).status, 400);
 
   const anonymous = new Client(baseUrl);
   await anonymous.fetchCsrfToken();
-  assert.equal((await anonymous.post("/api/ai-consent", { feature: "smartscan" })).status, 401);
+  assert.equal((await anonymous.post("/api/ai-consent", { feature: "ai_listings" })).status, 401);
   assert.equal((await anonymous.get("/api/ai-consent")).status, 401);
 });
 
-test("the valuation sends nothing to OpenAI unless allowed, whatever the tier, and still returns a value", async () => {
-  const hits = openAiHits;
-  for (const tier of [1, 2, 3, 4, 9]) {
-    const input = { tier, condition: "Good", conditionRating: 7, brand: "Acme", category: "Tools", itemType: "Tools", name: "cordless drill", description: "works", originalValue: "$50–$199", estimatedValue: null };
-    const result = await calculateAIValuation(input as never, { allowAi: false });
-    assert.ok(result.shareCoinsValue >= result.tierBand.min && result.shareCoinsValue <= result.tierBand.max, `tier ${tier}`);
+test("one ai_listings consent covers ShareScan and the value estimate, and the old per-feature keys are gone", async () => {
+  assert.deepEqual(AI_FEATURE_KEYS.filter((key) => ["smartscan", "listing_autofill", "item_valuation"].includes(key)), []);
+  const feature = AI_FEATURES.find((candidate) => candidate.key === "ai_listings")!;
+  assert.equal(feature.title, "AI for listings");
+  assert.match(feature.prompt!.intro, /ShareScan/);
+  assert.match(feature.prompt!.intro, /replacement values/);
+  assert.match(feature.prompt!.withoutConsent, /swap or gift/);
+  const person = await makeUser("listings");
+  const client = await signIn(person);
+  for (const old of ["item_valuation", "smartscan", "listing_autofill"]) {
+    assert.equal((await client.post("/api/ai-consent", { feature: old })).status, 400, `${old} is not a feature any more`);
   }
+  // Without consent the value estimate is refused before anything can be sent to OpenAI.
+  const hits = openAiHits;
+  const refused = await client.post("/api/valuation/preview", { name: "cordless drill", condition: "Good", originalValue: "$50–$199", isLendable: true });
+  assert.equal(refused.status, 403);
+  assert.equal(((await refused.json()) as { code: string }).code, "AI_CONSENT_REQUIRED");
   assert.equal(openAiHits, hits, "no request left the server");
 });
 

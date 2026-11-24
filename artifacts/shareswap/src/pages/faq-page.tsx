@@ -538,9 +538,10 @@ export default function FAQPage() {
             </p>
             <p className="text-gray-700 text-sm">
               Every item gets a{" "}
-              <span className="font-bold">ShareCoin value</span> based on its
-              estimated worth and condition — set automatically from your photos
-              and details.
+              <span className="font-bold">ShareCoin value</span> based on the
+              original price range you choose and the item's condition. You set
+              your own price range, and you can pick any range you like; no AI
+              is involved in ShareCoins.
             </p>
 
             <div className="bg-gradient-to-br from-[#E6FBF5] to-[#D0F5EB] rounded-xl p-4">
@@ -1070,7 +1071,7 @@ export default function FAQPage() {
                     the owner.
                   </p>
                   <ul className="list-disc list-inside space-y-1 text-sm">
-                    <li>AI suggests a starting price based on item details</li>
+                    <li>The starting price comes from the item's value, which AI sets for borrowing and renting</li>
                     <li>You can adjust the weekly rental rate to any amount</li>
                   </ul>
                   <p className="text-sm italic text-gray-500">
@@ -1178,8 +1179,9 @@ export default function FAQPage() {
                     the hold is released and you were not charged.
                   </p>
                   <p className="text-sm">
-                    AI provides a suggestion that reflects the replacement
-                    coverage, but the final price is up to you.
+                    The starting deposit comes from the item's replacement value
+                    (never more than the item is worth), but the final amount is
+                    up to you.
                   </p>
                   <p className="text-sm italic text-gray-500">
                     Deposits are a hold, not a charge. Your card may
@@ -1269,6 +1271,65 @@ export default function FAQPage() {
                   </ul>
                   <p className="font-medium text-gray-700">
                     No surprises. Ever.
+                  </p>
+                </AccordionContent>
+              </AccordionItem>
+              <AccordionItem value="deposit-5b">
+                <AccordionTrigger className="text-sm text-left">
+                  What is "Maximum charge if not returned" on my listing?
+                </AccordionTrigger>
+                <AccordionContent className="text-gray-600 space-y-3">
+                  <p>
+                    When you list an item to borrow or rent, the form shows{" "}
+                    <span className="font-semibold">
+                      Maximum charge if not returned
+                    </span>
+                    . It's the most a borrower or renter could ever be charged
+                    if the item is never returned. It's a ceiling, not a price
+                    — nobody pays it unless the item isn't returned and a claim
+                    is approved.
+                  </p>
+                  <p className="font-medium text-gray-700">How it's set</p>
+                  <ul className="list-disc pl-5 space-y-1 text-sm">
+                    <li>
+                      It's the item's replacement value: what it would cost to
+                      buy this item today, in its condition (not what it cost
+                      new). When you list for borrowing or renting, the AI
+                      identifies the brand and model and estimates it. If the AI
+                      is unsure, we use the middle of the price range you chose,
+                      adjusted for condition, and you can add brand, model,
+                      details or clearer photos to improve the estimate. The AI
+                      is used for borrowing and renting only, never for swaps or
+                      gifts
+                    </li>
+                    <li>
+                      Borrowers and renters see the same number before they send
+                      a request, and must acknowledge it first
+                    </li>
+                    <li>
+                      The value can't be changed by you or by anyone else. If you
+                      don't want to accept it, turn off borrowing and renting;
+                      you can still list the item for swap or gift
+                    </li>
+                    <li>
+                      Items valued over $2,000 can't be borrowed or rented yet.
+                      They can still be swapped or given away
+                    </li>
+                  </ul>
+                  <p className="font-medium text-gray-700">
+                    What it means if an item isn't returned
+                  </p>
+                  <p>
+                    The deposit is applied first. Only if an approved claim is
+                    above the deposit is the rest charged to the borrower's
+                    saved card, and the total never goes above this amount. If
+                    the item comes back, no one is charged.
+                  </p>
+                  {/* TODO(counsel review): recovery-limit wording below */}
+                  <p className="text-sm" data-testid="faq-recovery-limit">
+                    Recovery is limited to the approved loss, up to the maximum
+                    charge shown at listing. ShareSwap doesn't cover losses
+                    beyond what's recovered from the borrower.
                   </p>
                 </AccordionContent>
               </AccordionItem>

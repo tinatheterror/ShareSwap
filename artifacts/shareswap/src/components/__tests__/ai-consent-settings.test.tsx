@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const FEATURES = {
   provider: "OpenAI",
   features: [
-    { key: "smartscan", title: "ShareScan", purpose: "Identifies an item from photos.", shared: "The item photos you give ShareScan.", notShared: "n", withoutConsent: "ShareScan is unavailable.", fallback: "unavailable" },
+    { key: "ai_listings", title: "AI for listings", purpose: "Fills in listings and values items.", shared: "The item photos you give ShareScan.", notShared: "n", withoutConsent: "ShareScan is off and borrowing and renting are unavailable.", fallback: "unavailable" },
     { key: "category_suggestion", title: "Category suggestion", purpose: "Suggests a category.", shared: "The item name you type.", notShared: "n", withoutConsent: "No category is suggested.", fallback: "unavailable" },
   ],
 };
@@ -18,7 +18,7 @@ vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({ data: FEATURES }) }
 import { AiConsentSettings } from "../ai-consent-settings";
 
 beforeEach(() => {
-  mocks.user = { id: 1, aiConsents: ["smartscan"] };
+  mocks.user = { id: 1, aiConsents: ["ai_listings"] };
   mocks.apiRequest.mockReset().mockResolvedValue({ ok: true });
   mocks.invalidateQueries.mockReset();
   mocks.toast.mockReset();
@@ -28,7 +28,7 @@ afterEach(cleanup);
 describe("Settings > AI features", () => {
   it("shows one switch per feature, on only for those agreed to, with what is sent and what happens when off", () => {
     render(<AiConsentSettings />);
-    expect(screen.getByTestId("ai-consent-switch-smartscan").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("ai-consent-switch-ai_listings").getAttribute("aria-checked")).toBe("true");
     expect(screen.getByTestId("ai-consent-switch-category_suggestion").getAttribute("aria-checked")).toBe("false");
     expect(screen.getByTestId("ai-consent-settings").textContent).toContain("The item name you type.");
     expect(screen.getByTestId("ai-consent-settings").textContent).toContain("No category is suggested.");
@@ -39,8 +39,8 @@ describe("Settings > AI features", () => {
     fireEvent.click(screen.getByTestId("ai-consent-switch-category_suggestion"));
     await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledWith("POST", "/api/ai-consent", { feature: "category_suggestion" }));
     await waitFor(() => expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["/api/user"] }));
-    fireEvent.click(screen.getByTestId("ai-consent-switch-smartscan"));
-    await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledWith("DELETE", "/api/ai-consent/smartscan"));
+    fireEvent.click(screen.getByTestId("ai-consent-switch-ai_listings"));
+    await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledWith("DELETE", "/api/ai-consent/ai_listings"));
   });
 
   it("says so when the server refuses", async () => {

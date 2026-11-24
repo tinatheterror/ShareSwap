@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { apiGet, apiRequest, photoUrl } from "@/lib/api";
 import { NotificationBell } from "@/components/NotificationBell";
+import { useAiConsent } from "@/components/AiConsent";
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
@@ -36,7 +37,7 @@ const ORIGINAL_VALUES = [
   "Under $50",
   "$50–$199",
   "$200–$499",
-  "$500–$2,000",
+  "$500+",
 ] as const;
 
 type ShareMode = "isLendable" | "isSwappable" | "isRentable" | "isGift";
@@ -62,6 +63,7 @@ interface ItemDetail {
   isRentable?: boolean;
   isSwappable?: boolean;
   isGift?: boolean;
+  replacementValue?: number | null;
 }
 
 // ─── Screen ─────────────────────────────────────────────────────────────────
@@ -72,6 +74,7 @@ export default function EditItemScreen() {
   const insets = useSafeAreaInsets();
   const colors = useColors();
   const queryClient = useQueryClient();
+  const { ensureAiConsent } = useAiConsent();
 
   // Form state
   const [name, setName] = useState("");
@@ -118,7 +121,12 @@ export default function EditItemScreen() {
     }
   }, [item, initialized]);
 
-  function toggleMode(key: ShareMode) {
+  // Turning on borrow or rent for an item with no value yet has the AI value it (the server asks first): the owner agrees to that here.
+  // "Not now" leaves it off. Swap and gift never need it.
+  async function toggleMode(key: ShareMode) {
+    if ((key === "isLendable" || key === "isRentable") && !modes[key] && !item?.replacementValue) {
+      if (!(await ensureAiConsent("ai_listings"))) return;
+    }
     setModes((prev) => ({ ...prev, [key]: !prev[key] }));
   }
 
@@ -190,11 +198,16 @@ export default function EditItemScreen() {
       const res = await apiRequest("PATCH", `/api/items/${id}`, formData);
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (saved: { borrowRentPending?: boolean } | undefined) => {
       queryClient.invalidateQueries({ queryKey: ["/api/my-items"] });
       queryClient.invalidateQueries({ queryKey: [`/api/items/${id}`] });
       queryClient.invalidateQueries({ queryKey: ["/api/items"] });
-      Alert.alert("Saved!", "Your item has been updated.", [
+      Alert.alert(
+        "Saved!",
+        saved?.borrowRentPending
+          ? "Your item has been updated. We can't estimate its value right now, so borrowing and renting stay off. We'll let you know when it's been valued."
+          : "Your item has been updated.",
+        [
         { text: "OK", onPress: () => router.back() },
       ]);
     },

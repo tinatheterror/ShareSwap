@@ -20,12 +20,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SwapFairnessSummary } from "@/components/SwapFairnessSummary";
 import { useColors } from "@/hooks/useColors";
 import { apiGet, photoUrl } from "@/lib/api";
+import { shareCoinsForTier, usePricingBands } from "@/lib/pricing-bands";
 
 // ── Swap calculator (mirrors web lib) ─────────────────────────────────────────
-const TIER_SC: Record<number, number> = { 1: 5, 2: 10, 3: 20, 4: 40 };
 export const MAX_SWAP_OFFSET = 20;
-export function getTierSC(tier?: number | null): number {
-  return TIER_SC[tier ?? 2] ?? 10;
+/**
+ * What a ShareCoin tier is worth, from the server's table (GET /api/pricing-bands). The app keeps no table of its own: `sc` is null for
+ * every tier until the numbers have loaded, and `ready` says whether they have.
+ */
+export function useTierSC(): { sc: (tier?: number | null) => number | null; ready: boolean } {
+  const bands = usePricingBands();
+  return { sc: (tier) => shareCoinsForTier(bands, tier ?? 2), ready: !!bands };
 }
 export function calcSwap(yourSC: number, theirSC: number) {
   const offset = Math.abs(yourSC - theirSC);
@@ -130,18 +135,20 @@ export function SwapInventorySelector({ targetItem, isOpen, onClose, onConfirm }
   const visibleOwnerItems = showAllOwner ? ownerExtraItems : ownerExtraItems.slice(0, 5);
 
   const ownerName = targetItem.ownerName?.trim() || "The owner";
-  const targetSC = getTierSC(targetItem.tier);
+  const { sc: tierSC, ready: tiersReady } = useTierSC();
+  const scText = (tier?: number | null) => (tierSC(tier) ?? "—");
+  const targetSC = tierSC(targetItem.tier) ?? 0;
   const yourSC = selectedItemIds.reduce((sum, id) => {
     const item = swappableItems.find((i) => i.id === id);
-    return sum + getTierSC(item?.tier);
+    return sum + (tierSC(item?.tier) ?? 0);
   }, 0);
   const ownerExtraSC = selectedOwnerItemIds.reduce((sum, id) => {
     const item = ownerExtraItems.find((i) => i.id === id);
-    return sum + getTierSC(item?.tier);
+    return sum + (tierSC(item?.tier) ?? 0);
   }, 0);
   const theirSC = targetSC + ownerExtraSC;
   const valuation = calcSwap(yourSC, theirSC);
-  const canContinue = selectedItemIds.length > 0 && !valuation.exceedsMax;
+  const canContinue = tiersReady && selectedItemIds.length > 0 && !valuation.exceedsMax;
   const anySelected = selectedItemIds.length > 0 || selectedOwnerItemIds.length > 0;
 
   // ── Item card dimensions (3-col grid) ────────────────────────────────────
@@ -315,7 +322,7 @@ export function SwapInventorySelector({ targetItem, isOpen, onClose, onConfirm }
                             <View style={s.cardScRow}>
                               <Coins size={9} color={colors.mutedForeground} strokeWidth={2} />
                               <Text style={[s.cardSc, { color: colors.mutedForeground }]}>
-                                {getTierSC(item.tier)} ShareCoins
+                                {scText(item.tier)} ShareCoins
                               </Text>
                             </View>
                           </View>
@@ -450,7 +457,7 @@ export function SwapInventorySelector({ targetItem, isOpen, onClose, onConfirm }
                             <View style={s.cardScRow}>
                               <Coins size={9} color={colors.mutedForeground} strokeWidth={2} />
                               <Text style={[s.cardSc, { color: colors.mutedForeground }]}>
-                                {getTierSC(item.tier)} ShareCoins
+                                {scText(item.tier)} ShareCoins
                               </Text>
                             </View>
                           </View>
@@ -480,7 +487,7 @@ export function SwapInventorySelector({ targetItem, isOpen, onClose, onConfirm }
               )}
 
               {/* ── Fairness summary ── */}
-              {anySelected && (
+              {anySelected && tiersReady && (
                 <SwapFairnessSummary yourSC={yourSC} theirSC={theirSC} valuation={valuation} maxOffset={MAX_SWAP_OFFSET} otherName={ownerName} />
               )}
 
@@ -542,8 +549,8 @@ export function SwapInventorySelector({ targetItem, isOpen, onClose, onConfirm }
           const offerItems = swappableItems.filter(i => selectedItemIds.includes(i.id));
           const extraOwnerItems = ownerExtraItems.filter(i => selectedOwnerItemIds.includes(i.id));
           const theirItems = [targetItem as SwapItem, ...extraOwnerItems];
-          const offerSC = offerItems.reduce((s, i) => s + getTierSC(i.tier), 0);
-          const theirSC2 = theirItems.reduce((s, i) => s + getTierSC(i.tier), 0);
+          const offerSC = offerItems.reduce((s, i) => s + (tierSC(i.tier) ?? 0), 0);
+          const theirSC2 = theirItems.reduce((s, i) => s + (tierSC(i.tier) ?? 0), 0);
           const v2 = calcSwap(offerSC, theirSC2);
           const multiItem = offerItems.length > 1;
 
@@ -593,7 +600,7 @@ export function SwapInventorySelector({ targetItem, isOpen, onClose, onConfirm }
                               </Text>
                               <View style={s.summaryScRow}>
                                 <Coins size={10} color="#0BB88C" strokeWidth={2} />
-                                <Text style={s.summaryScText}>{getTierSC(oi.tier)}</Text>
+                                <Text style={s.summaryScText}>{scText(oi.tier)}</Text>
                               </View>
                             </View>
                           </View>
@@ -621,7 +628,7 @@ export function SwapInventorySelector({ targetItem, isOpen, onClose, onConfirm }
                               </Text>
                               <View style={s.summaryScRow}>
                                 <Coins size={10} color="#0BB88C" strokeWidth={2} />
-                                <Text style={s.summaryScText}>{getTierSC(ti.tier)}</Text>
+                                <Text style={s.summaryScText}>{scText(ti.tier)}</Text>
                               </View>
                             </View>
                           </View>

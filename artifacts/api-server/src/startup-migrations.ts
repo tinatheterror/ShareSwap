@@ -552,6 +552,24 @@ export async function ensureNonReturnRecoveryColumns() {
   }
 }
 
+const ITEM_VALUATION_FILE = "lib/db/scripts/0039_item_valuation.sql";
+
+/** items.valuation, valuation_source and valuation_currency, item_requests.max_liability_currency (0039). Item queries select every column, so a missing one would fail them; the file is idempotent. */
+export async function ensureItemValuationColumns() {
+  const { rows } = await pool.query(
+    `SELECT count(*)::int AS present FROM information_schema.columns
+      WHERE table_schema = current_schema()
+        AND ((table_name = 'items' AND column_name IN ('valuation', 'valuation_source', 'valuation_currency'))
+          OR (table_name = 'item_requests' AND column_name = 'max_liability_currency'))`,
+  );
+  if (rows[0]?.present === 4) return;
+  try {
+    await runMigrationFile(ITEM_VALUATION_FILE);
+  } catch (err) {
+    if ((err as { code?: string }).code !== "42701") throw err;
+  }
+}
+
 export async function applyStartupMigrations() {
   for (const relativePath of migrationRelativePaths) {
     await runMigrationFile(relativePath);
@@ -560,6 +578,7 @@ export async function applyStartupMigrations() {
   await ensurePaymentCurrencyColumn();
   await ensureHandoffPinLockoutColumn();
   await ensureNonReturnRecoveryColumns();
+  await ensureItemValuationColumns();
   await ensureContentSafeguards();
   await ensureWishlistHiddenAt();
   await ensureTermsAcceptanceColumns();

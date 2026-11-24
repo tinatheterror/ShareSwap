@@ -120,7 +120,7 @@ export function AiConsentProvider({ children }: { children: ReactNode }) {
               )}
               <DialogFooter className="gap-2">
                 <Button variant="outline" onClick={() => settle(false)} disabled={saving} data-testid="ai-consent-decline">Not now</Button>
-                <Button onClick={allow} disabled={saving} data-testid="ai-consent-allow">{saving ? "Saving…" : `Allow and continue`}</Button>
+                <Button onClick={allow} disabled={saving} data-testid="ai-consent-allow">{saving ? "Saving…" : "Continue"}</Button>
               </DialogFooter>
             </>
           )}

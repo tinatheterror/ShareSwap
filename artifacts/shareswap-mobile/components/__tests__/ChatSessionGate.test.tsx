@@ -79,6 +79,8 @@ jest.mock("lucide-react-native", () => {
 jest.mock("@/components/InsufficientShareCoinsModal", () => ({
   InsufficientShareCoinsModal: () => null,
 }));
+// The server's public numbers (ShareCoin tiers) are not a private chat query.
+jest.mock("@/lib/pricing-bands", () => ({ ...jest.requireActual("@/lib/pricing-bands-core"), usePricingBands: () => null }));
 jest.mock("@/components/PayDepositSheet", () => ({ PayDepositSheet: () => null }));
 jest.mock("@/components/PayRentalSheet", () => ({ PayRentalSheet: () => null }));
 jest.mock("@/components/HandoffSheet", () => ({ HandoffSheet: () => null }));

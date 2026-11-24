@@ -6,7 +6,7 @@ let mockUser: Record<string, unknown> | null = null;
 const FEATURES = {
   provider: "OpenAI",
   features: [
-    { key: "smartscan", title: "ShareScan", purpose: "Identifies an item.", shared: "The item photos you give ShareScan.", notShared: "n", withoutConsent: "ShareScan is unavailable.", fallback: "unavailable" },
+    { key: "ai_listings", title: "AI for listings", purpose: "Fills in a listing and estimates its replacement value.", shared: "Up to 3 item photos.", notShared: "n", withoutConsent: "ShareScan is off and borrowing and renting are unavailable.", fallback: "unavailable" },
     { key: "category_suggestion", title: "Category suggestion", purpose: "Suggests a category.", shared: "The item name you type.", notShared: "n", withoutConsent: "No category is suggested.", fallback: "unavailable" },
   ],
 };
@@ -35,7 +35,7 @@ async function mount() {
 }
 
 beforeEach(() => {
-  mockUser = { id: 1, aiConsents: ["smartscan"] };
+  mockUser = { id: 1, aiConsents: ["ai_listings"] };
   (apiPost as jest.Mock).mockReset().mockResolvedValue({});
   (apiDelete as jest.Mock).mockReset().mockResolvedValue({});
   mockRefetchUser.mockClear();
@@ -43,7 +43,7 @@ beforeEach(() => {
 
 test("one switch per feature, on only for those agreed to, with what is sent and what happens when off", async () => {
   const tree = await mount();
-  expect(find(tree, "ai-consent-switch-smartscan").props.value).toBe(true);
+  expect(find(tree, "ai-consent-switch-ai_listings").props.value).toBe(true);
   expect(find(tree, "ai-consent-switch-category_suggestion").props.value).toBe(false);
   const text = JSON.stringify(tree.toJSON());
   expect(text).toContain("The item name you type.");
@@ -54,8 +54,8 @@ test("on records consent, off withdraws it, and the user is reloaded each time",
   const tree = await mount();
   await act(async () => { find(tree, "ai-consent-switch-category_suggestion").props.onValueChange(true); });
   expect(apiPost).toHaveBeenCalledWith("/api/ai-consent", { feature: "category_suggestion" });
-  await act(async () => { find(tree, "ai-consent-switch-smartscan").props.onValueChange(false); });
-  expect(apiDelete).toHaveBeenCalledWith("/api/ai-consent/smartscan");
+  await act(async () => { find(tree, "ai-consent-switch-ai_listings").props.onValueChange(false); });
+  expect(apiDelete).toHaveBeenCalledWith("/api/ai-consent/ai_listings");
   expect(mockRefetchUser).toHaveBeenCalledTimes(2);
 });
 

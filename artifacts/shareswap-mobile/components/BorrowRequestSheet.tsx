@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/context/AuthContext";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
+import { usePricingBands, type PricingBands } from "@/lib/pricing-bands";
 import { holdTitle, holdPendingNote, holdReleaseExplainer, NOT_CHARGED_UNLESS_CLAIM } from "@/lib/depositCopy";
 
 
@@ -29,9 +30,10 @@ interface DepositCalc {
   finalDeposit: number;
 }
 
-function calcDeposit(tier: number, originalValue: string, trustScore: number): DepositCalc {
-  const { baseDeposit, discountPercentage, finalDeposit } = calculateSecurityDeposit(tier, originalValue, trustScore);
-  return { baseDeposit, discountPercentage, finalDeposit };
+function calcDeposit(bands: PricingBands | null, trustScore: number, replacementValue?: number | null): DepositCalc | null {
+  // The item's replacement value (its maximum charge) and that value's deposit band set the deposit, from the server's numbers.
+  const calc = calculateSecurityDeposit(bands, Number(replacementValue), trustScore);
+  return calc ? { baseDeposit: calc.baseDeposit, discountPercentage: calc.discountPercentage, finalDeposit: calc.finalDeposit } : null;
 }
 
 function hasValidReplacementValue(val: any): boolean {
@@ -258,13 +260,12 @@ export function BorrowRequestSheet({ targetItem, isOpen, onClose, onConfirm }: P
     : weeklyPrice;
 
   const trustScore = (user as any)?.trustScore ?? 0;
-  const depositCalc = calcDeposit(
-    targetItem.tier ?? 2,
-    targetItem.originalValue ?? "$50–$199",
-    trustScore,
-  );
-  const hasDeposit = hasValidReplacementValue(targetItem.replacementValue);
-  const processingFee = (depositCalc.finalDeposit * 0.03).toFixed(2);
+  const bands = usePricingBands();
+  const quoted = calcDeposit(bands, trustScore, targetItem.replacementValue);
+  const depositCalc: DepositCalc = quoted ?? { baseDeposit: 0, discountPercentage: 0, finalDeposit: 0 };
+  // The deposit is shown only once the server's numbers have loaded.
+  const hasDeposit = hasValidReplacementValue(targetItem.replacementValue) && !!quoted;
+  const processingFee = (depositCalc.finalDeposit * (bands?.processingFeeRate ?? 0)).toFixed(2);
   const targetName = targetItem.name ?? (targetItem as any).title ?? "Item";
 
   // ── Submit ─────────────────────────────────────────────────────────────────

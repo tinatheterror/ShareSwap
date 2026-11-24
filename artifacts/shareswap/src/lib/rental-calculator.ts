@@ -1,26 +1,9 @@
 import { formatMoney } from "./money";
+import { depositBandFor, getPricingBands, type PricingBands } from "./pricing-bands";
 
-// Rental Rate and Security Deposit Calculator
-
-// Category-based weekly rental rate percentages (of item value)
-const CATEGORY_RENTAL_RATES: Record<string, number> = {
-  "Baby & Kids": 0.05,
-  "Electronics": 0.07,
-  "Tools & Equipment": 0.06,
-  "Home & Kitchen": 0.05,
-  "Clothing & Accessories": 0.08,
-  "Hobbies & Collectibles": 0.04,
-};
-
-const DEFAULT_RENTAL_RATE = 0.05;
-
-// Tier-based rental security deposit percentages
-const TIER_RENTAL_DEPOSIT_PERCENTAGES: Record<number, number> = {
-  1: 0.25,
-  2: 0.30,
-  3: 0.35,
-  4: 0.40,
-};
+// Rental Rate and Security Deposit Calculator. The category rates, deposit bands, floors and long-rental discounts all come from the
+// server (GET /api/pricing-bands, via lib/pricing-bands.ts); nothing is written down here. They return null until the tables have
+// loaded, and the screens show a dash. The server still works out every amount that is charged.
 
 export interface RentalRateCalculation {
   weeklyRate: number;
@@ -32,39 +15,32 @@ export interface RentalRateCalculation {
 export interface RentalDepositCalculation {
   deposit: number;
   depositPercentage: number;
-  tier: number;
   itemValue: number;
 }
 
+/** The weekly rate an item worth `itemValue` (its replacement value) starts at, by category. */
 export function calculateRentalRate(
   itemValue: number,
-  category: string
-): RentalRateCalculation {
-  const categoryPercentage = CATEGORY_RENTAL_RATES[category] || DEFAULT_RENTAL_RATE;
-  const weeklyRate = Math.max(3, Math.round(itemValue * categoryPercentage));
+  category: string | null | undefined,
+  bands: PricingBands | null = getPricingBands(),
+): RentalRateCalculation | null {
+  if (!bands || !(itemValue > 0)) return null;
+  const rate = bands.categoryRentalRates[category || ""] ?? bands.defaultRentalRate;
+  const weeklyRate = Math.max(bands.floors.weeklyRate, Math.round(itemValue * rate));
   const dailyRate = Math.max(1, Math.round(weeklyRate / 7));
-
-  return {
-    weeklyRate,
-    dailyRate,
-    categoryPercentage: categoryPercentage * 100,
-    itemValue,
-  };
+  return { weeklyRate, dailyRate, categoryPercentage: rate * 100, itemValue };
 }
 
+/** The rental security deposit an item worth `itemValue` starts at: its deposit band's share, never more than the item is worth. */
 export function calculateRentalDeposit(
   itemValue: number,
-  tier: number
-): RentalDepositCalculation {
-  const depositPercentage = TIER_RENTAL_DEPOSIT_PERCENTAGES[tier] || 0.50;
-  const deposit = Math.max(10, Math.round(itemValue * depositPercentage));
-
-  return {
-    deposit,
-    depositPercentage: depositPercentage * 100,
-    tier,
-    itemValue,
-  };
+  bands: PricingBands | null = getPricingBands(),
+): RentalDepositCalculation | null {
+  if (!bands || !(itemValue > 0)) return null;
+  const band = depositBandFor(itemValue, bands);
+  if (!band) return null;
+  const deposit = Math.min(itemValue, Math.max(bands.floors.rentalDeposit, Math.round(itemValue * band.rentalDepositPercent)));
+  return { deposit, depositPercentage: band.rentalDepositPercent * 100, itemValue };
 }
 
 export function validateRentalRate(
@@ -125,14 +101,6 @@ export function formatCurrency(amount: number): string {
   return formatMoney(amount);
 }
 
-export function getCategoryRateInfo(category: string): { percentage: number; description: string } {
-  const rate = CATEGORY_RENTAL_RATES[category] || DEFAULT_RENTAL_RATE;
-  return {
-    percentage: rate * 100,
-    description: `${rate * 100}% of item value per week`,
-  };
-}
-
 // --- Duration-based discount calculator (dollar rentals only) ---
 
 export interface RentalPriceResult {
@@ -145,30 +113,22 @@ export interface RentalPriceResult {
   total: number;
 }
 
-export function getDiscountPct(days: number): number {
-  if (days >= 28) return 20;
-  if (days >= 14) return 10;
-  return 0;
+export function getDiscountPct(days: number, bands: PricingBands | null = getPricingBands()): number | null {
+  if (!bands) return null;
+  return bands.rentalDiscounts.find((d) => days >= d.minDays)?.percent ?? 0;
 }
 
-export function getDiscountLabel(days: number): string {
-  if (days >= 28) return "20% off — monthly rate";
-  if (days >= 14) return "10% off — multi-week";
-  return "";
+export function getDiscountLabel(days: number, bands: PricingBands | null = getPricingBands()): string {
+  return bands?.rentalDiscounts.find((d) => days >= d.minDays)?.label ?? "";
 }
 
-export function calculateRentalPrice(weeklyRate: number, rentalDays: number): RentalPriceResult {
+export function calculateRentalPrice(weeklyRate: number, rentalDays: number, bands: PricingBands | null = getPricingBands()): RentalPriceResult | null {
+  const discountPct = getDiscountPct(Math.max(1, rentalDays), bands);
+  if (discountPct === null) return null;
   const days = Math.max(1, rentalDays);
   const dailyRate = weeklyRate / 7;
   const subtotal = Math.round(dailyRate * days * 100) / 100;
-  const discountPct = getDiscountPct(days);
   const discountAmount = Math.round(subtotal * discountPct) / 100;
   const total = Math.round((subtotal - discountAmount) * 100) / 100;
   return { days, weeklyRate, dailyRate, subtotal, discountPct, discountAmount, total };
 }
-
-export const DISCOUNT_TIERS = [
-  { label: "Under 14 days", discountPct: 0 },
-  { label: "14–27 days (multi-week)", discountPct: 10 },
-  { label: "28+ days (monthly rate)", discountPct: 20 },
-];

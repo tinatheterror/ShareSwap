@@ -129,7 +129,9 @@ test("an email-only owner can list an item", async () => {
   const form = new FormData();
   form.set("name", `${UNIQUE}-listed`);
   form.set("description", "Listed by an owner with only a verified email");
-  form.set("isLendable", "true");
+  form.set("isSwappable", "true");
+  form.set("condition", "Good");
+  form.set("originalValue", "Under $50");
   const response = await owner.post("/api/items", form);
   assert.equal(response.status, 201, await response.clone().text());
   const body = (await response.json()) as { id: number };

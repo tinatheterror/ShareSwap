@@ -21,7 +21,8 @@ import {
   Check,
   Coins,
 } from "lucide-react";
-import { getTierShareCoins, calculateMultiSwap, MAX_SWAP_OFFSET } from "@/lib/swap-calculator";
+import { getTierShareCoins, sumTierShareCoins, calculateMultiSwap, MAX_SWAP_OFFSET } from "@/lib/swap-calculator";
+import { usePricingBands, type PricingBands } from "@/lib/pricing-bands";
 
 interface SwapItem {
   id: number;
@@ -76,11 +77,13 @@ interface SwapCounterModalProps {
   }) => void;
 }
 
-function getTotalSC(itemIds: number[], allItems: SwapItem[]): number {
-  return itemIds.reduce((sum, id) => {
+/** The ShareCoin total of the selected items from the server's tier table, or null until that table has loaded. */
+function getTotalSC(itemIds: number[], allItems: SwapItem[], bands: PricingBands | null): number | null {
+  const tiers = itemIds.flatMap((id) => {
     const item = allItems.find((i) => i.id === id);
-    return sum + (item ? getTierShareCoins(item.tier ?? 1) : 0);
-  }, 0);
+    return item ? [item.tier ?? 1] : [];
+  });
+  return sumTierShareCoins(tiers, bands);
 }
 
 function ItemCard({
@@ -94,7 +97,8 @@ function ItemCard({
   onToggle: (id: number) => void;
   variant?: "mine" | "theirs";
 }) {
-  const sc = getTierShareCoins(item.tier ?? 1);
+  const bands = usePricingBands();
+  const sc = getTierShareCoins(item.tier ?? 1, bands) ?? "—";
   const photo = item.photos?.[0];
 
   const selectedCls =
@@ -194,6 +198,7 @@ export function SwapCounterModal({
   isPending,
   onSubmit,
 }: SwapCounterModalProps) {
+  const bands = usePricingBands(); // the server's ShareCoin tier table (re-renders this modal when it loads)
   const partnerUserId = isOwner ? request.requester.id : request.item.ownerId;
   const isResponse = !isOwner;
 
@@ -262,7 +267,7 @@ export function SwapCounterModal({
   const carried = (items: Array<{ id: number; name: string; photos?: string[]; tier?: number | null }> | undefined, ownerId: number): SwapItem[] =>
     (items ?? []).map((i) => ({
       id: i.id, name: i.name, photos: i.photos ?? [], tier: i.tier ?? 2,
-      shareCoinPrice: String(getTierShareCoins(i.tier ?? 2)), originalValue: "", ownerId,
+      shareCoinPrice: String(getTierShareCoins(i.tier ?? 2, bands) ?? ""), originalValue: "", ownerId,
     }));
   const withCarried = (list: SwapItem[], extra: SwapItem[]): SwapItem[] => [
     ...list,
@@ -310,7 +315,7 @@ export function SwapCounterModal({
     map.set(request.item.id, { id: request.item.id, name: request.item.name, photos: request.item.photos, tier: request.item.tier, shareCoinPrice: request.item.shareCoinPrice, originalValue: request.item.originalValue, ownerId: request.item.ownerId });
     (request.swapOfferedItems ?? []).forEach(oi => {
       if (!map.has(oi.id)) {
-        map.set(oi.id, { id: oi.id, name: oi.name, photos: oi.photos, tier: oi.tier ?? 2, shareCoinPrice: String(getTierShareCoins(oi.tier ?? 2)), originalValue: "", ownerId: 0 });
+        map.set(oi.id, { id: oi.id, name: oi.name, photos: oi.photos, tier: oi.tier ?? 2, shareCoinPrice: String(getTierShareCoins(oi.tier ?? 2, bands) ?? ""), originalValue: "", ownerId: 0 });
       }
     });
     return map;
@@ -325,15 +330,19 @@ export function SwapCounterModal({
     return result;
   }, [ownerPanelItems, requesterPanelItems, knownItemsMap]);
 
-  const ownerSC = getTotalSC(ownerItemIds, allKnownItems);
-  const requesterSC = getTotalSC(requesterItemIds, allKnownItems);
+  const ownerSCOrNull = getTotalSC(ownerItemIds, allKnownItems, bands);
+  const requesterSCOrNull = getTotalSC(requesterItemIds, allKnownItems, bands);
+  const totalsReady = ownerSCOrNull !== null && requesterSCOrNull !== null;
+  const ownerSC = ownerSCOrNull ?? 0;
+  const requesterSC = requesterSCOrNull ?? 0;
 
   // Always compute valuation from the current user's perspective
   const mySC = isOwner ? ownerSC : requesterSC;
   const theirSC = isOwner ? requesterSC : ownerSC;
   const valuation = calculateMultiSwap(mySC, theirSC);
 
-  const bothSidesSelected = ownerItemIds.length > 0 && requesterItemIds.length > 0 && (ownerSC > 0 || requesterSC > 0);
+  // Nothing is shown or allowed until the server's tier table has loaded.
+  const bothSidesSelected = totalsReady && ownerItemIds.length > 0 && requesterItemIds.length > 0 && (ownerSC > 0 || requesterSC > 0);
   const isCompatible = bothSidesSelected && !valuation.exceedsMax;
 
   const toggleOwnerItem = useCallback((id: number) => {

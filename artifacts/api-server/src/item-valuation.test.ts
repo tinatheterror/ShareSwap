@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { pool } from "@workspace/db";
+import sharp from "sharp";
 import { afterEach, beforeEach, test } from "node:test";
 import {
   AI_VALUATIONS_PER_HOUR,
@@ -12,7 +14,6 @@ import {
   parseAiEstimate,
   resetValuationGuardsForTests,
   roundMaxCharge,
-  valuationCacheKey,
   sanityCheckAgainstCatalog,
   signValuationSnapshot,
   SNAPSHOT_TTL_MS,
@@ -26,6 +27,7 @@ import {
   type ValuationOutcome,
 } from "./item-valuation.js";
 import { clearSavedValuationsForTests, logValuation, valueForListing, valueItemCached, ValuationBudgetError } from "./valuation-service.js";
+import { photoHash, samePhoto, samePhotos } from "./photo-hash.js";
 import {
   borrowDepositBase, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, depositBandForValue, pricingBandsPayload, rentalDiscountPercent,
 } from "./deposit-bands.js";
@@ -151,7 +153,7 @@ test("the same item gets the same maximum charge however the AI's range wobbles 
 test("the prompt asks for a price range and no single estimate, and sends the condition", () => {
   const prompt = buildValuationPrompt({ ...base, condition: "New / Like New", conditionRating: 10 }, { webSearch: false });
   assert.match(prompt, /Condition \(owner\): "New \/ Like New, 10\/10"/);
-  assert.match(prompt, /range for that condition/);
+  assert.match(prompt, /price range to replace this exact item in this condition in Canada today, based on current resale prices \(e\.g\. Poshmark, Facebook Marketplace, eBay\.ca\) for the same brand\/model\/condition/);
   assert.ok(!/best single estimate/.test(prompt));
   assert.ok(!VALUATION_JSON_SCHEMA.required.includes("estimate" as never));
   assert.ok(VALUATION_JSON_SCHEMA.required.includes("usedPriceRange"));
@@ -367,22 +369,154 @@ test("a person can start only so many AI valuations an hour; unavailable AI is p
 
 // ── the saved answer ──────────────────────────────────────────────────────────
 
-test("the same photos and details always get the first answer, even from a new person or after a restart; a changed condition or photo does not", async () => {
-  const photos = ["data:image/jpeg;base64,AAAA"];
-  const input: ValuationInput = { ...base, name: "alo crewneck", brand: "Alo", condition: "New / Like New", conditionRating: 10, photos };
+/** A picture with some structure, as a data URL. `variant` changes what is in it; `quality`/`width` re-compress and resize the same picture. */
+async function picture(variant: number, options: { quality?: number; width?: number; trim?: number } = {}): Promise<string> {
+  const size = 240;
+  const raw = Buffer.alloc(size * size * 3);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const block = (Math.floor(x / 40) * 7 + Math.floor(y / 40) * 13 + variant * 5) % 6;
+      const shade = 40 + block * 35 + ((x * 3 + y + variant * 11) % 9);
+      const at = (y * size + x) * 3;
+      raw[at] = shade; raw[at + 1] = (shade + variant * 20) % 256; raw[at + 2] = (shade * 2) % 256;
+    }
+  }
+  let image = sharp(raw, { raw: { width: size, height: size, channels: 3 } });
+  if (options.trim) image = image.extract({ left: options.trim, top: options.trim, width: size - options.trim * 2, height: size - options.trim * 2 });
+  if (options.width) image = image.resize(options.width);
+  const bytes = await image.jpeg({ quality: options.quality ?? 90 }).toBuffer();
+  return `data:image/jpeg;base64,${bytes.toString("base64")}`;
+}
+
+const crewneck: ValuationInput = { ...base, name: "alo crewneck", brand: "Alo", description: "Soft crewneck", condition: "New / Like New", conditionRating: 10, category: "Clothing & Accessories", itemType: "Clothing & Accessories", country: "Canada" };
+
+test("a re-compressed, resized, trimmed or re-picked photo is the same photo: the saved answer is used and the AI is not asked", async () => {
+  const original = await picture(1);
   const first = scripted(answer({ usedPriceRange: { low: 85, high: 105 } }));
-  const a = await valueItemCached(input, { config, model: first.model });
-  const second = scripted(answer({ usedPriceRange: { low: 100, high: 160 } }));
-  assert.equal((await valueItemCached(input, { config, model: second.model })).value, a.value);
-  assert.equal(second.calls.length, 0, "answered from memory");
-  resetValuationGuardsForTests(); // a restart: only the table is left
-  assert.equal((await valueItemCached(input, { config, model: second.model })).value, a.value);
-  assert.equal(second.calls.length, 0, "answered from the saved table");
-  assert.equal((await valueForListing(99, input, { config, model: second.model })).outcome.value, a.value, "another person listing the same item");
-  assert.notEqual((await valueItemCached({ ...input, condition: "Good", conditionRating: 7 }, { config, model: second.model })).value, a.value);
-  assert.equal(second.calls.length, 1);
-  assert.notEqual(valuationCacheKey({ ...input, photos: ["data:image/jpeg;base64,BBBB"] }, config), valuationCacheKey(input, config));
-  assert.equal(valuationCacheKey(input, config), valuationCacheKey({ ...input, name: " ALO Crewneck " }, config), "case and spaces do not matter");
+  const a = await valueItemCached({ ...crewneck, photos: [original] }, { config, model: first.model, log: quiet });
+  assert.equal(a.value, 95);
+  const second = scripted(answer({ usedPriceRange: { low: 50, high: 60 } }));
+  for (const [label, photo] of [
+    ["re-compressed", await picture(1, { quality: 35 })],
+    ["resized", await picture(1, { width: 120 })],
+    ["trimmed a little", await picture(1, { trim: 6 })],
+    ["picked again", original],
+  ] as const) {
+    resetValuationGuardsForTests(); // memory forgotten: the saved table answers
+    const again = await valueItemCached({ ...crewneck, photos: [photo] }, { config, model: second.model, log: quiet });
+    assert.equal(again.value, 95, label);
+  }
+  assert.equal(second.calls.length, 0, "the AI was never asked again");
+});
+
+test("changing only the title, description, brand or ShareScan text is still the same item: the saved answer is used", async () => {
+  const photos = [await picture(2)];
+  const first = scripted(answer({ usedPriceRange: { low: 70, high: 100 } }));
+  const a = await valueItemCached({ ...crewneck, photos }, { config, model: first.model, log: quiet });
+  const second = scripted(answer({ usedPriceRange: { low: 20, high: 30 } }));
+  for (const text of [
+    { name: "Alo Accolade Crew Neck Pullover", description: "Light blue fleece, ribbed cuffs" },
+    { name: "alo crewneck sweatshirt", brand: "Alo Yoga", model: "Accolade", description: "" },
+    { originalValue: "$200–$499" },
+  ]) {
+    const again = await valueItemCached({ ...crewneck, ...text, photos }, { config, model: second.model, log: quiet });
+    assert.equal(again.value, a.value, JSON.stringify(text));
+  }
+  assert.equal(second.calls.length, 0);
+});
+
+test("a different photo, condition, category or country is a different item: the AI is asked again", async () => {
+  const photos = [await picture(3)];
+  const first = scripted(answer({ usedPriceRange: { low: 80, high: 100 } }));
+  await valueItemCached({ ...crewneck, photos }, { config, model: first.model, log: quiet });
+  assert.equal(first.calls.length, 1);
+  const changes: [string, Partial<ValuationInput>][] = [
+    ["a different photo", { photos: [await picture(9)] }],
+    ["a second photo added", { photos: [...photos, await picture(4)] }],
+    ["a different condition", { condition: "Good", conditionRating: 7 }],
+    ["a different category", { category: "Electronics", itemType: "Electronics" }],
+    ["a different country", { country: "United States" }],
+  ];
+  let expected = 1;
+  for (const [label, change] of changes) {
+    await valueItemCached({ ...crewneck, photos, ...change }, { config, model: first.model, log: quiet });
+    expected += 1;
+    assert.equal(first.calls.length, expected, label);
+  }
+});
+
+test("the saved answer is the AI's, so the confidence line, the fallback and rounding are applied to it again with the owner's own details", async () => {
+  const photos = [await picture(5)];
+  const sure = scripted(answer({ confidence: 0.7, usedPriceRange: { low: 60, high: 80 } }));
+  const normal = await valueItemCached({ ...crewneck, originalValue: "Under $50", photos }, { config, model: sure.model, log: quiet });
+  assert.equal(normal.valuationSource, "ai");
+  assert.equal(normal.value, 70);
+  // The same saved answer under a stricter confidence line is below it: the fallback, which follows the owner's own price range.
+  const strict = valuationConfig({ VALUATION_MIN_CONFIDENCE: "0.8" } as unknown as NodeJS.ProcessEnv);
+  const cheap = await valueItemCached({ ...crewneck, originalValue: "Under $50", photos }, { config: strict, model: sure.model, log: quiet });
+  const dear = await valueItemCached({ ...crewneck, originalValue: "$500+", photos }, { config: strict, model: sure.model, log: quiet });
+  assert.equal(sure.calls.length, 1, "the AI was asked once");
+  assert.equal(cheap.valuationSource, "fallback");
+  assert.equal(cheap.value, 25, "$25 x 0.9 = 22.50");
+  assert.equal(dear.value, 1150, "$1,250 x 0.9 = 1,125: the same AI answer, a different fallback");
+});
+
+test("a low-confidence answer is not saved: the next request asks the AI again, and a confident answer is then saved", async () => {
+  const photos = [await picture(6)];
+  const model = scripted(
+    answer({ confidence: 0.55, usedPriceRange: { low: 80, high: 120 } }),
+    answer({ confidence: 0.7, usedPriceRange: { low: 75, high: 110 } }),
+    answer({ confidence: 0.9, usedPriceRange: { low: 10, high: 20 } }),
+  );
+  const first = await valueItemCached({ ...crewneck, photos }, { config, model: model.model, log: quiet });
+  assert.equal(first.valuationSource, "fallback", "unsure: the fallback ($125 x 0.9, to the nearest $25)");
+  assert.equal(first.value, 125);
+  assert.equal(model.calls.length, 1);
+  const saved = await pool.query("SELECT count(*)::int AS n FROM valuation_cache");
+  assert.equal(saved.rows[0].n, 0, "nothing was saved");
+  resetValuationGuardsForTests();
+  const second = await valueItemCached({ ...crewneck, photos }, { config, model: model.model, log: quiet });
+  assert.equal(model.calls.length, 2, "asked again, not served the fallback");
+  assert.equal(second.valuationSource, "ai");
+  assert.equal(second.value, 95, "the middle of $75-$110 is $92.50, to the nearest $5");
+  const third = await valueItemCached({ ...crewneck, photos }, { config, model: model.model, log: quiet });
+  assert.equal(model.calls.length, 2, "the confident answer is saved and reused");
+  assert.equal(third.value, 95);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM valuation_cache")).rows[0].n, 1);
+  // Exactly at the line counts as confident.
+  const edge = scripted(answer({ confidence: 0.6, usedPriceRange: { low: 40, high: 60 } }));
+  await valueItemCached({ ...crewneck, photos: [await picture(8)] }, { config, model: edge.model, log: quiet });
+  await valueItemCached({ ...crewneck, photos: [await picture(8)] }, { config, model: edge.model, log: quiet });
+  assert.equal(edge.calls.length, 1);
+});
+
+test("without any usable photo the item's text identifies it, so different items are not mixed up", async () => {
+  const first = scripted(answer({ usedPriceRange: { low: 40, high: 60 } }));
+  const kettle = { ...crewneck, name: "kettle", brand: "Acme", photos: [] as string[] };
+  await valueItemCached(kettle, { config, model: first.model, log: quiet });
+  await valueItemCached({ ...kettle }, { config, model: first.model, log: quiet });
+  assert.equal(first.calls.length, 1, "the same text again is the same item");
+  await valueItemCached({ ...kettle, name: "toaster" }, { config, model: first.model, log: quiet });
+  assert.equal(first.calls.length, 2);
+});
+
+test("photo fingerprints: the same picture matches itself however it is saved, different pictures and plain colours do not, unreadable files match only themselves", async () => {
+  const hash = async (p: string) => photoHash(p);
+  const base1 = await hash(await picture(1));
+  assert.ok(samePhoto(base1, await hash(await picture(1, { quality: 30 }))));
+  assert.ok(samePhoto(base1, await hash(await picture(1, { width: 90 }))));
+  assert.ok(!samePhoto(base1, await hash(await picture(7))));
+  const red = await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 200, g: 20, b: 20 } } }).jpeg().toBuffer();
+  const blue = await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 20, g: 20, b: 200 } } }).jpeg().toBuffer();
+  const [hr, hb] = await Promise.all([red, blue].map((b) => hash(`data:image/jpeg;base64,${b.toString("base64")}`)));
+  assert.ok(!samePhoto(hr, hb), "two plain pictures of different colours are different");
+  const junk = await hash("data:image/jpeg;base64,AAAA");
+  assert.ok(junk.startsWith("x:"));
+  assert.ok(samePhoto(junk, await hash("data:image/jpeg;base64,AAAA")));
+  assert.ok(!samePhoto(junk, await hash("data:image/jpeg;base64,BBBB")));
+  assert.ok(samePhotos([base1, hr], [hr, base1]), "order does not matter");
+  assert.ok(!samePhotos([base1], [base1, hr]), "a different number of photos is a different set");
+  assert.ok(!samePhotos([], []), "no photos never match by photos alone");
 });
 
 test("every valuation logs one line with what explains the number, and no photos, names or people", async () => {
@@ -399,7 +533,10 @@ test("every valuation logs one line with what explains the number, and no photos
   const parsed = lines.map((l) => JSON.parse(l.replace(/^\[valuation\] /, "")));
   assert.deepEqual(parsed.map((p) => p.cacheHit), [false, "memory", "saved"]);
   assert.deepEqual(parsed.map((p) => p.itemId), [42, null, 42]);
-  assert.deepEqual(parsed[0], {
+  assert.equal(parsed[0].photoHashes.length, 1);
+  assert.equal(parsed[0].scope.length, 12);
+  const { photoHashes: _photoHashes, scope: _scope, ...rest } = parsed[0];
+  assert.deepEqual(rest, {
     via: "item-edit", itemId: 42, aiRange: { low: 75, high: 105 }, value: 90, currency: "CAD", confidence: 0.7, condition: "New / Like New",
     country: "Canada", valuationSource: "ai", fallbackReason: null, cacheHit: false, webSearchUsed: false,
   });

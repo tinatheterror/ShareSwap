@@ -67,9 +67,9 @@ export const DELETION_MANIFEST: Record<string, TableManifest> = {
   valuation_cache: {
     rows: "retain",
     retention: null,
-    note: "The saved answer of an AI item valuation, keyed by a hash of the photos and details. It holds the AI's estimate of an item, no name, email or photo, and is not tied to a user by a column.",
+    note: "The saved answer of an AI item valuation, found by short signatures of the item's photos plus its category, condition and country. It holds the AI's estimate of an item and those signatures (not the pictures), no name or email, and is not tied to a user by a column.",
     userColumns: [],
-    keep: ["key", "outcome", "created_at"],
+    keep: ["key", "scope", "image_signatures", "answer", "created_at"],
     anonymize: [],
     delete: [],
   },

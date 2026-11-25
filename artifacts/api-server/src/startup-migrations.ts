@@ -571,12 +571,17 @@ export async function ensureItemValuationColumns() {
 }
 
 const VALUATION_CACHE_FILE = "lib/db/scripts/0040_valuation_cache.sql";
+const VALUATION_CACHE_PHOTOS_FILE = "lib/db/scripts/0041_valuation_cache_photos.sql";
 
-/** valuation_cache (0040): the saved answers of AI valuations. Reads and writes of it are best-effort, but the table should exist; the file is idempotent. */
+/** valuation_cache (0040, 0041): the saved answers of AI valuations, matched by photo fingerprints. Reads and writes of it are best-effort, but the table should exist; both files are idempotent. */
 export async function ensureValuationCacheTable() {
   const { rows } = await pool.query(`SELECT to_regclass('valuation_cache') IS NOT NULL AS present`);
-  if (rows[0]?.present) return;
-  await runMigrationFile(VALUATION_CACHE_FILE);
+  if (!rows[0]?.present) await runMigrationFile(VALUATION_CACHE_FILE);
+  const columns = await pool.query(
+    `SELECT count(*)::int AS present FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'valuation_cache' AND column_name IN ('scope', 'image_signatures', 'answer')`,
+  );
+  if (columns.rows[0]?.present !== 3) await runMigrationFile(VALUATION_CACHE_PHOTOS_FILE);
 }
 
 export async function applyStartupMigrations() {

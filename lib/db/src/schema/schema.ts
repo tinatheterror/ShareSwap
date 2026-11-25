@@ -1000,12 +1000,17 @@ export const aiConsents = pgTable("ai_consents", {
 }));
 
 // The saved answer of an AI item valuation, keyed by a hash of the photos, details, condition and country, so the same item listed again
-// gets the same value (0040). Holds only the AI's estimate, nothing about a person.
+// gets the same value (0040, 0041). Holds only the AI's estimate and short fingerprints of the photos, nothing about a person.
 export const valuationCache = pgTable("valuation_cache", {
   key: text("key").primaryKey(),
-  outcome: jsonb("outcome").notNull(),
+  // The item's category, condition, country and the AI settings, hashed; the photos' fingerprints are compared inside it (0041).
+  scope: text("scope").notNull(),
+  imageSignatures: text("image_signatures").array().notNull(),
+  answer: jsonb("answer").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+}, (table) => ({
+  scopeIdx: index("valuation_cache_scope_idx").on(table.scope, table.createdAt),
+}));
 
 // Explicit consent to ID and face data being collected for identity verification, with the version of the text agreed to (0029).
 export const biometricConsents = pgTable("biometric_consents", {

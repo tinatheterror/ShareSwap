@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
+import { photoHashes } from "./photo-hash";
 import path from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import { db, items, notifications, pool } from "@workspace/db";
@@ -7,9 +9,9 @@ import { hasAiConsent } from "./ai-consent";
 import { sendPushToUser } from "./push-notifications";
 import { getFromStorage } from "./storage";
 import {
-  cachedValuation, canAutoReestimate, exceedsBorrowRentCap, rememberValuation, signValuationSnapshot, takeAiValuationBudget,
-  valueItem, valuationCacheKey, valuationConfig, VALUATION_CONSENT_FEATURE, ValuationUnavailableError, verifyValuationSnapshot,
-  type ValuationConfig, type ValuationInput, type ValuationModel, type ValuationOutcome,
+  askAiAboutItem, cachedAiAnswer, canAutoReestimate, completeValuation, exceedsBorrowRentCap, rememberAiAnswer, sameSavedPhotos, signValuationSnapshot,
+  takeAiValuationBudget, valuationCacheScope, valuationConfig, VALUATION_CONSENT_FEATURE, ValuationUnavailableError, verifyValuationSnapshot,
+  type AiAnswer, type ValuationConfig, type ValuationInput, type ValuationModel, type ValuationOutcome,
 } from "./item-valuation";
 import { capDepositAtValue } from "./deposit-bands";
 
@@ -26,7 +28,8 @@ export type ValuationLogContext = { itemId?: number | null; via: "preview" | "pe
 
 /**
  * One line per valuation, so a surprising maximum charge can be traced. Only what is needed to explain the number: no photos, name,
- * description, brand text or person. `cacheHit` says whether the AI was asked at all ("memory" and "saved" mean it was not).
+ * description, brand text or person. `cacheHit` says whether the AI was asked at all ("memory" and "saved" mean it was not);
+ * `photoHashes` are the photos' fingerprints (a few bytes each, not the pictures) and `scope` which saved answers they were compared with.
  */
 export function logValuation(
   outcome: ValuationOutcome,
@@ -34,6 +37,7 @@ export function logValuation(
   cacheHit: "memory" | "saved" | false,
   context: ValuationLogContext = { via: "preview" },
   log: (line: string) => void = console.log,
+  cache: { photoHashes?: string[]; scope?: string } = {},
 ) {
   log(`[valuation] ${JSON.stringify({
     via: context.via,
@@ -47,48 +51,64 @@ export function logValuation(
     valuationSource: outcome.valuationSource,
     fallbackReason: outcome.fallbackReason,
     cacheHit,
+    photoHashes: cache.photoHashes ?? null,
+    scope: cache.scope ? cache.scope.slice(0, 12) : null,
     webSearchUsed: outcome.ai?.webSearchUsed ?? null,
   })}`);
 }
 
 /**
- * valueItem with an answer that stays put: the same photos, details, condition and country always get the answer the first
- * valuation gave (kept in memory and in the valuation_cache table, so it survives a restart), instead of asking the AI again and
- * getting a slightly different number. `beforeAiCall` runs only when the AI is really about to be asked (the hourly limit lives there).
+ * valueItem with an answer that stays put: the same pictures of the same kind of item in the same condition and country always get the
+ * answer the first valuation gave (kept in memory and in the valuation_cache table for 30 days, so it survives a restart), instead of
+ * asking the AI again and getting a slightly different number. Photos are compared by what they look like (photo-hash.ts), so a
+ * re-compressed, re-picked or slightly trimmed photo is the same one, and the title and description are not compared at all. Only the AI's
+ * answer is saved: the catalog check, the confidence line and rounding are applied to it again. `beforeAiCall` runs only when the AI is
+ * really about to be asked (the hourly limit lives there). Answers below the confidence line (minConfidence) are never saved.
  */
 export async function valueItemCached(
   input: ValuationInput,
   options: { config?: ValuationConfig; model?: ValuationModel; beforeAiCall?: () => void; context?: ValuationLogContext; log?: (line: string) => void } = {},
 ): Promise<ValuationOutcome> {
   const config = options.config ?? valuationConfig();
-  const key = valuationCacheKey(input, config);
-  const finish = (outcome: ValuationOutcome, cacheHit: "memory" | "saved" | false) => {
-    logValuation(outcome, input, cacheHit, options.context, options.log);
+  const hashes = await photoHashes(input.photos);
+  const scope = valuationCacheScope(input, hashes, config);
+  const finish = (answer: AiAnswer, cacheHit: "memory" | "saved" | false) => {
+    const outcome = completeValuation(answer, input, { config });
+    logValuation(outcome, input, cacheHit, options.context, options.log, { photoHashes: hashes, scope });
     return outcome;
   };
-  const inMemory = cachedValuation(key);
+  const inMemory = cachedAiAnswer(scope, hashes);
   if (inMemory) return finish(inMemory, "memory");
   try {
-    const { rows } = await pool.query(`SELECT outcome FROM valuation_cache WHERE key = $1 AND created_at > now() - interval '30 days'`, [key]);
-    if (rows[0]?.outcome) {
-      rememberValuation(key, rows[0].outcome as ValuationOutcome);
-      return finish(rows[0].outcome as ValuationOutcome, "saved");
+    const { rows } = await pool.query(
+      `SELECT answer, image_signatures FROM valuation_cache WHERE scope = $1 AND created_at > now() - interval '30 days' ORDER BY created_at DESC LIMIT 20`,
+      [scope],
+    );
+    const hit = rows.find((row) => sameSavedPhotos(hashes, (row.image_signatures ?? []) as string[]));
+    if (hit?.answer) {
+      rememberAiAnswer(scope, hashes, hit.answer as AiAnswer);
+      return finish(hit.answer as AiAnswer, "saved");
     }
   } catch (error) {
     console.warn("[valuation] could not read the saved valuation", error instanceof Error ? error.message : error);
   }
   options.beforeAiCall?.();
-  const outcome = await valueItem(input, { config, model: options.model });
-  rememberValuation(key, outcome);
+  const answer = await askAiAboutItem(input, { config, model: options.model });
+  // Only a confident answer is kept. An unsure one is used for this request (as the fallback) but not saved, so asking again, for
+  // example after the owner adds details or better photos, asks the AI again instead of repeating the fallback.
+  if (answer.estimate.confidence < config.minConfidence) return finish(answer, false);
+  rememberAiAnswer(scope, hashes, answer);
   try {
+    const key = createHash("sha256").update([scope, ...[...hashes].sort()].join("|")).digest("hex");
     await pool.query(
-      `INSERT INTO valuation_cache (key, outcome) VALUES ($1, $2::jsonb) ON CONFLICT (key) DO UPDATE SET outcome = EXCLUDED.outcome, created_at = now()`,
-      [key, JSON.stringify(outcome)],
+      `INSERT INTO valuation_cache (key, scope, image_signatures, answer) VALUES ($1, $2, $3, $4::jsonb)
+       ON CONFLICT (key) DO UPDATE SET answer = EXCLUDED.answer, created_at = now()`,
+      [key, scope, hashes, JSON.stringify(answer)],
     );
   } catch (error) {
     console.warn("[valuation] could not save the valuation", error instanceof Error ? error.message : error);
   }
-  return finish(outcome, false);
+  return finish(answer, false);
 }
 
 /** Tests only: forgets every saved valuation (the table), so one test's answer does not reach the next. */

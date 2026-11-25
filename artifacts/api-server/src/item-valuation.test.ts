@@ -158,7 +158,7 @@ test("the same item gets the same maximum charge however the AI's range wobbles 
 test("the prompt asks for a price range, sends the condition, and asks for retail for New / Like New and resale for the rest", () => {
   const retail = buildValuationPrompt({ ...base, condition: "New / Like New", conditionRating: 10 }, { webSearch: false });
   assert.match(retail, /Condition \(owner\): "New \/ Like New, 10\/10"/);
-  assert.match(retail, /CURRENT RETAIL price range in Canada for this exact item, sold new today/);
+  assert.match(retail, /CURRENT REGULAR RETAIL price range in Canada for this exact item, sold new today/);
   assert.match(retail, /discontinued, use the current equivalent/);
   assert.match(retail, /Do not give a used or resale price/);
   assert.ok(!/Poshmark/.test(retail), "no resale sources for a retail question");
@@ -201,7 +201,7 @@ test("New / Like New is valued at the retail range's middle times the retail fac
 });
 
 test("the saved-answer scope carries the prompt version: bumping it makes older saved answers unmatchable", () => {
-  assert.ok(VALUATION_PROMPT_VERSION >= 5, "bumped for the retail prompt");
+  assert.equal(VALUATION_PROMPT_VERSION, 6, "bumped for the regular-price, exact-version prompt");
   const input = { ...crewneckForScope, photos: undefined };
   const current = valuationCacheScope(input, ["abc"], config);
   const older = valuationCacheScope(input, ["abc"], config, VALUATION_PROMPT_VERSION - 1);
@@ -591,10 +591,88 @@ test("every valuation logs one line with what explains the number, and no photos
   const { photoHashes: _photoHashes, scope: _scope, ...rest } = parsed[0];
   assert.deepEqual(rest, {
     via: "item-edit", itemId: 42, aiRange: { low: 75, high: 105 }, basis: "retail", factor: 0.8, value: 70, currency: "CAD", confidence: 0.7, condition: "New / Like New",
-    country: "Canada", valuationSource: "ai", fallbackReason: null, cacheHit: false, webSearchUsed: false,
+    country: "Canada", valuationSource: "ai", fallbackReason: null, cacheHit: false, webSearchUsed: false, webSearch: "not_needed",
   });
   for (const line of lines) for (const secret of ["SECRETPHOTO", "Jane", "jane@example.com", "Alo", "crewneck"]) assert.ok(!line.includes(secret), `${secret} is not logged`);
   const direct: string[] = [];
   logValuation({ currency: "CAD", value: 125, valuationSource: "fallback", fallbackReason: "low_confidence", ai: null, reestimates: 0 }, { condition: "Good", country: null }, false, undefined, (l) => direct.push(l));
   assert.match(direct[0], /"aiRange":null/);
+});
+
+// ── web search and the retail prompt (the Bugaboo Butterfly 2 Plus case) ─────
+
+const stroller: ValuationInput = { ...base, name: "Bugaboo Butterfly 2 Plus Travel Stroller", brand: "Bugaboo", model: "Butterfly 2 Plus", category: "Baby & Kids", itemType: "Baby & Kids", condition: "New / Like New", conditionRating: 10, country: "Canada" };
+
+test("web search is decided by the AI's own price before the retail factor: a $650 stroller valued at 80% is searched, a $250 one is not", async () => {
+  // Retail middle $645 is over the $300 threshold; after the 0.8 factor the value would be 516, still over, so that alone proves little.
+  const dear = scripted(answer({ usedPriceRange: { low: 611, high: 679 }, confidence: 0.7 }), answer({ usedPriceRange: { low: 611, high: 679 }, confidence: 0.85 }));
+  const searched = await valueItem(stroller, { model: dear.model, config, log: quiet });
+  assert.equal(dear.calls.length, 2);
+  assert.equal(searched.ai!.webSearch, "used");
+  assert.equal(searched.value, 515, "645 x 0.8 = 516, to the nearest $5");
+  // Retail middle $350 is over $300 but 350 x 0.8 = 280 is under it: the search still runs, because the comparison is before the factor.
+  const edge = scripted(answer({ usedPriceRange: { low: 340, high: 360 } }), answer({ usedPriceRange: { low: 340, high: 360 } }));
+  const edgeOutcome = await valueItem(stroller, { model: edge.model, config, log: quiet });
+  assert.equal(edge.calls.length, 2, "searched although the valued amount (280) is under the threshold");
+  assert.equal(edgeOutcome.value, 280);
+  assert.equal(edge.calls[1].webSearch, true);
+  // Retail middle $250 (valued at $200) is under the threshold: no search.
+  const cheap = scripted(answer({ usedPriceRange: { low: 240, high: 260 } }));
+  const cheapOutcome = await valueItem({ ...stroller, brand: "Acme", model: "Z1" }, { model: cheap.model, config, log: quiet }); // not a catalog product
+  assert.equal(cheap.calls.length, 1);
+  assert.equal(cheapOutcome.ai!.webSearch, "not_needed");
+  assert.equal(cheapOutcome.value, 200);
+  // A resale condition compares its own middle, with no factor involved.
+  const resale = scripted(answer({ usedPriceRange: { low: 340, high: 360 } }), answer({ usedPriceRange: { low: 330, high: 350 } }));
+  const resaleOutcome = await valueItem({ ...stroller, condition: "Good", conditionRating: 7 }, { model: resale.model, config, log: quiet });
+  assert.equal(resale.calls.length, 2);
+  assert.equal(resaleOutcome.value, 340);
+});
+
+test("the Butterfly 2 Plus: the web search corrects a first estimate that used another version's price", async () => {
+  // First pass identifies the older Butterfly at ~$395 used-market prices; the retail search finds the 2 Plus at $611-$679.
+  const first = answer({ brand: "Bugaboo", model: "Butterfly", usedPriceRange: { low: 340, high: 450 }, confidence: 0.72 });
+  const searched = answer({ brand: "Bugaboo", model: "Butterfly 2 Plus", usedPriceRange: { low: 611, high: 679 }, newRetailPrice: 645, confidence: 0.86 });
+  const { model, calls } = scripted(first, searched);
+  const outcome = await valueItem(stroller, { model, config, log: quiet });
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].prompt, /Model \(owner\): "Butterfly 2 Plus"/, "the owner's model is sent");
+  assert.match(calls[1].prompt, /about 395 CAD/, "the search is told the first retail estimate (before the factor)");
+  assert.equal(outcome.ai!.model, "Butterfly 2 Plus");
+  assert.equal(outcome.ai!.webSearchUsed, true);
+  assert.equal(outcome.value, 515, "$645 x 0.8, to the nearest $5: about the $545 the retailer prices imply, not $400");
+});
+
+test("a failed or unreadable web search is logged and recorded, and the first estimate stands", async () => {
+  const first = answer({ usedPriceRange: { low: 600, high: 700 }, confidence: 0.8 });
+  const lines: string[] = [];
+  const log = (message: string, detail?: unknown) => lines.push(detail === undefined ? message : `${message} ${String(detail)}`);
+  const failed = await valueItem(stroller, { model: scripted(first, new Error("search is down")).model, config, log });
+  assert.equal(failed.ai!.webSearch, "failed");
+  assert.equal(failed.ai!.webSearchUsed, false);
+  assert.equal(failed.value, 520, "650 x 0.8 from the first estimate");
+  assert.ok(lines.some((l) => /web-search call failed/.test(l) && /search is down/.test(l)), lines.join(" | "));
+  lines.length = 0;
+  const unreadable = await valueItem(stroller, { model: scripted(first, "not json at all").model, config, log });
+  assert.equal(unreadable.ai!.webSearch, "unreadable");
+  assert.ok(lines.some((l) => /web-search answer could not be read/.test(l)), lines.join(" | "));
+  const skipped = await valueItem({ ...stroller, name: "small" }, { model: scripted(answer({ usedPriceRange: { low: 100, high: 120 } })).model, config, log });
+  assert.equal(skipped.ai!.webSearch, "not_needed");
+});
+
+test("the retail prompt asks for the regular, non-sale price and the exact model and version; the web search is retail-only for New / Like New", () => {
+  const retail = buildValuationPrompt(stroller, { webSearch: false });
+  assert.match(retail, /CURRENT REGULAR RETAIL price range in Canada/);
+  assert.match(retail, /not a sale, clearance, promotional or marketplace price/);
+  assert.match(retail, /Match the exact model and version/);
+  assert.match(retail, /"Butterfly 2 Plus" versus "Butterfly" or "Butterfly 2"/);
+  assert.match(retail, /If the owner's details name a specific version, treat that as strong evidence/);
+  const search = buildValuationPrompt(stroller, { webSearch: true, firstEstimate: 395 });
+  assert.match(search, /current regular Canada retail price of this exact model and version/);
+  assert.match(search, /Ignore sale and clearance prices and ignore other versions/);
+  assert.match(search, /retail price at about 395 CAD/);
+  assert.ok(!/used listings or sold prices/.test(search), "no resale prices in a retail search");
+  const resale = buildValuationPrompt({ ...stroller, condition: "Good" }, { webSearch: true, firstEstimate: 200 });
+  assert.match(resale, /new retail and used listings or sold prices/, "a resale condition keeps its own search");
+  assert.ok(!/CURRENT REGULAR RETAIL/.test(resale));
 });

@@ -56,6 +56,7 @@ export function logValuation(
     photoHashes: cache.photoHashes ?? null,
     scope: cache.scope ? cache.scope.slice(0, 12) : null,
     webSearchUsed: outcome.ai?.webSearchUsed ?? null,
+    webSearch: outcome.ai?.webSearch ?? null,
   })}`);
 }
 

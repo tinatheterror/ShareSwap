@@ -999,6 +999,14 @@ export const aiConsents = pgTable("ai_consents", {
   userFeatureUidx: uniqueIndex("ai_consents_user_feature_uidx").on(table.userId, table.feature),
 }));
 
+// The saved answer of an AI item valuation, keyed by a hash of the photos, details, condition and country, so the same item listed again
+// gets the same value (0040). Holds only the AI's estimate, nothing about a person.
+export const valuationCache = pgTable("valuation_cache", {
+  key: text("key").primaryKey(),
+  outcome: jsonb("outcome").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 // Explicit consent to ID and face data being collected for identity verification, with the version of the text agreed to (0029).
 export const biometricConsents = pgTable("biometric_consents", {
   id: serial("id").primaryKey(),

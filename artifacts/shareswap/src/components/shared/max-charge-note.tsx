@@ -1,9 +1,31 @@
+import { Info } from "lucide-react";
 import { formatMoney } from "@/lib/money";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+
+export const maxChargeInfo = (who: "borrower" | "renter") => `This is the most you can recover from the ${who}.`;
+
+function MaxChargeInfo({ who }: { who: "borrower" | "renter" }) {
+  const text = maxChargeInfo(who);
+  return (
+    <TooltipProvider delayDuration={0}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button type="button" aria-label={text} data-testid="max-charge-info" className="ml-1 inline-flex align-middle text-gray-500 hover:text-gray-700 focus:outline-none">
+            <Info className="h-3.5 w-3.5" />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="top" className="max-w-xs">
+          <p className="text-xs">{text}</p>
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
 
 export const ESTIMATING_LABEL = "Estimating replacement value…";
 
 export const LOW_CONFIDENCE_NOTE =
-  "Low-confidence estimate. This is the most you can recover. Add brand, model, details or clearer photos to improve the estimate.";
+  "Low-confidence estimate. Add brand, model, details or clearer photos to improve the estimate.";
 
 /**
  * "Maximum charge if not returned: $X" for the Borrow and Rental cards on the list-an-item form. The number is the server's
@@ -16,12 +38,15 @@ export function MaxChargeNote({
   updating,
   unavailable,
   blockedMessage,
+  who = "borrower",
 }: {
   maxCharge: number | null | undefined;
   valuationSource: "ai" | "fallback" | null | undefined;
   updating?: boolean;
   unavailable?: boolean;
   blockedMessage?: string | null;
+  /** Whose card this is: the tooltip says who the owner recovers the money from. */
+  who?: "borrower" | "renter";
 }) {
   return (
     <div className="mt-2 pt-2 border-t border-gray-200 space-y-1" data-testid="max-charge-note">
@@ -29,13 +54,14 @@ export function MaxChargeNote({
         <p className="text-xs font-medium text-gray-700">
           Maximum charge if not returned:{" "}
           <span className="font-semibold text-gray-900" data-testid="max-charge-value">{formatMoney(maxCharge)}</span>
+          <MaxChargeInfo who={who} />
         </p>
       ) : unavailable ? (
         <p className="text-xs text-gray-600" data-testid="max-charge-unavailable">
           We can't estimate the value right now. You can still list this item; borrowing and renting turn on once it has been valued, and we'll let you know.
         </p>
       ) : (
-        <p className="text-xs text-gray-500">Maximum charge if not returned: —</p>
+        <p className="text-xs text-gray-500">Maximum charge if not returned: —<MaxChargeInfo who={who} /></p>
       )}
       {updating && !(maxCharge && maxCharge > 0) && (
         // The first estimate can take about a minute (the AI checks current prices on the web). The rest of the form stays usable.

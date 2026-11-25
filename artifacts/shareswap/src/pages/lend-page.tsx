@@ -2412,6 +2412,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                       )}
                                     </div>
                                     <MaxChargeNote
+                                      who="renter"
                                       maxCharge={effectiveValue?.maxCharge}
                                       valuationSource={effectiveValue?.valuationSource}
                                       updating={valuationStatus === "loading"}

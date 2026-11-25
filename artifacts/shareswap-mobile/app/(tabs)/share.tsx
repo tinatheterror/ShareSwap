@@ -487,7 +487,8 @@ type ValuationPreview = {
 type ValuationText = { name: string; description: string; brand: string };
 
 const overCapMessage = (cap: number | null | undefined) => `Items valued over ${cap ? formatMoney(cap) : "the limit"} can't be borrowed or rented yet. You can still list it for swap or gift.`;
-const LOW_CONFIDENCE_NOTE = "Low-confidence estimate. This is the most you can recover. Add brand, model, details or clearer photos to improve the estimate.";
+const maxChargeInfo = (who: "borrower" | "renter") => `This is the most you can recover from the ${who}.`;
+const LOW_CONFIDENCE_NOTE = "Low-confidence estimate. Add brand, model, details or clearer photos to improve the estimate.";
 
 export default function ShareScreen() {
   const colors = useColors();
@@ -549,6 +550,7 @@ export default function ShareScreen() {
   const [depositOverMax, setDepositOverMax] = useState(false);
   const [depositInput, setDepositInput] = useState<string | null>(null);
   const [showSwapTooltip, setShowSwapTooltip] = useState(false);
+  const [showMaxChargeInfo, setShowMaxChargeInfo] = useState<"borrower" | "renter" | null>(null);
   const [valuation, setValuation] = useState<ValuationPreview | null>(null);
   // The AI could not be reached (or the hourly limit is used): the item can still be listed; borrow and rent are saved off and valued later.
   const [valuationUnavailable, setValuationUnavailable] = useState(false);
@@ -873,13 +875,21 @@ export default function ShareScreen() {
   const overBorrowRentCap = !!valuation?.borrowRentBlocked;
   // "Maximum charge if not returned" on the Borrow and Rental cards: the server's value only, with a note when it is the fallback, and
   // a brief state while an automatic re-estimate runs. The owner cannot edit it; they accept it or turn borrow and rent off.
-  const maxChargeBlock = (borderColor: string, paddingLeft: number) =>
+  const maxChargeBlock = (borderColor: string, paddingLeft: number, who: "borrower" | "renter") =>
     maxNonReturnCharge || isLoadingValuation || valuationUnavailable || valuationError ? (
       <View style={[wf.infoDivider, { borderTopColor: borderColor, paddingLeft, gap: 4 }]}>
         {maxNonReturnCharge ? (
-          <Text style={wf.infoLabel}>
-            Maximum charge if not returned: <Text testID="max-charge" style={wf.infoValueSm}>{maxNonReturnCharge}</Text>
-          </Text>
+          <View style={{ gap: 4 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4 }}>
+              <Text style={wf.infoLabel}>
+                Maximum charge if not returned: <Text testID="max-charge" style={wf.infoValueSm}>{maxNonReturnCharge}</Text>
+              </Text>
+              <Pressable testID="max-charge-info" onPress={() => setShowMaxChargeInfo((v) => (v === who ? null : who))} hitSlop={8} accessibilityRole="button" accessibilityLabel="About the maximum charge. Tap for details.">
+                <Feather name="info" size={13} color="#6b7280" />
+              </Pressable>
+            </View>
+            {showMaxChargeInfo === who ? <Text testID="max-charge-info-text" style={wf.infoNote}>{maxChargeInfo(who)}</Text> : null}
+          </View>
         ) : null}
         {isLoadingValuation ? (
           <View testID="updating-estimate" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -1652,7 +1662,7 @@ export default function ShareScreen() {
                         </Text>
                         <Text style={wf.infoNote} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>Amount varies based on borrower's trust score.</Text>
                       </View>
-                      {maxChargeBlock("#ccfbf1", 20)}
+                      {maxChargeBlock("#ccfbf1", 20, "borrower")}
                     </View>
                   ) : null}
 
@@ -1716,7 +1726,7 @@ export default function ShareScreen() {
                         </View>
                         {depositOverMax ? <Text testID="deposit-over-max" style={wf.error}>Cannot exceed the maximum charge if not returned.</Text> : null}
                       </View>
-                      {maxChargeBlock("#d1fae5", 0)}
+                      {maxChargeBlock("#d1fae5", 0, "renter")}
                       <View style={[wf.infoDivider, { borderTopColor: "#d1fae5", gap: 4 }]}>
                         <View style={wf.feeRow}>
                           <Text style={wf.feeLabel}>Platform fee</Text>
@@ -1750,7 +1760,7 @@ export default function ShareScreen() {
                       </Pressable>
                       </View>
                       {showSwapTooltip ? (
-                        <Text style={[wf.suggest, { color: "#6b7280", backgroundColor: "#f3f4f6", padding: 8, borderRadius: 8, alignSelf: "flex-start" }]}>
+                        <Text style={[wf.suggest, { color: "#6b7280", alignSelf: "flex-start" }]}>
                           ShareCoins cover the difference in value.
                         </Text>
                       ) : null}

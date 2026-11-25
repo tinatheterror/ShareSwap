@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { and, eq, sql } from "drizzle-orm";
-import { db, items, notifications } from "@workspace/db";
+import { db, items, notifications, pool } from "@workspace/db";
 import { bufferToCleanDataUrl } from "./image-metadata";
 import { hasAiConsent } from "./ai-consent";
 import { sendPushToUser } from "./push-notifications";
@@ -19,6 +19,81 @@ export class ValuationBudgetError extends Error {
     super("Too many value estimates just now. Please try again in a little while.");
     this.name = "ValuationBudgetError";
   }
+}
+
+/** Where a valuation was asked for: the listing form's value check (no item yet), the pending sweep, or an edit of an existing item. */
+export type ValuationLogContext = { itemId?: number | null; via: "preview" | "pending-sweep" | "item-edit" };
+
+/**
+ * One line per valuation, so a surprising maximum charge can be traced. Only what is needed to explain the number: no photos, name,
+ * description, brand text or person. `cacheHit` says whether the AI was asked at all ("memory" and "saved" mean it was not).
+ */
+export function logValuation(
+  outcome: ValuationOutcome,
+  input: Pick<ValuationInput, "condition" | "country">,
+  cacheHit: "memory" | "saved" | false,
+  context: ValuationLogContext = { via: "preview" },
+  log: (line: string) => void = console.log,
+) {
+  log(`[valuation] ${JSON.stringify({
+    via: context.via,
+    itemId: context.itemId ?? null,
+    aiRange: outcome.ai?.usedPriceRange ?? null,
+    value: outcome.value,
+    currency: outcome.currency,
+    confidence: outcome.ai?.confidence ?? null,
+    condition: input.condition,
+    country: input.country ?? null,
+    valuationSource: outcome.valuationSource,
+    fallbackReason: outcome.fallbackReason,
+    cacheHit,
+    webSearchUsed: outcome.ai?.webSearchUsed ?? null,
+  })}`);
+}
+
+/**
+ * valueItem with an answer that stays put: the same photos, details, condition and country always get the answer the first
+ * valuation gave (kept in memory and in the valuation_cache table, so it survives a restart), instead of asking the AI again and
+ * getting a slightly different number. `beforeAiCall` runs only when the AI is really about to be asked (the hourly limit lives there).
+ */
+export async function valueItemCached(
+  input: ValuationInput,
+  options: { config?: ValuationConfig; model?: ValuationModel; beforeAiCall?: () => void; context?: ValuationLogContext; log?: (line: string) => void } = {},
+): Promise<ValuationOutcome> {
+  const config = options.config ?? valuationConfig();
+  const key = valuationCacheKey(input, config);
+  const finish = (outcome: ValuationOutcome, cacheHit: "memory" | "saved" | false) => {
+    logValuation(outcome, input, cacheHit, options.context, options.log);
+    return outcome;
+  };
+  const inMemory = cachedValuation(key);
+  if (inMemory) return finish(inMemory, "memory");
+  try {
+    const { rows } = await pool.query(`SELECT outcome FROM valuation_cache WHERE key = $1 AND created_at > now() - interval '30 days'`, [key]);
+    if (rows[0]?.outcome) {
+      rememberValuation(key, rows[0].outcome as ValuationOutcome);
+      return finish(rows[0].outcome as ValuationOutcome, "saved");
+    }
+  } catch (error) {
+    console.warn("[valuation] could not read the saved valuation", error instanceof Error ? error.message : error);
+  }
+  options.beforeAiCall?.();
+  const outcome = await valueItem(input, { config, model: options.model });
+  rememberValuation(key, outcome);
+  try {
+    await pool.query(
+      `INSERT INTO valuation_cache (key, outcome) VALUES ($1, $2::jsonb) ON CONFLICT (key) DO UPDATE SET outcome = EXCLUDED.outcome, created_at = now()`,
+      [key, JSON.stringify(outcome)],
+    );
+  } catch (error) {
+    console.warn("[valuation] could not save the valuation", error instanceof Error ? error.message : error);
+  }
+  return finish(outcome, false);
+}
+
+/** Tests only: forgets every saved valuation (the table), so one test's answer does not reach the next. */
+export async function clearSavedValuationsForTests() {
+  await pool.query("DELETE FROM valuation_cache");
 }
 
 export type ListingValuation = {
@@ -58,13 +133,7 @@ export async function valueForListing(
     return { outcome: prior, token: signValuationSnapshot(userId, input, prior), reused: false, reestimateLimitReached: true };
   }
 
-  const key = valuationCacheKey(userId, input);
-  let outcome = cachedValuation(key);
-  if (!outcome) {
-    if (!takeAiValuationBudget(userId)) throw new ValuationBudgetError();
-    outcome = await valueItem(input, { config, model: options.model });
-    rememberValuation(key, outcome);
-  }
+  const outcome = await valueItemCached(input, { config, model: options.model, context: { via: "preview" }, beforeAiCall: () => { if (!takeAiValuationBudget(userId)) throw new ValuationBudgetError(); } });
   const reestimates = prior && prior.valuationSource === "fallback" ? prior.reestimates + 1 : 0;
   const result: ValuationOutcome = { ...outcome, reestimates };
   return { outcome: result, token: signValuationSnapshot(userId, input, result), reused: false, reestimateLimitReached: false };
@@ -197,7 +266,7 @@ export async function runPendingValuationSweep(options: { model?: ValuationModel
     const stored = storedValuation(item);
     try {
       const input = { ...inputFromItem(item), photos: await photosForAi(item.photos) };
-      const outcome = await valueItem(input, { config, model: options.model });
+      const outcome = await valueItemCached(input, { config, model: options.model, context: { via: "pending-sweep", itemId: item.id } });
       if (exceedsBorrowRentCap(outcome.value, config)) {
         await db.update(items).set({ ...valuationColumns(outcome, stored, "blocked", stored.wants), isLendable: false, isRentable: false, updatedAt: new Date() }).where(eq(items.id, item.id));
         await notifyOwner(item, "Borrowing and renting unavailable", "Items valued over $2,000 can't be borrowed or rented yet. Your item is still listed for swap or gift.", "item_valuation_blocked");

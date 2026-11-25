@@ -275,7 +275,7 @@ export default function MyItemsPage() {
                   <span className="font-semibold">{formatMoney(Number((item as any).replacementValue), (item as any).valuationCurrency)}</span>
                   {(item as any).valuationSource === "fallback" ? (
                     <span className="block text-xs text-amber-700">
-                      Low-confidence estimate. This is the most you can recover. Add brand, model, details or clearer photos to improve the estimate.
+                      Low-confidence estimate. Add brand, model, details or clearer photos to improve the estimate.
                     </span>
                   ) : null}
                 </p>

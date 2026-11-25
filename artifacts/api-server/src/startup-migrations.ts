@@ -570,6 +570,15 @@ export async function ensureItemValuationColumns() {
   }
 }
 
+const VALUATION_CACHE_FILE = "lib/db/scripts/0040_valuation_cache.sql";
+
+/** valuation_cache (0040): the saved answers of AI valuations. Reads and writes of it are best-effort, but the table should exist; the file is idempotent. */
+export async function ensureValuationCacheTable() {
+  const { rows } = await pool.query(`SELECT to_regclass('valuation_cache') IS NOT NULL AS present`);
+  if (rows[0]?.present) return;
+  await runMigrationFile(VALUATION_CACHE_FILE);
+}
+
 export async function applyStartupMigrations() {
   for (const relativePath of migrationRelativePaths) {
     await runMigrationFile(relativePath);
@@ -579,6 +588,7 @@ export async function applyStartupMigrations() {
   await ensureHandoffPinLockoutColumn();
   await ensureNonReturnRecoveryColumns();
   await ensureItemValuationColumns();
+  await ensureValuationCacheTable();
   await ensureContentSafeguards();
   await ensureWishlistHiddenAt();
   await ensureTermsAcceptanceColumns();

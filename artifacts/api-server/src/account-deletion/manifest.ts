@@ -64,6 +64,15 @@ export const DELETION_MANIFEST: Record<string, TableManifest> = {
     anonymize: [],
     delete: [],
   },
+  valuation_cache: {
+    rows: "retain",
+    retention: null,
+    note: "The saved answer of an AI item valuation, keyed by a hash of the photos and details. It holds the AI's estimate of an item, no name, email or photo, and is not tied to a user by a column.",
+    userColumns: [],
+    keep: ["key", "outcome", "created_at"],
+    anonymize: [],
+    delete: [],
+  },
   biometric_consents: {
     rows: "retain",
     retention: null,

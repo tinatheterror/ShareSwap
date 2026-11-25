@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, afterEach, before, test } from "node:test";
+import { after, afterEach, before, beforeEach, test } from "node:test";
 import { eq, inArray } from "drizzle-orm";
 import { aiConsents, db, itemRequests, items, messages, notifications, pool, requestLifecycleEvents, shareCoinHolds, shareCoinsTransactions, users, verifications } from "@workspace/db";
 import { hashPassword } from "./auth.js";
@@ -9,7 +9,7 @@ import {
   BORROW_RENT_CAP_MESSAGE, resetValuationGuardsForTests, setValuationModelForTests, signValuationSnapshot, valuationConfig,
   type ValuationInput, type ValuationModelRequest, type ValuationOutcome,
 } from "./item-valuation.js";
-import { runPendingValuationSweep } from "./valuation-service.js";
+import { clearSavedValuationsForTests, runPendingValuationSweep } from "./valuation-service.js";
 import { computeAuthoritativeBorrowDeposit } from "./routes/routes.js";
 
 // The two values an item has, which never affect each other: the ShareCoin tier (the owner's price range and condition, no AI), and the
@@ -106,14 +106,18 @@ function useModel(...answers: object[]) {
     return JSON.stringify(next);
   });
 }
-const modelAnswer = (over: Record<string, unknown> = {}) => ({
-  brand: "", model: "", edition: "", confidence: 0.9, newRetailPrice: null, usedPriceRange: null, estimate: 100, reason: "Because.", ...over,
+/** The AI gives a range and the value is its midpoint: `estimate` is shorthand for a range with that midpoint. */
+const modelAnswer = ({ estimate = 100, ...over }: Record<string, unknown> = {}) => ({
+  brand: "", model: "", edition: "", confidence: 0.9, newRetailPrice: null,
+  usedPriceRange: { low: Number(estimate), high: Number(estimate) }, reason: "Because.", ...over,
 });
 const down = () => { modelCalls = []; setValuationModelForTests(async (request) => { modelCalls.push(request); throw new Error("OpenAI is down"); }); };
 
-afterEach(() => {
+beforeEach(async () => { await clearSavedValuationsForTests(); });
+afterEach(async () => {
   setValuationModelForTests(null);
   resetValuationGuardsForTests();
+  await clearSavedValuationsForTests();
 });
 
 /** The multipart body the apps send to create a listing. */
@@ -163,7 +167,7 @@ test("a swap or gift listing never calls the AI, takes its ShareCoin tier from t
   useModel(modelAnswer({ estimate: 9999 }));
   const cases: [string, string, number, number][] = [
     ["Under $50", "Good", 1, 5], ["$50–$199", "Good", 2, 10], ["$200–$499", "Good", 3, 20], ["$500+", "Good", 4, 40],
-    ["$500+", "Fair", 3, 20], ["$200–$499", "Well Loved", 2, 10], ["Under $50", "Fair", 1, 5],
+    ["$500+", "New / Like New", 4, 40], ["$500+", "Fair", 3, 20], ["$200–$499", "Well Loved", 2, 10], ["Under $50", "Fair", 1, 5],
   ];
   for (const [originalValue, condition, tier, coins] of cases) {
     for (const mode of <Record<string, string>[]>[{ isSwappable: "true" }, { isSwappable: "false", isGift: "true" }]) {
@@ -210,25 +214,25 @@ test("the preview needs a signed-in person who has agreed to AI for listings, an
 
 test("the preview returns the AI value as the maximum charge, with the deposits and rental prefills that follow, and nothing the owner can edit", async () => {
   await consent();
-  useModel(modelAnswer({ brand: "Acme", model: "Blender 9", confidence: 0.85, usedPriceRange: { low: 100, high: 160 }, estimate: 140 }));
+  useModel(modelAnswer({ brand: "Acme", model: "Blender 9", confidence: 0.85, usedPriceRange: { low: 90, high: 110 } }));
   const input = details({ name: "blender", brand: "Acme", category: "Home & Kitchen", itemType: "Home & Kitchen", originalValue: "Under $50" });
   const response = await owner.post("/api/valuation/preview", previewBody(input, { isRentable: true }));
   assert.equal(response.status, 200);
   const body: any = await response.json();
   assert.equal(body.valuationSource, "ai");
   assert.equal(body.currency, "CAD");
-  assert.equal(body.replacementValue, 140);
-  assert.equal(body.maxCharge, 140);
-  assert.equal(body.borrowDepositBase, 28, "$140 is in the $50-$199 band: 20%");
-  assert.equal(body.rentalDeposit, 42, "30% of $140");
-  assert.equal(body.rentalWeeklyRate, 7, "5% of $140 for Home & Kitchen");
+  assert.equal(body.replacementValue, 100, "the middle of $90-$110");
+  assert.equal(body.maxCharge, 100);
+  assert.equal(body.borrowDepositBase, 20, "$100 is in the $50-$199 band: 20%");
+  assert.equal(body.rentalDeposit, 30, "30% of $100");
+  assert.equal(body.rentalWeeklyRate, 5, "5% of $100 for Home & Kitchen");
   assert.equal(body.borrowRentBlocked, false);
   assert.ok(typeof body.valuationToken === "string");
   for (const key of ["reason", "ai", "recognized", "adjustment", "maxOwnerRaise", "systemValue", "tier", "shareCoinsValue", "promptForBrandModel"]) assert.equal(body[key], undefined, `${key} is not shown`);
   assert.equal(modelCalls.length, 1);
   // The owner's own number is ignored.
   const again: any = await (await owner.post("/api/valuation/preview", previewBody(input, { valuationToken: body.valuationToken, ownerValue: 9000, ownerReason: "worth more" }))).json();
-  assert.equal(again.replacementValue, 140);
+  assert.equal(again.replacementValue, 100);
   assert.equal(again.valuationToken, body.valuationToken);
   assert.equal(modelCalls.length, 1, "the same details are not valued twice");
 });
@@ -251,7 +255,7 @@ test("a low-confidence preview is the fallback and then re-estimates automatical
   input = { ...input, model: "Z9" };
   body = await (await owner.post("/api/valuation/preview", previewBody(input, { valuationToken: body.valuationToken }))).json();
   assert.equal(body.valuationSource, "ai", "the third re-estimate was sure enough");
-  assert.equal(body.replacementValue, 310);
+  assert.equal(body.replacementValue, 300);
   assert.equal(modelCalls.length, 4 + 1, "one search call for the dear estimate");
 });
 
@@ -437,11 +441,11 @@ test("when the AI is down the listing is saved with borrow and rent off, valued 
   assert.equal((await row(made.json.id)).replacementValue, null);
 
   // Back up: it is valued, the owner is told, and nothing is live until they confirm.
-  useModel(modelAnswer({ brand: "Acme", model: "Cam", confidence: 0.9, estimate: 280 }));
+  useModel(modelAnswer({ brand: "Acme", model: "Cam", confidence: 0.9, estimate: 275 }));
   sweep = await runPendingValuationSweep({ limit: 200 });
   assert.ok(sweep.valued >= 1);
   const valued = await row(made.json.id);
-  assert.equal(valued.replacementValue, 280);
+  assert.equal(valued.replacementValue, 275);
   assert.equal(valued.valuationSource, "ai");
   assert.equal(valued.isLendable, false);
   assert.equal((valued.valuation as any).status, "awaiting_confirmation");
@@ -478,7 +482,7 @@ test("editing brand or details of a fallback item re-estimates by itself, at mos
   const made = await create(input, { valuationToken: snapshotFor(input, aiOutcome(75, { valuationSource: "fallback", fallbackReason: "low_confidence" })), isLendable: "true" });
   assert.equal(made.status, 201, JSON.stringify(made.json));
   const low = modelAnswer({ confidence: 0.2, estimate: 40 });
-  useModel(low, low, low, modelAnswer({ confidence: 0.9, estimate: 130, brand: "Acme" }));
+  useModel(low, low, low, modelAnswer({ confidence: 0.9, estimate: 125, brand: "Acme" }));
   for (const n of [1, 2, 3]) {
     const edited = await owner.patch(`/api/items/${made.json.id}`, { isLendable: "true", description: `A better description, take ${n}` });
     assert.equal(edited.status, 200);
@@ -494,11 +498,11 @@ test("editing brand or details of a fallback item re-estimates by itself, at mos
 
   // A fresh item that still has attempts left switches when the AI is sure.
   const second = await create({ ...input, name: "edit gizmo two" }, { valuationToken: snapshotFor({ ...input, name: "edit gizmo two" }, aiOutcome(75, { valuationSource: "fallback", fallbackReason: "low_confidence" })), isLendable: "true" });
-  useModel(modelAnswer({ confidence: 0.9, estimate: 130, brand: "Acme", model: "G2" }));
+  useModel(modelAnswer({ confidence: 0.9, estimate: 125, brand: "Acme", model: "G2" }));
   await owner.patch(`/api/items/${second.json.id}`, { isLendable: "true", brand: "Acme" });
   const switched = await row(second.json.id);
   assert.equal(switched.valuationSource, "ai");
-  assert.equal(switched.replacementValue, 130);
+  assert.equal(switched.replacementValue, 125);
 });
 
 // ── rental prices from the server value ──────────────────────────────────────

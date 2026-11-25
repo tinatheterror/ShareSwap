@@ -16,7 +16,7 @@ describe("MaxChargeNote (the owner's Borrow and Rental cards)", () => {
     render(<MaxChargeNote maxCharge={125} valuationSource="fallback" />);
     expect(screen.getByTestId("max-charge-low-confidence").textContent).toBe(LOW_CONFIDENCE_NOTE);
     expect(LOW_CONFIDENCE_NOTE).toBe(
-      "Low-confidence estimate. This is the most you can recover. Add brand, model, details or clearer photos to improve the estimate.",
+      "Low-confidence estimate. Add brand, model, details or clearer photos to improve the estimate.",
     );
   });
 

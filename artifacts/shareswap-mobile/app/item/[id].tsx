@@ -701,7 +701,7 @@ export default function ItemDetailScreen() {
         </Text>
         {ownerView && item?.valuationSource === "fallback" ? (
           <Text testID="low-confidence-note" style={[styles.typeRowMicro, { color: colors.mutedForeground }]}>
-            Low-confidence estimate. This is the most you can recover. Add brand, model, details or clearer photos to improve the estimate.
+            Low-confidence estimate. Add brand, model, details or clearer photos to improve the estimate.
           </Text>
         ) : null}
       </>

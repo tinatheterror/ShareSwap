@@ -223,11 +223,11 @@ import { isOriginalValueRange, ORIGINAL_VALUE_RANGES, shareCoinTierForRange, sha
 import { borrowDepositBase, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, pricingBandsPayload } from "../deposit-bands";
 import {
   BORROW_RENT_CAP_MESSAGE, borrowRentAvailableIn, CANADA_ONLY_CODE, CANADA_ONLY_MESSAGE, exceedsBorrowRentCap, marketForCountry, valuationConfig, VALUATION_CONSENT_FEATURE, verifyValuationSnapshot,
-  ValuationUnavailableError, valueItem, type ValuationInput,
+  ValuationUnavailableError, type ValuationInput,
 } from "../item-valuation";
 import {
   confirmPendingValuation, inputFromItem, pendingValuationColumns, photosForAi, runPendingValuationSweep, storedValuation, valueForListing,
-  valuationColumns, ValuationBudgetError,
+  valuationColumns, ValuationBudgetError, valueItemCached,
 } from "../valuation-service";
 import { claimCeiling, retryAdditionalCharges } from "../non-return-recovery";
 import {
@@ -4424,7 +4424,7 @@ Respond with ONLY the category name, nothing else.`
           photos: await photosForAi(photoUrls),
         };
         try {
-          const outcome = { ...(await valueItem(input, { config: valuationSettings })), reestimates: needsReestimate ? (stored.reestimates ?? 0) + 1 : 0 };
+          const outcome = { ...(await valueItemCached(input, { config: valuationSettings, context: { via: "item-edit", itemId: existingItem.id } })), reestimates: needsReestimate ? (stored.reestimates ?? 0) + 1 : 0 };
           if (exceedsBorrowRentCap(outcome.value, valuationSettings)) {
             return res.status(400).json({ code: "OVER_BORROW_RENT_CAP", message: BORROW_RENT_CAP_MESSAGE, error: BORROW_RENT_CAP_MESSAGE });
           }

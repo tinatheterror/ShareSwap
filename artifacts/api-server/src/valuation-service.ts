@@ -43,6 +43,8 @@ export function logValuation(
     via: context.via,
     itemId: context.itemId ?? null,
     aiRange: outcome.ai?.usedPriceRange ?? null,
+    basis: outcome.ai?.basis ?? null,
+    factor: outcome.ai?.factor ?? null,
     value: outcome.value,
     currency: outcome.currency,
     confidence: outcome.ai?.confidence ?? null,

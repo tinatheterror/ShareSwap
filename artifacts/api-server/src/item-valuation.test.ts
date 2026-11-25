@@ -14,6 +14,10 @@ import {
   parseAiEstimate,
   resetValuationGuardsForTests,
   roundMaxCharge,
+  VALUATION_PROMPT_VERSION,
+  valuationCacheScope,
+  cachedAiAnswer,
+  rememberAiAnswer,
   sanityCheckAgainstCatalog,
   signValuationSnapshot,
   SNAPSHOT_TTL_MS,
@@ -79,7 +83,7 @@ test("confidence at or above 0.6: the AI's estimate is the value, and the owner'
 
 test("web search only runs above the threshold, and a failed search keeps the first estimate", async () => {
   const cheap = scripted(answer({ estimate: 120 }));
-  assert.equal((await valueItem(base, { model: cheap.model, config, log: quiet })).value, 125, "120 rounds to the nearest $25");
+  assert.equal((await valueItem(base, { model: cheap.model, config, log: quiet })).value, 120);
   assert.equal(cheap.calls.length, 1);
 
   const failing = scripted(answer({ estimate: 800, confidence: 0.8 }), new Error("search unavailable"));
@@ -89,16 +93,16 @@ test("web search only runs above the threshold, and a failed search keeps the fi
 
   const custom = valuationConfig({ VALUATION_WEB_SEARCH_THRESHOLD: "100" } as unknown as NodeJS.ProcessEnv);
   const lowThreshold = scripted(answer({ estimate: 150 }), answer({ estimate: 140 }));
-  assert.equal((await valueItem(base, { model: lowThreshold.model, config: custom, log: quiet })).value, 150, "140 rounds to the nearest $25");
+  assert.equal((await valueItem(base, { model: lowThreshold.model, config: custom, log: quiet })).value, 140);
 });
 
 test("confidence below 0.6: the fallback, the middle of the owner's range times the condition factor, and the source says so", async () => {
   const cases: [string, string, number][] = [
     ["Under $50", "Good", 15], // 25 x 0.6
     ["$50–$199", "Good", 75], // 125 x 0.6
-    ["$200–$499", "Fair", 150], // 350 x 0.4 = 140, to the nearest $25
+    ["$200–$499", "Fair", 140], // 350 x 0.4
     ["$500+", "Good", 750], // 1,250 x 0.6
-    ["$500+", "Well Loved", 325], // 1,250 x 0.25 = 312.5, to the nearest $25
+    ["$500+", "Well Loved", 315], // 1,250 x 0.25 = 312.5, to the nearest $5
   ];
   for (const [originalValue, condition, expected] of cases) {
     const { model } = scripted(answer({ confidence: 0.59, estimate: 4000, brand: "Mystery" }));
@@ -110,7 +114,7 @@ test("confidence below 0.6: the fallback, the middle of the owner's range times 
   }
   assert.equal(VALUE_RANGE_MIDPOINTS["$500+"], 1250);
   for (const conditionRating of [10, 9]) {
-    assert.equal(fallbackValue({ originalValue: "$500+", condition: "New / Like New", conditionRating }, config), 1150, "1,250 x 0.9 = 1,125, rounded to the nearest $50, whatever the rating");
+    assert.equal(fallbackValue({ originalValue: "$500+", condition: "New / Like New", conditionRating }, config), 1000, "1,250 x 0.8 = 1,000, whatever the rating");
   }
 });
 
@@ -133,10 +137,11 @@ test("the value is the middle of the AI's price range; a missing or bad range is
   assert.equal(parseAiEstimate(answer({ confidence: 7 }))!.confidence, 1);
 });
 
-test("the final value is rounded: nearest $5 under $100, nearest $25 from $100 to $1,000, nearest $50 above", () => {
-  assert.deepEqual([1, 2, 7, 12, 22.5, 97, 99].map(roundMaxCharge), [5, 5, 5, 10, 25, 95, 100]);
-  assert.deepEqual([100, 112, 113, 125, 137, 138, 962, 990, 1000].map(roundMaxCharge), [100, 100, 125, 125, 125, 150, 950, 1000, 1000]);
-  assert.deepEqual([1001, 1024, 1025, 1075, 2000, 2024, 2025].map(roundMaxCharge), [1000, 1000, 1050, 1100, 2000, 2000, 2050]);
+test("every value is rounded to the nearest $5, with no $25 or $50 steps, and never below $5", () => {
+  assert.deepEqual([0.4, 1, 2, 2.5, 7, 12, 22.5, 97, 99].map(roundMaxCharge), [5, 5, 5, 5, 5, 10, 25, 95, 100]);
+  assert.deepEqual([100, 112, 113, 125, 137, 138, 962, 990, 1000].map(roundMaxCharge), [100, 110, 115, 125, 135, 140, 960, 990, 1000]);
+  assert.deepEqual([1001, 1024, 1026, 1075, 2000, 2024, 2026].map(roundMaxCharge), [1000, 1025, 1025, 1075, 2000, 2025, 2025]);
+  assert.equal(roundMaxCharge(NaN), 5);
 });
 
 test("the same item gets the same maximum charge however the AI's range wobbles a little", async () => {
@@ -150,13 +155,60 @@ test("the same item gets the same maximum charge however the AI's range wobbles 
   assert.deepEqual(values, [100, 100, 100]);
 });
 
-test("the prompt asks for a price range and no single estimate, and sends the condition", () => {
-  const prompt = buildValuationPrompt({ ...base, condition: "New / Like New", conditionRating: 10 }, { webSearch: false });
-  assert.match(prompt, /Condition \(owner\): "New \/ Like New, 10\/10"/);
-  assert.match(prompt, /price range to replace this exact item in this condition in Canada today, based on current resale prices \(e\.g\. Poshmark, Facebook Marketplace, eBay\.ca\) for the same brand\/model\/condition/);
-  assert.ok(!/best single estimate/.test(prompt));
+test("the prompt asks for a price range, sends the condition, and asks for retail for New / Like New and resale for the rest", () => {
+  const retail = buildValuationPrompt({ ...base, condition: "New / Like New", conditionRating: 10 }, { webSearch: false });
+  assert.match(retail, /Condition \(owner\): "New \/ Like New, 10\/10"/);
+  assert.match(retail, /CURRENT RETAIL price range in Canada for this exact item, sold new today/);
+  assert.match(retail, /discontinued, use the current equivalent/);
+  assert.match(retail, /Do not give a used or resale price/);
+  assert.ok(!/Poshmark/.test(retail), "no resale sources for a retail question");
+  for (const condition of ["Good", "Fair", "Well Loved"]) {
+    const resale = buildValuationPrompt({ ...base, condition }, { webSearch: false });
+    assert.match(resale, /price range to replace this exact item in this condition in Canada today, based on current resale prices \(e\.g\. Poshmark, Facebook Marketplace, eBay\.ca\) for the same brand\/model\/condition/, condition);
+    assert.ok(!/CURRENT RETAIL/.test(resale), condition);
+  }
+  assert.ok(!/best single estimate/.test(retail));
   assert.ok(!VALUATION_JSON_SCHEMA.required.includes("estimate" as never));
   assert.ok(VALUATION_JSON_SCHEMA.required.includes("usedPriceRange"));
+});
+
+test("New / Like New is valued at the retail range's middle times the retail factor (0.8, configurable); other conditions have no extra factor", async () => {
+  assert.equal(config.retailFactor, 0.8);
+  assert.equal(valuationConfig({ VALUATION_RETAIL_FACTOR: "0.7" } as unknown as NodeJS.ProcessEnv).retailFactor, 0.7);
+  assert.equal(valuationConfig({ VALUATION_RETAIL_FACTOR: "nope" } as unknown as NodeJS.ProcessEnv).retailFactor, 0.8);
+  assert.equal(valuationConfig({ VALUATION_RETAIL_FACTOR: "9" } as unknown as NodeJS.ProcessEnv).retailFactor, 0.8, "out of range: the default");
+  const retailRange = { low: 118, high: 138 }; // the middle is $128
+  const like = await valueItem({ ...base, condition: "New / Like New", conditionRating: 10 }, { model: scripted(answer({ usedPriceRange: retailRange })).model, config, log: quiet });
+  assert.equal(like.value, 100, "128 x 0.8 = 102.4, to the nearest $5");
+  assert.equal(like.ai!.basis, "retail");
+  assert.equal(like.ai!.factor, 0.8);
+  assert.deepEqual(like.ai!.usedPriceRange, retailRange, "the AI's own range is kept as it was");
+  const custom = valuationConfig({ VALUATION_RETAIL_FACTOR: "0.7" } as unknown as NodeJS.ProcessEnv);
+  assert.equal((await valueItem({ ...base, condition: "New / Like New" }, { model: scripted(answer({ usedPriceRange: retailRange })).model, config: custom, log: quiet })).value, 90, "128 x 0.7 = 89.6");
+  for (const condition of ["Good", "Fair", "Well Loved"]) {
+    const resale = await valueItem({ ...base, condition }, { model: scripted(answer({ usedPriceRange: { low: 60, high: 90 } })).model, config, log: quiet });
+    assert.equal(resale.value, 75, `${condition}: the resale range's middle, no factor`);
+    assert.equal(resale.ai!.basis, "resale");
+    assert.equal(resale.ai!.factor, 1);
+  }
+  // The fallback's condition factor is its own setting (0.8 by default, the same number as the retail factor but not tied to it): changing
+  // VALUATION_RETAIL_FACTOR does not move the fallback.
+  assert.equal(config.conditionFactors["New / Like New"], 0.8);
+  assert.equal(fallbackValue({ originalValue: "$500+", condition: "New / Like New" }, custom), 1000);
+  const unsure = await valueItem({ ...base, condition: "New / Like New", originalValue: "$50–$199" }, { model: scripted(answer({ confidence: 0.5, usedPriceRange: retailRange })).model, config, log: quiet });
+  assert.equal(unsure.valuationSource, "fallback");
+  assert.equal(unsure.value, 100, "$125 x 0.8: the fallback ignores the retail factor");
+});
+
+test("the saved-answer scope carries the prompt version: bumping it makes older saved answers unmatchable", () => {
+  assert.ok(VALUATION_PROMPT_VERSION >= 5, "bumped for the retail prompt");
+  const input = { ...crewneckForScope, photos: undefined };
+  const current = valuationCacheScope(input, ["abc"], config);
+  const older = valuationCacheScope(input, ["abc"], config, VALUATION_PROMPT_VERSION - 1);
+  assert.notEqual(current, older);
+  rememberAiAnswer(older, ["abc"], { estimate: { brand: "", model: "", edition: "", confidence: 0.9, newRetailPrice: null, usedPriceRange: { low: 1, high: 3 }, estimate: 2, reason: "" }, webSearchUsed: false });
+  assert.equal(cachedAiAnswer(current, ["abc"]), null, "an answer saved under the old prompt is not found");
+  assert.ok(cachedAiAnswer(older, ["abc"]), "and it is still there under its own version");
 });
 
 test("the prompt names the item's currency and market, fences the owner's text, and never carries the price range", () => {
@@ -204,8 +256,8 @@ test("a product with no price for the item's country is not checked", () => {
   assert.equal(unpriced.check, null, "no Canadian price was found for this one");
 });
 
-test("condition factors are New / Like New 0.9, Good 0.6, Fair 0.4, Well Loved 0.25 and can be configured; the rating does not change the key", () => {
-  assert.deepEqual(config.conditionFactors, { "New / Like New": 0.9, Good: 0.6, Fair: 0.4, "Well Loved": 0.25 });
+test("condition factors are New / Like New 0.8, Good 0.6, Fair 0.4, Well Loved 0.25 and can be configured; the rating does not change the key", () => {
+  assert.deepEqual(config.conditionFactors, { "New / Like New": 0.8, Good: 0.6, Fair: 0.4, "Well Loved": 0.25 });
   assert.equal(conditionFactorKey("New / Like New"), "New / Like New");
   assert.equal(conditionFactorKey("Heavily Used"), "Well Loved");
   const custom = valuationConfig({ VALUATION_CONDITION_FACTORS: '{"Good":0.65,"Nope":2}', VALUATION_MAX_AUTO_REESTIMATES: "5" } as unknown as NodeJS.ProcessEnv);
@@ -388,13 +440,14 @@ async function picture(variant: number, options: { quality?: number; width?: num
   return `data:image/jpeg;base64,${bytes.toString("base64")}`;
 }
 
+const crewneckForScope = { category: "Clothing & Accessories", itemType: "Clothing & Accessories", condition: "New / Like New", country: "Canada", name: "x", brand: "", model: "", edition: "", description: "" };
 const crewneck: ValuationInput = { ...base, name: "alo crewneck", brand: "Alo", description: "Soft crewneck", condition: "New / Like New", conditionRating: 10, category: "Clothing & Accessories", itemType: "Clothing & Accessories", country: "Canada" };
 
 test("a re-compressed, resized, trimmed or re-picked photo is the same photo: the saved answer is used and the AI is not asked", async () => {
   const original = await picture(1);
   const first = scripted(answer({ usedPriceRange: { low: 85, high: 105 } }));
   const a = await valueItemCached({ ...crewneck, photos: [original] }, { config, model: first.model, log: quiet });
-  assert.equal(a.value, 95);
+  assert.equal(a.value, 75, "retail $85-$105: 95 x 0.8 = 76");
   const second = scripted(answer({ usedPriceRange: { low: 50, high: 60 } }));
   for (const [label, photo] of [
     ["re-compressed", await picture(1, { quality: 35 })],
@@ -404,7 +457,7 @@ test("a re-compressed, resized, trimmed or re-picked photo is the same photo: th
   ] as const) {
     resetValuationGuardsForTests(); // memory forgotten: the saved table answers
     const again = await valueItemCached({ ...crewneck, photos: [photo] }, { config, model: second.model, log: quiet });
-    assert.equal(again.value, 95, label);
+    assert.equal(again.value, 75, label);
   }
   assert.equal(second.calls.length, 0, "the AI was never asked again");
 });
@@ -450,15 +503,15 @@ test("the saved answer is the AI's, so the confidence line, the fallback and rou
   const sure = scripted(answer({ confidence: 0.7, usedPriceRange: { low: 60, high: 80 } }));
   const normal = await valueItemCached({ ...crewneck, originalValue: "Under $50", photos }, { config, model: sure.model, log: quiet });
   assert.equal(normal.valuationSource, "ai");
-  assert.equal(normal.value, 70);
+  assert.equal(normal.value, 55, "retail $60-$80: 70 x 0.8 = 56");
   // The same saved answer under a stricter confidence line is below it: the fallback, which follows the owner's own price range.
   const strict = valuationConfig({ VALUATION_MIN_CONFIDENCE: "0.8" } as unknown as NodeJS.ProcessEnv);
   const cheap = await valueItemCached({ ...crewneck, originalValue: "Under $50", photos }, { config: strict, model: sure.model, log: quiet });
   const dear = await valueItemCached({ ...crewneck, originalValue: "$500+", photos }, { config: strict, model: sure.model, log: quiet });
   assert.equal(sure.calls.length, 1, "the AI was asked once");
   assert.equal(cheap.valuationSource, "fallback");
-  assert.equal(cheap.value, 25, "$25 x 0.9 = 22.50");
-  assert.equal(dear.value, 1150, "$1,250 x 0.9 = 1,125: the same AI answer, a different fallback");
+  assert.equal(cheap.value, 20, "$25 x 0.8");
+  assert.equal(dear.value, 1000, "$1,250 x 0.8: the same AI answer, a different fallback");
 });
 
 test("a low-confidence answer is not saved: the next request asks the AI again, and a confident answer is then saved", async () => {
@@ -469,8 +522,8 @@ test("a low-confidence answer is not saved: the next request asks the AI again, 
     answer({ confidence: 0.9, usedPriceRange: { low: 10, high: 20 } }),
   );
   const first = await valueItemCached({ ...crewneck, photos }, { config, model: model.model, log: quiet });
-  assert.equal(first.valuationSource, "fallback", "unsure: the fallback ($125 x 0.9, to the nearest $25)");
-  assert.equal(first.value, 125);
+  assert.equal(first.valuationSource, "fallback", "unsure: the fallback ($125 x 0.8)");
+  assert.equal(first.value, 100, "$125 x 0.8");
   assert.equal(model.calls.length, 1);
   const saved = await pool.query("SELECT count(*)::int AS n FROM valuation_cache");
   assert.equal(saved.rows[0].n, 0, "nothing was saved");
@@ -478,10 +531,10 @@ test("a low-confidence answer is not saved: the next request asks the AI again, 
   const second = await valueItemCached({ ...crewneck, photos }, { config, model: model.model, log: quiet });
   assert.equal(model.calls.length, 2, "asked again, not served the fallback");
   assert.equal(second.valuationSource, "ai");
-  assert.equal(second.value, 95, "the middle of $75-$110 is $92.50, to the nearest $5");
+  assert.equal(second.value, 75, "retail $75-$110: 92.5 x 0.8 = 74");
   const third = await valueItemCached({ ...crewneck, photos }, { config, model: model.model, log: quiet });
   assert.equal(model.calls.length, 2, "the confident answer is saved and reused");
-  assert.equal(third.value, 95);
+  assert.equal(third.value, 75);
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM valuation_cache")).rows[0].n, 1);
   // Exactly at the line counts as confident.
   const edge = scripted(answer({ confidence: 0.6, usedPriceRange: { low: 40, high: 60 } }));
@@ -537,7 +590,7 @@ test("every valuation logs one line with what explains the number, and no photos
   assert.equal(parsed[0].scope.length, 12);
   const { photoHashes: _photoHashes, scope: _scope, ...rest } = parsed[0];
   assert.deepEqual(rest, {
-    via: "item-edit", itemId: 42, aiRange: { low: 75, high: 105 }, value: 90, currency: "CAD", confidence: 0.7, condition: "New / Like New",
+    via: "item-edit", itemId: 42, aiRange: { low: 75, high: 105 }, basis: "retail", factor: 0.8, value: 70, currency: "CAD", confidence: 0.7, condition: "New / Like New",
     country: "Canada", valuationSource: "ai", fallbackReason: null, cacheHit: false, webSearchUsed: false,
   });
   for (const line of lines) for (const secret of ["SECRETPHOTO", "Jane", "jane@example.com", "Alo", "crewneck"]) assert.ok(!line.includes(secret), `${secret} is not logged`);

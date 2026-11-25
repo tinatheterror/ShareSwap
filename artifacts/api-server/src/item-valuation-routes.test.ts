@@ -92,7 +92,7 @@ const details = (over: Partial<ValuationInput> = {}): ValuationInput => ({
 
 const aiOutcome = (value: number, over: Partial<ValuationOutcome> = {}): ValuationOutcome => ({
   currency: "CAD", value, valuationSource: "ai", fallbackReason: null, reestimates: 0,
-  ai: { brand: "Chanel", model: "Classic Flap Backpack", edition: "", confidence: 0.9, newRetailPrice: 5200, usedPriceRange: { low: 2800, high: 4200 }, estimate: value, reason: "Resale prices.", webSearchUsed: true, catalogCheck: null },
+  ai: { brand: "Chanel", model: "Classic Flap Backpack", edition: "", confidence: 0.9, newRetailPrice: 5200, usedPriceRange: { low: 2800, high: 4200 }, estimate: value, reason: "Resale prices.", basis: "resale", factor: 1, webSearchUsed: true, catalogCheck: null },
   ...over,
 });
 
@@ -255,7 +255,7 @@ test("a low-confidence preview is the fallback and then re-estimates automatical
   input = { ...input, model: "Z9" };
   body = await (await owner.post("/api/valuation/preview", previewBody(input, { valuationToken: body.valuationToken }))).json();
   assert.equal(body.valuationSource, "ai", "the third re-estimate was sure enough");
-  assert.equal(body.replacementValue, 300);
+  assert.equal(body.replacementValue, 310);
   assert.equal(modelCalls.length, 4 + 1, "one search call for the dear estimate");
 });
 

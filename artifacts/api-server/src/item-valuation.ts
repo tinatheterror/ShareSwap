@@ -138,7 +138,6 @@ export type ValuationInput = {
   edition?: string | null;
   material?: string | null;
   condition: string;
-  conditionRating?: number | null;
   category?: string | null;
   itemType?: string | null;
   /** The "Features & Details" text. */
@@ -297,7 +296,7 @@ ${listingField("Brand (owner)", input.brand)}
 ${listingField("Model (owner)", input.model)}
 ${listingField("Edition (owner)", input.edition)}
 ${listingField("Material (owner)", input.material)}
-${listingField("Condition (owner)", `${input.condition}${input.conditionRating ? `, ${input.conditionRating}/10` : ""}`)}
+${listingField("Condition (owner)", input.condition)}
 ${listingField("Category", [input.category, input.itemType].filter(Boolean).join(" / "))}
 ${listingField("Features and details", input.description)}
 
@@ -361,7 +360,7 @@ export function openAiValuationModel(): ValuationModel {
  */
 export function sanityCheckAgainstCatalog(
   estimate: AiEstimate,
-  input: Pick<ValuationInput, "brand" | "model" | "condition" | "conditionRating" | "country">,
+  input: Pick<ValuationInput, "brand" | "model" | "condition" | "country">,
   config: ValuationConfig,
   log: (message: string, detail?: unknown) => void = console.warn,
 ): { estimate: AiEstimate; check: CatalogCheck | null } {
@@ -393,7 +392,7 @@ export function roundMaxCharge(value: number): number {
 }
 
 /** The value when the AI is not sure enough: the middle of the owner's original price range times the condition's factor. */
-export function fallbackValue(input: Pick<ValuationInput, "originalValue" | "condition" | "conditionRating">, config: ValuationConfig): number {
+export function fallbackValue(input: Pick<ValuationInput, "originalValue" | "condition">, config: ValuationConfig): number {
   const midpoint = getValueRangeMidpoint(input.originalValue) ?? VALUE_RANGE_MIDPOINTS["Under $50"];
   const factor = config.conditionFactors[conditionFactorKey(input.condition)] ?? config.conditionFactors.Good ?? 0.6;
   return roundMaxCharge(midpoint * factor);
@@ -596,7 +595,11 @@ export function valuationCacheScope(
   const norm = (value: unknown) => String(value ?? "").trim().toLowerCase();
   const parts = [String(promptVersion), config.model, String(config.webSearchThreshold), norm(input.category || input.itemType), norm(input.condition), norm(marketForCountry(input.country).country)];
   if (hashes.length === 0) parts.push(...[input.name, input.brand, input.model, input.edition, input.description].map(norm));
-  return createHmac("sha256", "valuation-cache-scope").update(parts.join("\u0001")).digest("hex");
+  const hash = createHmac("sha256", "valuation-cache-scope").update(parts.join("\u0001")).digest("hex");
+  // Production has no namespace. Test files that share one database each set their own (VALUATION_CACHE_NAMESPACE) so that emptying
+  // the saved answers in one file cannot remove another file's rows while it runs.
+  const namespace = process.env.VALUATION_CACHE_NAMESPACE;
+  return namespace ? `${namespace}:${hash}` : hash;
 }
 
 /** True when a saved entry is for these photos. With no photos at all the scope already holds the item's text, so two empty sets match. */

@@ -19,7 +19,7 @@ interface Recommendation {
     name: string;
     description: string;
     photos: string[];
-    conditionRating: number;
+    condition?: string | null;
     shareCoinsReward: string;
     isLendable: boolean;
     isSwappable: boolean;

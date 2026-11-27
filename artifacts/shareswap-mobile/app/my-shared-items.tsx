@@ -219,12 +219,12 @@ export default function MySharedItemsScreen() {
           )}
 
           {/* Condition */}
-          {(item.condition || item.conditionRating) ? (
+          {item.condition ? (
             <View style={s.metaRow}>
               <Text style={[s.metaLabel, { color: colors.mutedForeground }]}>Condition: </Text>
               <View style={[s.metaChip, { backgroundColor: colors.muted }]}>
                 <Text style={[s.metaChipText, { color: colors.foreground }]}>
-                  {item.condition || `${item.conditionRating}/10`}
+                  {item.condition}
                 </Text>
               </View>
             </View>

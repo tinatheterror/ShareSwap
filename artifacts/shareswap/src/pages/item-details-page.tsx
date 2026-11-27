@@ -515,7 +515,7 @@ export default function ItemDetailsPage() {
                         />
                       </div>
                       <span className="text-muted-foreground/40">·</span>
-                      <Badge variant="secondary" className="text-xs">Condition: {item.conditionRating}/10</Badge>
+                      <Badge variant="secondary" className="text-xs">Condition: {item.condition || "Good"}</Badge>
                     </div>
                   )}
                 </div>

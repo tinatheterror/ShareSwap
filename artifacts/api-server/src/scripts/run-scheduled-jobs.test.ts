@@ -24,8 +24,6 @@ import {
 } from "./run-scheduled-jobs";
 import type { ScheduledJobRunners } from "../routes/routes";
 
-// The one-sided extras are off by default (handoff-flags.ts). This file tests them, so it switches them on, as an operator would.
-for (const name of ["HANDOFF_AUTO_CONFIRM", "HANDOFF_FLAGGED", "HANDOFF_ONE_SIDED_DENY_WAIT", "HANDOFF_AUTO_CONFIRM_DISPUTE_WINDOW", "HANDOFF_REMINDER_2H", "HANDOFF_REMINDER_12H"]) process.env[name] = "on";
 
 // ── The reminder users get ──────────────────────────────────────────────────────
 // Sent to BOTH people on a BORROW/RENT request, once, 4 hours before the late-handoff
@@ -41,12 +39,12 @@ test("handoff reminder text", () => {
 
   assert.deepEqual(handoffReminder("Tent", new Date("2026-10-07T18:30:00Z")), {
     title: "Hand off soon: Tent",
-    message: "Handed off? Confirm by Oct 7, 11:30 AM or it expires.",
+    message: "Enter the code by Oct 7, 11:30 AM or it expires.",
   });
 
   assert.deepEqual(handoffReminder("Makita 18V Cordless Drill", new Date("2026-10-07T03:59:00Z")), {
     title: "Hand off soon: Makita 18V Cordless Drill",
-    message: "Handed off? Confirm by Oct 6, 8:59 PM or it expires.",
+    message: "Enter the code by Oct 6, 8:59 PM or it expires.",
   });
 });
 
@@ -256,8 +254,8 @@ function fakeJobs(calls: { expiry?: any; handoffMode?: string }): ScheduledJobRu
     runOverdueReminders: async () => ({ remindersCreated: 0 }),
     runHandoffSweep: async (mode: "dry-run" | "live", log: (l: string) => void) => {
       calls.handoffMode = mode;
-      log("[handoff-deadlines] DRY-RUN would change request 7 (BORROW, \"Tent\") auto_confirm");
-      return { autoAdvancedCount: 0, flaggedCount: 0, depositExpiredCount: 0, dryRun: mode === "dry-run", candidates: [{}] } as any;
+      log("[handoff-deadlines] DRY-RUN would change request 7 (BORROW, \"Tent\") deposit_timeout");
+      return { depositExpiredCount: 0, dryRun: mode === "dry-run", candidates: [{}] } as any;
     },
     runExpirySweep: async (options: any) => {
       calls.expiry = options;
@@ -353,7 +351,7 @@ test("a dry run needs only the database and cannot reach any live runner", async
     runOverdueReminders: async () => (touched.push("overdue"), { remindersCreated: 0 }),
     runHandoffSweep: async (mode) => {
       touched.push(`handoff:${mode}`);
-      return { autoAdvancedCount: 0, flaggedCount: 0, depositExpiredCount: 0, dryRun: true, candidates: [] } as any;
+      return { depositExpiredCount: 0, dryRun: true, candidates: [] } as any;
     },
     runExpirySweep: async (options) => {
       touched.push(`expiry:${JSON.stringify({ dryRun: options.dryRun, expireDryRun: options.expireDryRun, reminders: options.reminders })}`);

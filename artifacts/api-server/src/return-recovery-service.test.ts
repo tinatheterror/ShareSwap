@@ -28,6 +28,7 @@ type FakeIntent = {
   amount: number;
   amount_received: number;
   capture_method?: "automatic" | "manual";
+  metadata?: Record<string, string>;
 };
 
 type FakeRefund = {
@@ -150,11 +151,16 @@ async function fixture(
     previousPaymentIntentId = null,
     currentIntentStatus,
     inPerson = false,
+    feeCents = 0,
+    rentalCents = 0,
   }: {
     mode?: DepositMode;
     previousPaymentIntentId?: string | null;
     currentIntentStatus?: string;
     inPerson?: boolean;
+    /** A refundable charge made with a processing fee in the same payment (deposit + fee). */
+    feeCents?: number;
+    rentalCents?: number;
   } = {},
 ) {
   const suffix = randomUUID();
@@ -217,9 +223,10 @@ async function fixture(
     status: id === currentPaymentIntentId || !currentIntentStatus
       ? defaultIntentStatus
       : mode === "authorization" ? "requires_capture" : "succeeded",
-    amount: 10_000,
-    amount_received: 10_000,
+    amount: 10_000 + feeCents + rentalCents,
+    amount_received: 10_000 + feeCents + rentalCents,
     capture_method: mode === "authorization" ? "manual" : "automatic",
+    ...(feeCents || rentalCents ? { metadata: { depositAmount: "100", processingFee: (feeCents / 100).toFixed(2), ...(rentalCents ? { type: "refundable_security_deposit", rentalAmount: (rentalCents / 100).toFixed(2), rentalAmountCharged: (rentalCents / 100).toFixed(2) } : {}) } } : {}),
   })));
   return { owner, borrower, item, request, stripe };
 }
@@ -394,6 +401,34 @@ test("a captured refundable deposit is discovered and refunded, unlike an alread
     refundable.request.depositPaymentIntentId);
   assert.equal(refundable.stripe.calls.refundCreate[0].params.amount, 10_000);
   assert.equal(refundable.stripe.calls.refundList.length >= 2, true);
+});
+
+test("a refundable charge made with a processing fee refunds the deposit only (a partial refund); the fee stays with the platform", async (t) => {
+  const refundable = await fixture(t, { mode: "refundable_charge", feeCents: 495 }); // $100 deposit + $4.95 fee, one payment
+  const refunded = await confirmApprovedReturn({ requestId: refundable.request.id, stripeClient: refundable.stripe });
+  assert.equal(refunded.status, "completed");
+  assert.equal(refundable.stripe.calls.refundCreate.length, 1);
+  assert.equal(refundable.stripe.calls.refundCreate[0].params.amount, 10_000, "the deposit, not the $104.95 charged");
+  const total = refundable.stripe.refundRows.reduce((sum, refund) => sum + refund.amount, 0);
+  assert.equal(total, 10_000);
+  assert.equal((await state(refundable.request.id)).request.depositStatus, "released");
+
+  // Run again (a retry after the release): the deposit is already back, so nothing more is refunded.
+  const again = await confirmApprovedReturn({ requestId: refundable.request.id, stripeClient: refundable.stripe });
+  assert.equal(again.status, "completed");
+  assert.equal(refundable.stripe.calls.refundCreate.length, 1, "no second refund, and certainly not one for the fee");
+});
+
+test("a rental whose deposit was charged is one payment of deposit + rental + fee: a safe return refunds the deposit only; the rental and the fee stay", async (t) => {
+  const refundable = await fixture(t, { mode: "refundable_charge", feeCents: 535, rentalCents: 2_000 }); // $100 deposit + $20 rental + $5.35 fee, one payment
+  const refunded = await confirmApprovedReturn({ requestId: refundable.request.id, stripeClient: refundable.stripe });
+  assert.equal(refunded.status, "completed");
+  assert.equal(refundable.stripe.calls.refundCreate.length, 1);
+  assert.equal(refundable.stripe.calls.refundCreate[0].params.amount, 10_000, "the deposit, not the $125.35 charged");
+  assert.equal(refundable.stripe.refundRows.reduce((sum, refund) => sum + refund.amount, 0), 10_000);
+  const again = await confirmApprovedReturn({ requestId: refundable.request.id, stripeClient: refundable.stripe });
+  assert.equal(again.status, "completed");
+  assert.equal(refundable.stripe.calls.refundCreate.length, 1, "no second refund: the rental is the owner's and the fee is the platform's");
 });
 
 test("a captured manual previous authorization is not refunded under the current refundable-charge mode", async (t) => {

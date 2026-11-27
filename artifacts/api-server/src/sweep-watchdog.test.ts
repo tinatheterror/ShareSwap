@@ -20,11 +20,13 @@ const live = (source: "table" | "env" = "table"): SwitchDecision => ({ ok: true,
 /** scheduled_job_runs and job_switches answered from memory; `lastSuccess` is keyed by the sweep's own run name. */
 function fakeQuery(lastSuccess: Record<string, Date | null>, switchedAt: Date | null = null) {
   const calls: { text: string; params: unknown[] }[] = [];
+  // The return auto-confirm timer is the third watched sweep; unless a test says otherwise it has run recently.
+  const all: Record<string, Date | null> = { "timer:return-auto-confirm": ago(1), ...lastSuccess };
   const query: SwitchQuery = async (text, params) => {
     calls.push({ text, params });
     if (text.includes("scheduled_job_runs")) {
       const names = params[0] as string[];
-      return { rows: [{ last_success_at: lastSuccess[names[0]] ?? null }] };
+      return { rows: [{ last_success_at: all[names[0]] ?? null }] };
     }
     return { rows: [{ updated_at: switchedAt }] };
   };
@@ -162,7 +164,7 @@ test("live from the environment alone has no switch time, so only the last run c
   const { query, calls } = fakeQuery({ "request-expiry": ago(40), "handoff-deadlines": ago(40) }, ago(1));
   const h = harness({ query, resolveSwitch: async () => live("env") });
   const checks = await checkSweepHeartbeats(h.deps);
-  assert.ok(checks.every((c) => c.health === "stale"));
+  assert.ok(["request-expiry", "handoff-deadlines"].every((job) => byJob(checks, job).health === "stale"));
   assert.ok(!calls.some((c) => c.text.includes("job_switches")));
 });
 
@@ -195,7 +197,7 @@ test("with the real notification table: the alert reaches each admin once per 24
   try {
     // The notification goes to a plain member standing in for an admin (tests never create admin users).
     const realNow = Date.now();
-    const { query } = fakeQuery({ "request-expiry": new Date(realNow - 30 * HOUR), "handoff-deadlines": new Date(realNow - HOUR) });
+    const { query } = fakeQuery({ "request-expiry": new Date(realNow - 30 * HOUR), "handoff-deadlines": new Date(realNow - HOUR), "timer:return-auto-confirm": new Date(realNow - HOUR) });
     const pushes: number[][] = [];
     const deps = { now: NOW, env: {} as NodeJS.ProcessEnv, query, resolveSwitch: async () => live(), adminIds: async () => [member.id], push: async (ids: number[]) => { pushes.push(ids); }, log: () => {} };
 
@@ -215,4 +217,30 @@ test("with the real notification table: the alert reaches each admin once per 24
     await db.delete(notifications).where(eq(notifications.userId, member.id));
     await db.delete(users).where(eq(users.id, member.id));
   }
+});
+
+test("the return auto-confirm timer is watched: off by default, and once live a run that stops for a day is reported", async () => {
+  const sweeps = watchedSweeps({} as NodeJS.ProcessEnv);
+  const entry = sweeps.find((sweep) => sweep.job === "return-auto-confirm")!;
+  assert.ok(entry, "the sweep is in the watched list");
+  assert.equal(entry.label, "Return auto-confirm");
+  assert.deepEqual(entry.runNames, ["timer:return-auto-confirm"], "only the API's own timer runs it");
+  assert.equal(entry.envMode, "off");
+  assert.equal(watchedSweeps({ RETURN_AUTO_CONFIRM_MODE: "live" } as unknown as NodeJS.ProcessEnv).find((sweep) => sweep.job === "return-auto-confirm")!.envMode, "live");
+
+  // Off (the default): never watched, so a sweep that never runs is never reported.
+  const off = fakeQuery({ "request-expiry": ago(1), "handoff-deadlines": ago(1), "timer:return-auto-confirm": null });
+  const quiet = harness({ query: off.query, resolveSwitch: async (name: string) => (name === "return-auto-confirm" ? { ok: true, mode: "off", maxCutoffAgeMs: null, source: "env" } : live()) });
+  const checks = await checkSweepHeartbeats(quiet.deps);
+  assert.equal(byJob(checks, "return-auto-confirm").health, "not-watched");
+  assert.equal(quiet.recorded.length, 0);
+
+  // Live and silent for over a day: reported, once, with its own name.
+  const stale = fakeQuery({ "request-expiry": ago(1), "handoff-deadlines": ago(1), "timer:return-auto-confirm": ago(30) });
+  const loud = harness({ query: stale.query });
+  const staleChecks = await checkSweepHeartbeats(loud.deps);
+  assert.equal(byJob(staleChecks, "return-auto-confirm").health, "stale");
+  assert.equal(loud.recorded.length, 1);
+  assert.equal(loud.recorded[0].job, "return-auto-confirm");
+  assert.match(loud.recorded[0].title, /Return auto-confirm/);
 });

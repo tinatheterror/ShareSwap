@@ -1,3 +1,4 @@
+import { refundableDepositCents } from "./deposit-charge";
 import { randomUUID } from "node:crypto";
 import {
   db,
@@ -350,7 +351,8 @@ async function releaseRefundableCharge(
         .filter((refund) => refund.status === "succeeded")
         .reduce((sum, refund) => sum + Number(refund.amount || 0), 0);
       if (succeededAmount > 0) releasedBeforeError = true;
-      const chargeAmount = Number(intent.amount_received || intent.amount || 0);
+      // A charge made with a processing fee refunds the deposit only (deposit-charge.ts); the fee stays.
+      const chargeAmount = refundableDepositCents(intent);
       const remaining = Math.max(0, chargeAmount - succeededAmount);
       if (remaining === 0) return { complete: true, releasedSomething: true };
       if (refunds.some((refund) => refund.status === "pending")) {

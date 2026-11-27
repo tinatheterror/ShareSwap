@@ -147,12 +147,10 @@ const CATEGORY_MAP: Record<string, (typeof ITEM_TYPES)[number]> = {
   Outdoor: "Hobbies & Collectibles",
 };
 
-// AI conditionRating (1-5) -> our CONDITIONS chips
-function mapCondition(rating: number): (typeof CONDITIONS)[number] {
-  if (rating >= 4) return "New / Like New";
-  if (rating === 3) return "Good";
-  if (rating === 2) return "Fair";
-  return "Well Loved";
+// ShareScan's condition word -> our CONDITIONS chips (anything else is Good)
+function mapCondition(word: string | null | undefined): (typeof CONDITIONS)[number] {
+  const found = (CONDITIONS as readonly string[]).includes(word ?? "") ? (word as (typeof CONDITIONS)[number]) : FUZZY_CONDITIONS[String(word ?? "").trim().toLowerCase()];
+  return found ?? "Good";
 }
 
 // AI suggestedValueRange -> our ORIGINAL_VALUES chips
@@ -169,7 +167,7 @@ interface ShareScanAnalysis {
   name: string;
   description: string;
   category: string;
-  conditionRating: number;
+  condition: string;
   suggestedValueRange: string | null;
 }
 
@@ -199,13 +197,6 @@ function autoDetectCategory(name: string): (typeof ITEM_TYPES)[number] | "" {
     return "Tools & Equipment";
   return "";
 }
-
-const CONDITION_RATING: Record<string, number> = {
-  "New / Like New": 10,
-  "Good": 7,
-  "Fair": 5,
-  "Well Loved": 3,
-};
 
 const TIER_SUBTITLES: Record<number, string> = {
   1: "Budget Friendly",
@@ -803,7 +794,6 @@ export default function ShareScreen() {
         category: itemType,
         brand: text.brand || undefined,
         condition,
-        conditionRating: CONDITION_RATING[condition] ?? 5,
         originalValue,
         country,
         photos: photoDataUrls(),
@@ -1028,7 +1018,7 @@ export default function ShareScreen() {
       setName(analysis.name || "");
       setDescription(analysis.description || "");
       setItemType(CATEGORY_MAP[analysis.category] || "");
-      setCondition(mapCondition(analysis.conditionRating));
+      setCondition(mapCondition(analysis.condition));
       setOriginalValue(
         (analysis.suggestedValueRange && VALUE_RANGE_MAP[analysis.suggestedValueRange]) || ""
       );
@@ -1070,7 +1060,6 @@ export default function ShareScreen() {
       formData.append("itemType", itemType);
       formData.append("category", itemType);
       formData.append("condition", condition);
-      formData.append("conditionRating", String(CONDITION_RATING[condition] ?? 7));
       formData.append("originalValue", originalValue);
       if (brand) formData.append("brand", brand);
       formData.append("country", country);

@@ -33,6 +33,7 @@ import {
 } from "./payment-currency.js";
 import { sendPayout } from "./rental-payout-service.js";
 import { confirmRefundableDeposit, confirmRentalDeposit, createRentalPaymentHold, registerRoutes } from "./routes/routes.js";
+import { depositProcessingFee } from "./deposit-bands.js";
 import { ensurePaymentCurrencyColumn } from "./startup-migrations.js";
 
 const UNIQUE = `payment-currency-${Date.now()}`;
@@ -287,6 +288,60 @@ test("refundable deposit: CAD for a new request, USD when a USD hold attempt alr
   assert.equal((await load(legacy.id)).paymentCurrency, "usd");
 });
 
+// ── Borrow deposit and processing fee: one payment, deposit + fee ────────────────
+
+test("a borrow's refundable deposit is charged WITH its processing fee as one payment (one Stripe fixed fee)", async () => {
+  const borrower = await newBorrower("fee-one-payment");
+  for (let i = 0; i < 3; i++) await newRequest(borrower.id, { requestType: "BORROW", status: "COMPLETED" }); // past the fee-free transactions
+  const request = await newRequest(borrower.id, { requestType: "BORROW", depositMode: "refundable_charge", depositSelectionState: "consent_required" });
+  const stripe = fakeStripe();
+  const result = await confirmRefundableDeposit({ requestId: request.id, userId: borrower.id, stripeClient: stripe as any });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+
+  const deposit = Number(result.body.depositAmount);
+  const fee = depositProcessingFee(deposit, "refundable_charge");
+  assert.ok(deposit > 0 && fee > 0);
+  assert.equal(stripe.calls.create.length, 1, "one payment, not a deposit charge and a separate fee charge");
+  const charge = stripe.calls.create[0].params;
+  assert.equal(charge.amount, Math.round(deposit * 100) + Math.round(fee * 100), "deposit + fee");
+  assert.equal(charge.metadata.depositAmount, String(deposit), "the deposit is recorded on the payment, so only it is refunded later");
+  assert.equal(charge.metadata.processingFee, String(fee));
+  assert.equal(charge.metadata.type, "refundable_security_deposit");
+  assert.equal(charge.capture_method, undefined, "a real charge, not a hold");
+  assert.equal(charge.currency, "cad");
+
+  const saved = await load(request.id);
+  assert.equal(saved.status, "DEPOSIT_CONFIRMED");
+  assert.equal(Number(saved.trustDepositAmount), deposit, "the deposit on the request is the deposit, not the total");
+  assert.equal(saved.platformFeeChargeId, null, "there is no second payment to refund separately");
+  assert.equal(saved.depositPaymentIntentId, stripe.calls.create.length ? Array.from(stripe.store.keys())[0] : null);
+});
+
+test("a borrower still in their fee-free transactions is charged the deposit alone", async () => {
+  const borrower = await newBorrower("fee-waived");
+  const request = await newRequest(borrower.id, { requestType: "BORROW", depositMode: "refundable_charge", depositSelectionState: "consent_required" });
+  const stripe = fakeStripe();
+  const result = await confirmRefundableDeposit({ requestId: request.id, userId: borrower.id, stripeClient: stripe as any });
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.equal(stripe.calls.create.length, 1);
+  assert.equal(stripe.calls.create[0].params.amount, Math.round(Number(result.body.depositAmount) * 100));
+  assert.equal(stripe.calls.create[0].params.metadata.processingFee, "0");
+});
+
+test("a failed payment charges nothing and leaves the request as it was", async () => {
+  const borrower = await newBorrower("fee-declined");
+  for (let i = 0; i < 3; i++) await newRequest(borrower.id, { requestType: "BORROW", status: "COMPLETED" });
+  const request = await newRequest(borrower.id, { requestType: "BORROW", depositMode: "refundable_charge", depositSelectionState: "consent_required" });
+  const stripe = fakeStripe();
+  const create = stripe.paymentIntents.create;
+  stripe.paymentIntents.create = async (params: any, opts?: any) => { const intent = await create(params, opts); intent.status = "requires_payment_method"; return intent; };
+  const result = await confirmRefundableDeposit({ requestId: request.id, userId: borrower.id, stripeClient: stripe as any });
+  assert.equal(result.status, 402);
+  assert.equal((await load(request.id)).status, "ACCEPTED");
+  assert.equal((await load(request.id)).depositStatus ?? null, null);
+  assert.equal(stripe.calls.refunds.length, 0, "nothing was charged, so nothing is refunded");
+});
+
 // ── Routes: borrow deposit hold and platform fee ──────────────────────────────
 
 let baseUrl: string;
@@ -358,6 +413,53 @@ test("borrow deposit hold and platform fee: CAD for a new request, USD for a USD
     assert.equal(legacyFee.status, 200, await legacyFee.clone().text());
     assert.equal(routeStripe.calls.create.at(-1).params.currency, "usd");
     assert.equal((await load(legacy.id)).paymentCurrency, "usd");
+  } finally {
+    await closeServer();
+  }
+});
+
+test("borrows of 1-4 days are held, 5 days or more are charged (consent first, with the fee shown), and the app never sets the fee", async () => {
+  await startRoutes();
+  try {
+    for (let i = 0; i < 3; i++) await newRequest(routeUser.id, { requestType: "BORROW", status: "COMPLETED" }); // past the fee-free transactions
+    const start = new Date(Date.now() + 3_600_000);
+    const days = (n: number) => new Date(start.getTime() + (n - 1) * 86_400_000);
+
+    for (const n of [1, 2, 4]) {
+      const short = await newRequest(routeUser.id, { requestType: "BORROW", startDate: start, endDate: days(n) });
+      const before = routeStripe.calls.create.length;
+      const hold = await call("/api/stripe/create-deposit-hold", { method: "POST", body: JSON.stringify({ requestId: short.id }) });
+      assert.equal(hold.status, 200, `${n} days: ${await hold.clone().text()}`);
+      assert.equal(routeStripe.calls.create.length, before + 1);
+      assert.equal(routeStripe.calls.create.at(-1).params.capture_method, "manual", `${n} days is a hold`);
+      assert.equal((await load(short.id)).depositMode, "authorization");
+    }
+
+    for (const n of [5, 6, 14]) {
+      const long = await newRequest(routeUser.id, { requestType: "BORROW", startDate: start, endDate: days(n) });
+      const before = routeStripe.calls.create.length;
+      const refused = await call("/api/stripe/create-deposit-hold", { method: "POST", body: JSON.stringify({ requestId: long.id }) });
+      assert.equal(refused.status, 409, `${n} days`);
+      const body: any = await refused.json();
+      assert.equal(body.consentRequired, true);
+      assert.equal(body.depositMode, "refundable_charge");
+      assert.equal(body.selectionReason, "borrow_exceeds_hold_length");
+      assert.equal(body.processingFee, depositProcessingFee(body.depositAmount, "refundable_charge"), "the fee is the server's, for this deposit");
+      assert.ok(body.processingFee > 0 && body.processingFeeWaived === false);
+      assert.match(body.consentMessage, /Borrows of 5 days or more use a refundable charge instead of a deposit hold/);
+      assert.match(body.consentMessage, new RegExp(`processing fee of \\$${String(body.processingFee).replace(".", "\\.")}`));
+      assert.equal(routeStripe.calls.create.length, before, `${n} days: nothing is charged before consent`);
+      assert.equal((await load(long.id)).depositMode, "refundable_charge");
+      assert.equal((await load(long.id)).depositSelectionState, "consent_required");
+    }
+
+    // The fee is never taken from what the app sends: a borrow's fee call charges nothing, whatever amount it names.
+    const target = await newRequest(routeUser.id, { requestType: "BORROW", startDate: start, endDate: days(2) });
+    const before = routeStripe.calls.create.length;
+    const fee = await call("/api/stripe/charge-platform-fee", { method: "POST", body: JSON.stringify({ requestId: target.id, platformFeeAmount: 25 }) });
+    assert.equal(fee.status, 200);
+    assert.deepEqual(await fee.json(), { chargeId: null, amount: 0, waived: false, notRequired: true });
+    assert.equal(routeStripe.calls.create.length, before, "no payment was created");
   } finally {
     await closeServer();
   }

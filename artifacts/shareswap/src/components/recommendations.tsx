@@ -163,7 +163,7 @@ export function Recommendations({ limit = 6, showTitle = true }: Recommendations
           <div className="flex items-center gap-1 md:gap-2 text-xs md:text-sm text-slate-700">
             <span>
               <span className="font-medium">Condition:</span>{" "}
-              {item.conditionRating || 8}/10
+              {item.condition || "Good"}
             </span>
           </div>
 

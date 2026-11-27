@@ -1,4 +1,4 @@
-import { PRICES_IN_CAD_NOTE, currencySymbol, formatMoney, formatMoneyExact } from "../money";
+import { currencySymbol, formatMoney, formatMoneyExact } from "../money";
 import { claimResolvedOwnerLine, depositPhaseDescription, depositSummaryLine, holdReleasedMessage } from "../depositCopy";
 
 describe("money", () => {
@@ -35,9 +35,6 @@ describe("money", () => {
     expect(formatMoney(20, "eur")).toBe("EUR 20");
   });
 
-  it("states the currency once, in words", () => {
-    expect(PRICES_IN_CAD_NOTE).toBe("Prices in CAD");
-  });
 
   it("deposit copy follows the request's currency", () => {
     expect(holdReleasedMessage(42)).toBe("$42 deposit hold released. You were not charged.");

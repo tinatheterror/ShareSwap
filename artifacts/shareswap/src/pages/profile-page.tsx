@@ -886,7 +886,7 @@ export default function ProfilePage() {
                         </h3>
                         <div className="space-y-0 mb-1.5 flex-1">
                           <p className="text-xs text-slate-700">
-                            <span className="font-medium">Condition:</span> {item.conditionRating}/10
+                            <span className="font-medium">Condition:</span> {item.condition || "Good"}
                           </p>
                           {!item.isGift && (item.isLendable || item.isRentable) && (
                             <div className="flex items-center gap-1 text-xs text-slate-700">

@@ -401,8 +401,7 @@ export function buildSteps(
         }
         return {
           summary:
-            `mode=${mode} candidates=${result.candidates.length} autoConfirmed=${result.autoAdvancedCount} ` +
-            `flagged=${result.flaggedCount} depositCancelled=${result.depositExpiredCount}`,
+            `mode=${mode} candidates=${result.candidates.length} depositCancelled=${result.depositExpiredCount}`,
           state: nextState,
         };
       },

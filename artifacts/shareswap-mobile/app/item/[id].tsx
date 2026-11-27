@@ -42,7 +42,6 @@ type RequestType = "BORROW" | "RENT" | "SWAP" | "GIFT";
 
 interface ItemDetail extends Item {
   condition?: string;
-  conditionRating?: number;
   isAvailable?: boolean;
   depositAmount?: number;
   minimumDays?: number;
@@ -389,10 +388,7 @@ export default function ItemDetailScreen() {
         ? [item.imageUrl]
         : [];
 
-  const conditionLabel =
-    item.conditionRating != null
-      ? `${item.conditionRating}/10`
-      : CONDITION_LABELS[item.condition ?? ""] ?? item.condition ?? null;
+  const conditionLabel = CONDITION_LABELS[item.condition ?? ""] ?? item.condition ?? "Good";
 
   const shareCoinCost = Math.round(Number(item.shareCoinPrice || item.shareCoinsReward || 5));
   const rentPerWeek = Number(item.dollarsPrice || 0).toFixed(0);
@@ -458,7 +454,7 @@ export default function ItemDetailScreen() {
                 {rentAcknowledged ? <Feather name="check" size={10} color="#fff" /> : null}
               </View>
               <Text style={[styles.rentAckText, { color: colors.foreground }]}>
-                I understand that if I don't return the item, an approved claim can charge my saved card up to ${item?.replacementValue} in total (my deposit included), and I agree to that charge without needing to be present.
+                I understand I may be charged up to ${item?.replacementValue} only if the item is not returned.
               </Text>
             </Pressable>
           ) : null}
@@ -1007,7 +1003,7 @@ export default function ItemDetailScreen() {
               {conditionLabel ? (
                 <View style={[styles.metaChip, { alignSelf: "flex-start", backgroundColor: colors.muted, borderColor: colors.border }]}>
                   <Text style={[styles.metaText, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>
-                    {item.conditionRating != null ? `Condition: ${conditionLabel}` : conditionLabel}
+                    {`Condition: ${conditionLabel}`}
                   </Text>
                 </View>
               ) : null}

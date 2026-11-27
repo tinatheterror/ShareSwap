@@ -86,7 +86,7 @@ after(async () => {
 
 
 const details = (over: Partial<ValuationInput> = {}): ValuationInput => ({
-  name: "leather backpack", brand: "Chanel", model: null, edition: null, material: null, condition: "Good", conditionRating: 7,
+  name: "leather backpack", brand: "Chanel", model: null, edition: null, material: null, condition: "Good",
   category: "Clothing & Accessories", itemType: "Clothing & Accessories", description: "Black caviar leather", originalValue: "$500+", country: "Canada", ...over,
 });
 
@@ -113,6 +113,8 @@ const modelAnswer = ({ estimate = 100, ...over }: Record<string, unknown> = {}) 
 });
 const down = () => { modelCalls = []; setValuationModelForTests(async (request) => { modelCalls.push(request); throw new Error("OpenAI is down"); }); };
 
+// Saved valuations are shared with the other valuation test file through the database: each file has its own namespace.
+process.env.VALUATION_CACHE_NAMESPACE = "test-valuation-routes";
 beforeEach(async () => { await clearSavedValuationsForTests(); });
 afterEach(async () => {
   setValuationModelForTests(null);
@@ -124,7 +126,7 @@ afterEach(async () => {
 function listingForm(input: ValuationInput, fields: Record<string, string> = {}) {
   const form = new FormData();
   const base: Record<string, string> = {
-    name: input.name, description: input.description || "A lovely item", condition: input.condition, conditionRating: String(input.conditionRating ?? 7),
+    name: input.name, description: input.description || "A lovely item", condition: input.condition,
     originalValue: input.originalValue || "", category: input.category || "", itemType: input.itemType || "", brand: input.brand || "", country: input.country || "",
     isSwappable: "true", isLendable: "false", isRentable: "false", isGift: "false", ...fields,
   };
@@ -572,4 +574,25 @@ test("borrow and rent are limited to Canada: other countries are refused with a 
 test("the deposit follows the item's replacement value, not the price range or ShareCoin tier it was listed under", () => {
   const deposit = computeAuthoritativeBorrowDeposit({ tier: 1, originalValue: "Under $50", replacementValue: 800 }, 0);
   assert.equal(deposit.base, 320);
+});
+
+// ── the condition is a word: no number is sent, and the column is filled from it ───────────────────────────────────────────
+
+test("listing and editing take the condition word only: no number is sent, and the stored rating follows the word", async () => {
+  const input = details({ name: "word only chair", condition: "Fair", originalValue: "Under $50" });
+  const made = await create(input, {});
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  assert.equal((await row(made.json.id)).condition, "Fair");
+  assert.equal((await row(made.json.id)).conditionRating, 5, "Fair");
+  assert.equal(made.json.conditionRating === undefined || typeof made.json.conditionRating === "number", true);
+  // A number sent anyway (an old app) is ignored: the word decides.
+  const old = await create(details({ name: "old app chair", condition: "Well Loved", originalValue: "Under $50" }), { conditionRating: "10" });
+  assert.equal((await row(old.json.id)).conditionRating, 3, "Well Loved, not the 10 the old app sent");
+  const edited = await owner.patch(`/api/items/${made.json.id}`, { condition: "New / Like New", conditionRating: "2" });
+  assert.equal(edited.status, 200);
+  assert.equal((await row(made.json.id)).condition, "New / Like New");
+  assert.equal((await row(made.json.id)).conditionRating, 10);
+  const untouched = await owner.patch(`/api/items/${made.json.id}`, { description: "A new description" });
+  assert.equal(untouched.status, 200);
+  assert.equal((await row(made.json.id)).conditionRating, 10, "an edit that does not change the condition keeps it");
 });

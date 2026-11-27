@@ -16,7 +16,7 @@ interface AdminItem {
   id: number;
   name: string;
   category: string | null;
-  conditionRating: number;
+  condition: string | null;
   isAvailable: boolean;
   moderationStatus: "visible" | "removed";
   moderationNote: string | null;
@@ -136,7 +136,7 @@ export default function AdminItemsPage() {
                     </p>
                     <div className="flex flex-wrap gap-3 mt-1 text-xs text-muted-foreground">
                       {item.category && <span>{item.category}</span>}
-                      <span>Condition {item.conditionRating}/10</span>
+                      <span>Condition: {item.condition || "Good"}</span>
                       {item.securityDeposit && <span>Deposit ${parseFloat(item.securityDeposit).toFixed(2)}</span>}
                       <span>#{item.id} · Listed {format(new Date(item.createdAt), "MMM d, yyyy")}</span>
                     </div>

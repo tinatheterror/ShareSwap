@@ -127,7 +127,6 @@ describe("ItemCard — null / missing field resilience", () => {
       shareCoinPrice: null,
       shareCoinsReward: null,
       isAvailable: null as unknown as boolean,
-      conditionRating: null,
       category: undefined,
       location: undefined,
       city: null,
@@ -226,5 +225,17 @@ describe("ItemCard — the Verified Owner pill needs an approved ID and a card (
   it("hides it for an owner without both, including one with an approved ID but no card", () => {
     expect(text({ ...BASE_ITEM, owner: { ...owner, isVerified: false } })).not.toContain("Verified Owner");
     expect(text({ ...BASE_ITEM, owner: { ...owner, idVerified: true, isVerified: false } as any })).not.toContain("Verified Owner");
+  });
+});
+
+describe("ItemCard — condition", () => {
+  it("shows the condition word, and never a number out of 10", () => {
+    const json = JSON.stringify(render({ ...BASE_ITEM, condition: "New / Like New" }).toJSON());
+    expect(json).toContain("New / Like New");
+    expect(json).not.toMatch(/\/10/);
+  });
+
+  it("shows no condition line when the item has none", () => {
+    expect(JSON.stringify(render(BASE_ITEM).toJSON())).not.toContain("Condition");
   });
 });

@@ -656,6 +656,45 @@ test("rejected claim refunds the whole charged deposit (authorization-mode captu
   }
 });
 
+test("rejected claim on a charge made with a processing fee refunds the deposit only, and the fee stays", async () => {
+  const { request, claim } = await fixture("refundable_charge", "REJECTED", 0, 100, { captured: true });
+  const stripe = stripeFor(request, "succeeded");
+  stripe.intent.amount = 10_495; // $100 deposit + $4.95 fee, charged once
+  stripe.intent.metadata = { depositAmount: "100", processingFee: "4.95" };
+  await releaseRejectedClaim(claim.id, stripe as any);
+  assert.equal(stripe.calls.refundCreate.length, 1);
+  assert.equal(stripe.calls.refundCreate[0].params.amount, 10_000, "the deposit only");
+  const state = await rows(claim.id, request.id);
+  assert.equal(state.request.depositRefundedAmount, "100.00");
+  assert.equal(state.claim.settlementStatus, "SETTLED");
+});
+
+test("a RENT whose deposit was charged is one payment of deposit + rental + fee: a rejected claim refunds the deposit only (the rental and fee stay)", async () => {
+  const { request, claim } = await fixture("refundable_charge", "REJECTED", 0, 100, { captured: true });
+  await db.update(itemRequests).set({ requestType: "RENT", rentalAmount: "20.00", rentalProcessingFee: "5.35" }).where(eq(itemRequests.id, request.id));
+  const stripe = stripeFor(request, "succeeded");
+  stripe.intent.amount = 12_535; // $100 deposit + $20 rental + $5.35 fee, charged once
+  stripe.intent.metadata = { type: "refundable_security_deposit", depositAmount: "100", rentalAmount: "20", rentalAmountCharged: "20", processingFee: "5.35" };
+  await releaseRejectedClaim(claim.id, stripe as any);
+  assert.equal(stripe.calls.refundCreate.length, 1);
+  assert.equal(stripe.calls.refundCreate[0].params.amount, 10_000, "the deposit only, not the $125.35 charged");
+  const state = await rows(claim.id, request.id);
+  assert.equal(state.request.depositRefundedAmount, "100.00");
+});
+
+test("a RENT whose deposit was charged: an approved claim that keeps part of the deposit refunds only the rest of the deposit", async () => {
+  const { request, claim } = await fixture("refundable_charge", "APPROVED", 40, 100);
+  await db.update(itemRequests).set({ requestType: "RENT", rentalAmount: "20.00", rentalProcessingFee: "5.35" }).where(eq(itemRequests.id, request.id));
+  const stripe = stripeFor(request, "succeeded");
+  stripe.intent.amount = 12_535;
+  stripe.intent.metadata = { type: "refundable_security_deposit", depositAmount: "100", rentalAmount: "20", rentalAmountCharged: "20", processingFee: "5.35" };
+  await settleApprovedClaim(claim.id, stripe as any);
+  assert.equal(stripe.calls.refundCreate.length, 1);
+  assert.equal(stripe.calls.refundCreate[0].params.amount, 6_000, "deposit 100 - claim 40: never any of the rental or the fee");
+  const state = await rows(claim.id, request.id);
+  assert.equal(state.claim.status, "SETTLED");
+});
+
 test("rejected claim whose deposit was never charged simply releases the hold", async () => {
   const { request, claim } = await fixture("authorization", "REJECTED", 0, 100);
   const stripe = stripeFor(request, "requires_capture");

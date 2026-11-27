@@ -33,7 +33,7 @@ import {
 import { clearSavedValuationsForTests, logValuation, valueForListing, valueItemCached, ValuationBudgetError } from "./valuation-service.js";
 import { photoHash, samePhoto, samePhotos } from "./photo-hash.js";
 import {
-  borrowDepositBase, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, depositBandForValue, pricingBandsPayload, rentalDiscountPercent,
+  borrowDepositBase, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, depositBandForValue, pricingBandsPayload, processingFeeFor, rentalDiscountPercent,
 } from "./deposit-bands.js";
 import { getValueRangeMidpoint, isOriginalValueRange, shareCoinTierForRange, VALUE_RANGE_MIDPOINTS } from "./replacement-value.js";
 import { computeAuthoritativeRentalPricing } from "./rental-pricing.js";
@@ -59,9 +59,11 @@ function scripted(...answers: unknown[]) {
   return { model, calls };
 }
 
-const base: ValuationInput = { name: "backpack", condition: "Good", conditionRating: 7, category: "Clothing & Accessories", itemType: "Clothing & Accessories", description: "", originalValue: "$50–$199" };
+const base: ValuationInput = { name: "backpack", condition: "Good", category: "Clothing & Accessories", itemType: "Clothing & Accessories", description: "", originalValue: "$50–$199" };
 const quiet = () => {};
 
+// Saved valuations are shared with the other valuation test file through the database: each file has its own namespace.
+process.env.VALUATION_CACHE_NAMESPACE = "test-valuation-unit";
 beforeEach(async () => { resetValuationGuardsForTests(); await clearSavedValuationsForTests(); });
 afterEach(async () => { resetValuationGuardsForTests(); await clearSavedValuationsForTests(); });
 
@@ -113,9 +115,7 @@ test("confidence below 0.6: the fallback, the middle of the owner's range times 
     assert.equal(outcome.ai!.estimate, 4000, "what the AI said is kept for the record");
   }
   assert.equal(VALUE_RANGE_MIDPOINTS["$500+"], 1250);
-  for (const conditionRating of [10, 9]) {
-    assert.equal(fallbackValue({ originalValue: "$500+", condition: "New / Like New", conditionRating }, config), 1000, "1,250 x 0.8 = 1,000, whatever the rating");
-  }
+  assert.equal(fallbackValue({ originalValue: "$500+", condition: "New / Like New" }, config), 1000, "1,250 x 0.8 = 1,000");
 });
 
 test("when the AI cannot be reached or says nothing usable there is no value at all (not the fallback)", async () => {
@@ -156,8 +156,9 @@ test("the same item gets the same maximum charge however the AI's range wobbles 
 });
 
 test("the prompt asks for a price range, sends the condition, and asks for retail for New / Like New and resale for the rest", () => {
-  const retail = buildValuationPrompt({ ...base, condition: "New / Like New", conditionRating: 10 }, { webSearch: false });
-  assert.match(retail, /Condition \(owner\): "New \/ Like New, 10\/10"/);
+  const retail = buildValuationPrompt({ ...base, condition: "New / Like New" }, { webSearch: false });
+  assert.match(retail, /Condition \(owner\): "New \/ Like New"/);
+  assert.ok(!/\d+\/10/.test(retail), "the condition is a word: no rating out of 10 is sent");
   assert.match(retail, /CURRENT REGULAR RETAIL price range in Canada for this exact item, sold new today/);
   assert.match(retail, /discontinued, use the current equivalent/);
   assert.match(retail, /Do not give a used or resale price/);
@@ -178,7 +179,7 @@ test("New / Like New is valued at the retail range's middle times the retail fac
   assert.equal(valuationConfig({ VALUATION_RETAIL_FACTOR: "nope" } as unknown as NodeJS.ProcessEnv).retailFactor, 0.8);
   assert.equal(valuationConfig({ VALUATION_RETAIL_FACTOR: "9" } as unknown as NodeJS.ProcessEnv).retailFactor, 0.8, "out of range: the default");
   const retailRange = { low: 118, high: 138 }; // the middle is $128
-  const like = await valueItem({ ...base, condition: "New / Like New", conditionRating: 10 }, { model: scripted(answer({ usedPriceRange: retailRange })).model, config, log: quiet });
+  const like = await valueItem({ ...base, condition: "New / Like New" }, { model: scripted(answer({ usedPriceRange: retailRange })).model, config, log: quiet });
   assert.equal(like.value, 100, "128 x 0.8 = 102.4, to the nearest $5");
   assert.equal(like.ai!.basis, "retail");
   assert.equal(like.ai!.factor, 0.8);
@@ -238,21 +239,21 @@ test("the catalog uses the Canadian list price for a Canadian item, and clamps a
   assert.ok(match && match.msrp && match.currency === "CAD", "a Canadian price was looked up");
   const estimate = { brand: "UPPAbaby", model: "Ridge", edition: "", confidence: 0.9, newRetailPrice: null, usedPriceRange: { low: 5000, high: 5000 }, estimate: 5000, reason: "" };
   const logs: string[] = [];
-  const { estimate: checked, check } = sanityCheckAgainstCatalog(estimate, { brand: "UPPAbaby", model: "Ridge", condition: "Good", conditionRating: 7, country: "Canada" }, config, (m) => logs.push(m));
+  const { estimate: checked, check } = sanityCheckAgainstCatalog(estimate, { brand: "UPPAbaby", model: "Ridge", condition: "Good", country: "Canada" }, config, (m) => logs.push(m));
   assert.equal(check!.clamped, true);
   assert.equal(check!.currency, "CAD");
   assert.equal(checked.estimate, check!.range.high);
   assert.equal(logs.length, 1);
-  const fine = sanityCheckAgainstCatalog({ ...estimate, estimate: Math.round(match!.msrp! * 0.6) }, { brand: "UPPAbaby", model: "Ridge", condition: "Good", conditionRating: 7, country: "Canada" }, config, quiet);
+  const fine = sanityCheckAgainstCatalog({ ...estimate, estimate: Math.round(match!.msrp! * 0.6) }, { brand: "UPPAbaby", model: "Ridge", condition: "Good", country: "Canada" }, config, quiet);
   assert.equal(fine.check!.clamped, false);
 });
 
 test("a product with no price for the item's country is not checked", () => {
   const estimate = { brand: "UPPAbaby", model: "Ridge", edition: "", confidence: 0.9, newRetailPrice: null, usedPriceRange: { low: 5000, high: 5000 }, estimate: 5000, reason: "" };
-  const us = sanityCheckAgainstCatalog(estimate, { brand: "UPPAbaby", model: "Ridge", condition: "Good", conditionRating: 7, country: "USA" }, config, quiet);
+  const us = sanityCheckAgainstCatalog(estimate, { brand: "UPPAbaby", model: "Ridge", condition: "Good", country: "USA" }, config, quiet);
   assert.equal(us.check, null, "the US prices are empty");
   assert.equal(us.estimate.estimate, 5000);
-  const unpriced = sanityCheckAgainstCatalog({ ...estimate, brand: "Nuna", model: "EXEC" }, { brand: "Nuna", model: "EXEC", condition: "Good", conditionRating: 7, country: "Canada" }, config, quiet);
+  const unpriced = sanityCheckAgainstCatalog({ ...estimate, brand: "Nuna", model: "EXEC" }, { brand: "Nuna", model: "EXEC", condition: "Good", country: "Canada" }, config, quiet);
   assert.equal(unpriced.check, null, "no Canadian price was found for this one");
 });
 
@@ -318,7 +319,7 @@ test("the server's tables are the one source: GET /api/pricing-bands carries the
   assert.equal(payload.categoryRentalRates["Electronics"], 0.07);
   assert.deepEqual(payload.floors, { borrowDeposit: 5, rentalDeposit: 10, weeklyRate: 3 });
   assert.deepEqual(payload.rentalDiscounts.map((d) => [d.minDays, d.percent]), [[28, 20], [14, 10]]);
-  assert.equal(payload.processingFeeRate, 0.03);
+  assert.equal((payload as any).processingFeeRate, undefined, "one processing fee for borrows and rentals: no separate rental rate is published");
   assert.equal(JSON.stringify(payload).includes("$300+"), false);
 });
 
@@ -328,7 +329,8 @@ test("rental pricing: the lender's own rate and deposit are used (deposit capped
   const defaults = computeAuthoritativeRentalPricing(item, day(0), day(6))!; // 7 days
   assert.equal(defaults.depositAmount, 140, "400 is the $200-$499 band: 35%");
   assert.equal(defaults.rentalAmount, 28, "7% of $400 for a week");
-  assert.equal(defaults.processingFee, Math.round((28 + 140) * 3) / 100);
+  assert.equal(defaults.processingFee, processingFeeFor(28), "the one processing fee, on the rental alone while the deposit is held");
+  assert.equal(defaults.processingFeeCharged, processingFeeFor(28 + 140), "and on the rental plus its deposit if the deposit has to be charged");
   const owned = computeAuthoritativeRentalPricing({ ...item, securityDeposit: "90", dollarsPrice: "20" }, day(0), day(6))!;
   assert.equal(owned.depositAmount, 90);
   assert.equal(owned.rentalAmount, 20);
@@ -441,7 +443,7 @@ async function picture(variant: number, options: { quality?: number; width?: num
 }
 
 const crewneckForScope = { category: "Clothing & Accessories", itemType: "Clothing & Accessories", condition: "New / Like New", country: "Canada", name: "x", brand: "", model: "", edition: "", description: "" };
-const crewneck: ValuationInput = { ...base, name: "alo crewneck", brand: "Alo", description: "Soft crewneck", condition: "New / Like New", conditionRating: 10, category: "Clothing & Accessories", itemType: "Clothing & Accessories", country: "Canada" };
+const crewneck: ValuationInput = { ...base, name: "alo crewneck", brand: "Alo", description: "Soft crewneck", condition: "New / Like New", category: "Clothing & Accessories", itemType: "Clothing & Accessories", country: "Canada" };
 
 test("a re-compressed, resized, trimmed or re-picked photo is the same photo: the saved answer is used and the AI is not asked", async () => {
   const original = await picture(1);
@@ -486,7 +488,7 @@ test("a different photo, condition, category or country is a different item: the
   const changes: [string, Partial<ValuationInput>][] = [
     ["a different photo", { photos: [await picture(9)] }],
     ["a second photo added", { photos: [...photos, await picture(4)] }],
-    ["a different condition", { condition: "Good", conditionRating: 7 }],
+    ["a different condition", { condition: "Good" }],
     ["a different category", { category: "Electronics", itemType: "Electronics" }],
     ["a different country", { country: "United States" }],
   ];
@@ -525,7 +527,7 @@ test("a low-confidence answer is not saved: the next request asks the AI again, 
   assert.equal(first.valuationSource, "fallback", "unsure: the fallback ($125 x 0.8)");
   assert.equal(first.value, 100, "$125 x 0.8");
   assert.equal(model.calls.length, 1);
-  const saved = await pool.query("SELECT count(*)::int AS n FROM valuation_cache");
+  const saved = await pool.query("SELECT count(*)::int AS n FROM valuation_cache WHERE scope LIKE 'test-valuation-unit:%'");
   assert.equal(saved.rows[0].n, 0, "nothing was saved");
   resetValuationGuardsForTests();
   const second = await valueItemCached({ ...crewneck, photos }, { config, model: model.model, log: quiet });
@@ -535,7 +537,7 @@ test("a low-confidence answer is not saved: the next request asks the AI again, 
   const third = await valueItemCached({ ...crewneck, photos }, { config, model: model.model, log: quiet });
   assert.equal(model.calls.length, 2, "the confident answer is saved and reused");
   assert.equal(third.value, 75);
-  assert.equal((await pool.query("SELECT count(*)::int AS n FROM valuation_cache")).rows[0].n, 1);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM valuation_cache WHERE scope LIKE 'test-valuation-unit:%'")).rows[0].n, 1);
   // Exactly at the line counts as confident.
   const edge = scripted(answer({ confidence: 0.6, usedPriceRange: { low: 40, high: 60 } }));
   await valueItemCached({ ...crewneck, photos: [await picture(8)] }, { config, model: edge.model, log: quiet });
@@ -574,7 +576,7 @@ test("photo fingerprints: the same picture matches itself however it is saved, d
 
 test("every valuation logs one line with what explains the number, and no photos, names or people", async () => {
   const photos = ["data:image/jpeg;base64,SECRETPHOTO"];
-  const input: ValuationInput = { ...base, name: "Jane's private crewneck", brand: "Alo", description: "jane@example.com", condition: "New / Like New", conditionRating: 10, country: "Canada", photos };
+  const input: ValuationInput = { ...base, name: "Jane's private crewneck", brand: "Alo", description: "jane@example.com", condition: "New / Like New", country: "Canada", photos };
   const { model } = scripted(answer({ confidence: 0.7, usedPriceRange: { low: 75, high: 105 } }));
   const lines: string[] = [];
   const log = (line: string) => lines.push(line);
@@ -601,7 +603,7 @@ test("every valuation logs one line with what explains the number, and no photos
 
 // ── web search and the retail prompt (the Bugaboo Butterfly 2 Plus case) ─────
 
-const stroller: ValuationInput = { ...base, name: "Bugaboo Butterfly 2 Plus Travel Stroller", brand: "Bugaboo", model: "Butterfly 2 Plus", category: "Baby & Kids", itemType: "Baby & Kids", condition: "New / Like New", conditionRating: 10, country: "Canada" };
+const stroller: ValuationInput = { ...base, name: "Bugaboo Butterfly 2 Plus Travel Stroller", brand: "Bugaboo", model: "Butterfly 2 Plus", category: "Baby & Kids", itemType: "Baby & Kids", condition: "New / Like New", country: "Canada" };
 
 test("web search is decided by the AI's own price before the retail factor: a $650 stroller valued at 80% is searched, a $250 one is not", async () => {
   // Retail middle $645 is over the $300 threshold; after the 0.8 factor the value would be 516, still over, so that alone proves little.
@@ -624,7 +626,7 @@ test("web search is decided by the AI's own price before the retail factor: a $6
   assert.equal(cheapOutcome.value, 200);
   // A resale condition compares its own middle, with no factor involved.
   const resale = scripted(answer({ usedPriceRange: { low: 340, high: 360 } }), answer({ usedPriceRange: { low: 330, high: 350 } }));
-  const resaleOutcome = await valueItem({ ...stroller, condition: "Good", conditionRating: 7 }, { model: resale.model, config, log: quiet });
+  const resaleOutcome = await valueItem({ ...stroller, condition: "Good" }, { model: resale.model, config, log: quiet });
   assert.equal(resale.calls.length, 2);
   assert.equal(resaleOutcome.value, 340);
 });

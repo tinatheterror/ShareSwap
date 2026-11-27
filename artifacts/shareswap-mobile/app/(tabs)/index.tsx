@@ -45,7 +45,7 @@ interface BrowseItem {
   photos?: string[] | null;
   imageUrl?: string | null;
   shareType?: string;
-  conditionRating?: number | null;
+  condition?: string | null;
   shareCoinsReward?: number | null;
   shareCoinPrice?: number | null;
   pricePerDay?: number | null;
@@ -278,7 +278,7 @@ function SuggestedCard({ item, colors, router }: { item: BrowseItem; colors: any
           </Text>
         </View>
         <Text style={[scard.meta, { color: colors.mutedForeground }]}>
-          Condition: {item.conditionRating ?? 8}/10
+          Condition: {item.condition || "Good"}
         </Text>
         <View style={scard.coinsRow}>
           <Coins size={13} color="#0DCEA1" strokeWidth={2} />
@@ -409,7 +409,7 @@ function GiftCard({ item, colors, router }: { item: BrowseItem; colors: any; rou
         <View style={gcard.row}>
           <Text style={gcard.meta}>
             <Text style={{ fontFamily: "Inter_600SemiBold" }}>Condition:</Text>{" "}
-            {item.conditionRating ?? 8}/10
+            {item.condition || "Good"}
           </Text>
         </View>
         <Pressable

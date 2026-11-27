@@ -1,3 +1,7 @@
+import { depositRefundAmount } from "./deposit-charge";
+
+/** `{ amount }` when a refund names an amount (a charge that included a processing fee refunds the deposit only), otherwise nothing: refund it all. */
+const refundOnly = (amount: number | undefined) => (amount ? { amount } : {});
 import Stripe from "stripe";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db, depositSettlementOperations, itemRequests, items, messages, notifications, requestLifecycleEvents, securityClaims, users, PLATFORM_CURRENCY } from "@workspace/db";
@@ -798,7 +802,7 @@ export async function reconcileRejectedReleaseOperation(operationId: number, str
     if (prior?.status === "succeeded") { released = true; refundId = prior.id; }
     else if (!prior && snapshot.operation.status === "INDETERMINATE") {
       try {
-        const refund = await stripe.refunds.create({ payment_intent: intent.id, metadata: { operationKey: snapshot.operation.operationKey } }, {
+        const refund = await stripe.refunds.create({ payment_intent: intent.id, ...refundOnly(depositRefundAmount(intent)), metadata: { operationKey: snapshot.operation.operationKey } }, {
           idempotencyKey: `${snapshot.operation.operationKey}-refund`, maxNetworkRetries: 0,
         });
         refundId = refund.id;
@@ -947,7 +951,7 @@ export async function releaseRejectedClaim(claimId: number, stripe: ClaimStripeC
       const intent = await stripe.paymentIntents.retrieve(request.depositPaymentIntentId!);
       if (intent.status === "succeeded") {
         financialCallInvoked = true;
-        const refund = await stripe.refunds.create({ payment_intent: intent.id, metadata: { operationKey: data.key } }, { idempotencyKey: `${data.key}-refund`, maxNetworkRetries: 0 });
+        const refund = await stripe.refunds.create({ payment_intent: intent.id, ...refundOnly(depositRefundAmount(intent)), metadata: { operationKey: data.key } }, { idempotencyKey: `${data.key}-refund`, maxNetworkRetries: 0 });
         refundId = refund.id;
       } else if (request.depositMode === "refundable_charge") {
         if (intent.status !== "canceled") throw new Error(`Refundable deposit is not settled (${intent.status})`);

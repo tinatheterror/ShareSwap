@@ -175,10 +175,6 @@ export class RecommendationEngine {
       }
 
       // Condition and availability bonus (15% weight)
-      if (item.isConditionVerified) {
-        score += 10;
-        reasons.push('Verified condition');
-      }
       if (item.conditionRating >= 8) {
         score += 5;
         reasons.push('Excellent condition');

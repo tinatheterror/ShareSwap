@@ -9,7 +9,7 @@ import { readPrivateFile, savePrivateFile } from "./storage";
  * refuses, recorded with who uploaded it and what it is for, and read back only through GET /api/private-files/:token.
  *
  *   dispute_evidence  an owner's photos for a card dispute        readable by: the uploader, admins
- *   claim_evidence    photos for a security claim on a deposit    readable by: the uploader, the claim's owner and borrower, admins
+ *   claim_evidence    photos for a security claim on a deposit    readable by: the uploader, the claim's owner and borrower, admins (the owner's evidence, or the borrower's with their response)
  *   return_dispute    the photo with a "not as returned" report   readable by: the uploader, the rental's owner and borrower, admins
  *   problem_report    photos on a problem-report statement        readable by: the uploader, the request's owner and requester, admins
  *   condition_photo   the optional "before" photos at pickup      readable by: the uploader, the request's owner and requester, admins
@@ -64,7 +64,7 @@ async function isParty(token: string, purpose: string, viewerId: number): Promis
   const urls = [privateFileUrl(token), `${LEGACY_EVIDENCE_FILE_PREFIX}${token}`];
   if (purpose === "claim_evidence") {
     const rows = await db.select({ id: securityClaims.id }).from(securityClaims)
-      .where(and(or(eq(securityClaims.ownerId, viewerId), eq(securityClaims.borrowerId, viewerId)), sql`(${securityClaims.evidence} @> to_jsonb(${urls[0]}::text) OR ${securityClaims.evidence} @> to_jsonb(${urls[1]}::text))`)).limit(1);
+      .where(and(or(eq(securityClaims.ownerId, viewerId), eq(securityClaims.borrowerId, viewerId)), sql`(${securityClaims.evidence} @> to_jsonb(${urls[0]}::text) OR ${securityClaims.evidence} @> to_jsonb(${urls[1]}::text) OR ${securityClaims.borrowerEvidence} @> to_jsonb(${urls[0]}::text) OR ${securityClaims.borrowerEvidence} @> to_jsonb(${urls[1]}::text))`)).limit(1);
     return rows.length > 0;
   }
   if (purpose === "return_dispute") {

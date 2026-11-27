@@ -95,7 +95,10 @@ jest.mock("expo-haptics", () => ({
   NotificationFeedbackType: { Success: "success" },
 }));
 
-jest.mock("expo-image-picker", () => ({}));
+jest.mock("expo-image-picker", () => ({
+  requestMediaLibraryPermissionsAsync: jest.fn(async () => ({ status: "granted" })),
+  launchImageLibraryAsync: jest.fn(async () => ({ canceled: false, assets: [{ uri: "file:///damage.jpg" }] })),
+}));
 
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
@@ -306,3 +309,44 @@ test("an expired session offers sign-in instead of silently retrying the return"
   act(() => tree.root.findByProps({ testID: "return-sign-in" }).props.onPress());
   expect(mockPush).toHaveBeenCalledWith("/login?session_expired=1");
 });
+
+// ── A return marked Poor or Damaged needs a photo of the damage ──────────────
+
+function pressableWithText(tree: renderer.ReactTestRenderer, text: string) {
+  const label = tree.root.findAll((node) => (node.type as unknown) === "Text" && [node.props.children].flat().join("") === text)[0];
+  expect(label).toBeTruthy();
+  let node: renderer.ReactTestInstance | null = label;
+  while (node && typeof node.props.onPress !== "function") node = node.parent;
+  expect(node).toBeTruthy();
+  return node!;
+}
+const submitDisabled = (tree: renderer.ReactTestRenderer) => tree.root.findByProps({ testID: "submit-confirm-return" }).props.disabled === true;
+
+async function markNotTheSame(tree: renderer.ReactTestRenderer, rating: string) {
+  await act(async () => { pressableWithText(tree, "Returned in the same condition").props.onPress(); });
+  await act(async () => { pressableWithText(tree, rating).props.onPress(); });
+  await act(async () => { tree.root.findByProps({ placeholder: "Please describe what happened to the item..." }).props.onChangeText("Cracked on the side"); });
+}
+
+for (const rating of ["Poor", "Damaged"]) {
+  test(`${rating}: the dispute button stays disabled until a photo is added, and the photo is marked required`, async () => {
+    const tree = renderSheet();
+    await markNotTheSame(tree, rating);
+    const text = JSON.stringify(tree.toJSON());
+    expect(text).toContain("Add a photo of the damage (required)");
+    await act(async () => { pressableWithText(tree, "I understand and want to proceed with the dispute").props.onPress(); });
+    expect(submitDisabled(tree)).toBe(true);
+    await act(async () => { await pressableWithText(tree, "Library").props.onPress(); await flushMicrotasks(); });
+    expect(submitDisabled(tree)).toBe(false);
+    expect(jest.mocked(apiPost)).not.toHaveBeenCalled();
+  });
+}
+
+for (const rating of ["Good", "Fair"]) {
+  test(`${rating}: no photo is needed to confirm the return`, async () => {
+    const tree = renderSheet();
+    await markNotTheSame(tree, rating);
+    expect(JSON.stringify(tree.toJSON())).not.toContain("Add a photo of the damage");
+    expect(submitDisabled(tree)).toBe(false);
+  });
+}

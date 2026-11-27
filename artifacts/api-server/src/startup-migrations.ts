@@ -1,6 +1,7 @@
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { pool } from "@workspace/db";
+import { rederiveVerifiedConditionRatings } from "./condition-rating-repair";
 
 const migrationRelativePaths = [
   "lib/db/scripts/0002_deposit_renewal_columns.sql",
@@ -584,6 +585,18 @@ export async function ensureValuationCacheTable() {
   if (columns.rows[0]?.present !== 3) await runMigrationFile(VALUATION_CACHE_PHOTOS_FILE);
 }
 
+const CLAIM_BORROWER_EVIDENCE_FILE = "lib/db/scripts/0042_claim_borrower_evidence.sql";
+
+/** security_claims.borrower_evidence (0042): claim queries select every column, so a missing one would fail them; the file is idempotent. */
+export async function ensureClaimBorrowerEvidenceColumn() {
+  const { rows } = await pool.query(
+    `SELECT count(*)::int AS present FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'security_claims' AND column_name = 'borrower_evidence'`,
+  );
+  if (rows[0]?.present === 1) return;
+  await runMigrationFile(CLAIM_BORROWER_EVIDENCE_FILE);
+}
+
 export async function applyStartupMigrations() {
   for (const relativePath of migrationRelativePaths) {
     await runMigrationFile(relativePath);
@@ -594,6 +607,8 @@ export async function applyStartupMigrations() {
   await ensureNonReturnRecoveryColumns();
   await ensureItemValuationColumns();
   await ensureValuationCacheTable();
+  await ensureClaimBorrowerEvidenceColumn();
+  await rederiveVerifiedConditionRatings();
   await ensureContentSafeguards();
   await ensureWishlistHiddenAt();
   await ensureTermsAcceptanceColumns();

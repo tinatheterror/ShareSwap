@@ -728,7 +728,7 @@ export default function BorrowPage() {
                         <div className="flex items-center gap-1 text-xs text-slate-700">
                           <span>
                             <span className="font-medium">Condition:</span>{" "}
-                            {filteredGiftItems[giftCarouselIndex].conditionRating || 8}/10
+                            {filteredGiftItems[giftCarouselIndex].condition || "Good"}
                           </span>
                         </div>
                       </div>
@@ -823,7 +823,7 @@ export default function BorrowPage() {
                       <div className="flex items-center gap-1 md:gap-2 text-xs md:text-sm text-slate-700">
                         <span>
                           <span className="font-medium">Condition:</span>{" "}
-                          {item.conditionRating || 8}/10
+                          {item.condition || "Good"}
                         </span>
                       </div>
                     </div>
@@ -1009,7 +1009,7 @@ export default function BorrowPage() {
                                     <span className="font-medium">
                                       Condition:
                                     </span>{" "}
-                                    {currentItem.conditionRating || 8}/10
+                                    {currentItem.condition || "Good"}
                                   </span>
                                 </div>
                                 {!currentItem.isGift && (currentItem.isLendable || currentItem.isRentable) && (
@@ -1205,7 +1205,7 @@ export default function BorrowPage() {
                         <div className="flex items-center gap-1 md:gap-2 text-xs md:text-sm text-slate-700">
                           <span>
                             <span className="font-medium">Condition:</span>{" "}
-                            {item.conditionRating || 8}/10
+                            {item.condition || "Good"}
                           </span>
                         </div>
 

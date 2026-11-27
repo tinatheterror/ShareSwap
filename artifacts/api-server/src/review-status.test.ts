@@ -73,7 +73,6 @@ async function seed(fields: Partial<typeof itemRequests.$inferInsert> = {}) {
   return request.id;
 }
 const load = async (id: number) => (await db.select().from(itemRequests).where(eq(itemRequests.id, id)))[0];
-const deps = { onSwapAutoConfirmed: async () => {}, onGiftAutoConfirmed: async () => {} };
 
 async function withEnv<T>(vars: Record<string, string | undefined>, run: () => Promise<T>): Promise<T> {
   const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));

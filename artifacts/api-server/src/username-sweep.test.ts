@@ -124,7 +124,6 @@ test("nothing a signed-in user can fetch carries another email account's address
   const results = await fetchAll(viewer, [
     "/api/items",
     `/api/items/${itemId}`,
-    `/api/items/${itemId}/verifications`,
     "/api/wishlists",
     "/api/requests",
     "/api/inbox",

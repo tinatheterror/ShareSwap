@@ -17,11 +17,11 @@ are the original plan and still describe the reasoning.
   restored it must create the replacement in `recordCurrency(request)`.
 - Display: one money format in both apps and the server text (`lib/money.ts` on web and mobile, `formatMoney` in the server's
   `deposit-copy.ts`): `$20`, `$20.50`, `$1,250`; checkout lines use `$20.00`. Amounts are Canadian dollars with a bare `$`, and
-  "Prices in CAD" is said once where money is collected (deposit and rental checkout, subscription plans) plus "Paid out in CAD"
-  on the wallet. Only a request still charged in USD says `US$`.
+  no "Prices in CAD" note is shown anywhere (this is a Canadian app, so CAD is assumed); "Paid out in CAD" stays on the wallet.
+  Only a request still charged in USD says `US$`.
 - Not covered: server-built notification and chat sentences for a USD request in progress still say `$`; they stop mattering once
-  the USD requests drain. A checkout started on an unpaid request that already has a USD hold attempt charges USD under a
-  "Prices in CAD" note; that window is the length of one hold attempt.
+  the USD requests drain. A checkout started on an unpaid request that already has a USD hold attempt charges USD (its amounts
+  carry `US$`); that window is the length of one hold attempt.
 
 ## What is in USD today
 

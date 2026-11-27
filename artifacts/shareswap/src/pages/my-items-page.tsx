@@ -426,8 +426,7 @@ export default function MyItemsPage() {
                         Condition:
                       </span>
                       <Badge variant="secondary" className="text-xs">
-                        {(item as any).condition ||
-                          `${item.conditionRating}/10`}
+                        {(item as any).condition || "Good"}
                       </Badge>
                     </div>
 

@@ -314,7 +314,7 @@ export function ReturnConfirmationSheet({
   const canSubmit =
     !shouldTriggerDispute
       ? sameCondition || conditionNotes.trim().length > 0
-      : confirmDispute && conditionNotes.trim().length > 0;
+      : confirmDispute && conditionNotes.trim().length > 0 && !!disputePhotoUri;
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={handleClose}>
@@ -465,7 +465,7 @@ export function ReturnConfirmationSheet({
                   {/* Photo evidence — matches web's camera/file input */}
                   <View style={{ gap: 6 }}>
                     <Text style={{ color: "#991b1b", fontSize: 12, fontFamily: "Inter_500Medium" }}>
-                      📷 Add a photo of the damage (recommended)
+                      📷 Add a photo of the damage (required)
                     </Text>
                     {disputePhotoUri ? (
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>

@@ -44,7 +44,6 @@ export interface Item {
   imageUrl?: string | null;
   photos?: string[] | null;
   // Meta
-  conditionRating?: number | null;
   condition?: string;
   location?: string;
   neighbourhood?: string;
@@ -78,7 +77,7 @@ export function ItemCard({ item, compact = false }: ItemCardProps) {
   const wkPrice = weeklyPrice(item);
   const isGift = isGiftItem(item);
   const actionBtns = getActionBtns(item, colors.primary);
-  const condLabel = item.conditionRating != null ? `${item.conditionRating}/10` : null;
+  const condLabel = item.condition || null;
 
   return (
     <Pressable

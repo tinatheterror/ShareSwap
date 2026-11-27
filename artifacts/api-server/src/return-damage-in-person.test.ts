@@ -5,6 +5,7 @@ import express from "express";
 import { and, eq, inArray } from "drizzle-orm";
 import {
   db,
+  evidenceUploads,
   itemRequests,
   items,
   messages,
@@ -170,6 +171,7 @@ after(async () => {
       await db.delete(messages).where(inArray(messages.requestId, requestIds));
       await db.delete(notifications).where(inArray(notifications.requestId, requestIds));
       await db.delete(itemRequests).where(inArray(itemRequests.id, requestIds));
+    if (uploadTokens.length) await db.delete(evidenceUploads).where(inArray(evidenceUploads.token, uploadTokens));
     }
     if (userIds.length) {
       await db.delete(reputationActivities).where(inArray(reputationActivities.userId, userIds));
@@ -207,6 +209,14 @@ const inPersonDeposit = (): Partial<typeof itemRequests.$inferInsert> => ({
   depositPaymentIntentId: null,
   trustDepositAmount: "42.00",
 });
+const uploadTokens: string[] = [];
+/** A return-dispute photo this owner uploaded (what /api/uploads/dispute-photo records), as the apps would send it back. */
+async function ownerReturnPhoto() {
+  const token = `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`.padEnd(32, "0").slice(0, 32);
+  uploadTokens.push(token);
+  await db.insert(evidenceUploads).values({ token, storageKey: `test-${token}`, contentType: "image/jpeg", userId: ownerId, purpose: "return_dispute" });
+  return `/api/private-files/${token}`;
+}
 const claimsFor = (requestId: number) => db.select().from(securityClaims).where(eq(securityClaims.requestId, requestId));
 
 test("reporting damage on an in-person deposit still confirms the return but opens no claim and charges nothing", async () => {
@@ -214,7 +224,7 @@ test("reporting damage on an in-person deposit still confirms the return but ope
   stripe.calls.create.length = 0;
   const { id } = await newRequest(inPersonDeposit());
   const response = await owner.post(`/api/requests/${id}/confirm-return`, {
-    triggerDispute: true, conditionRating: 2, conditionNotes: "Cracked screen", sameCondition: false,
+    triggerDispute: true, conditionRating: 2, conditionNotes: "Cracked screen", sameCondition: false, disputePhotoUrl: await ownerReturnPhoto(),
   });
   assert.equal(response.status, 200);
   const body: any = await response.json();
@@ -251,11 +261,61 @@ test("a damage report on an in-app deposit is unchanged: it still opens a disput
     depositStatus: "authorized", depositMode: "authorization", trustDepositAmount: "42.00",
   });
   const response = await owner.post(`/api/requests/${id}/confirm-return`, {
-    triggerDispute: true, conditionRating: 2, conditionNotes: "Cracked screen", sameCondition: false,
+    triggerDispute: true, conditionRating: 2, conditionNotes: "Cracked screen", sameCondition: false, disputePhotoUrl: await ownerReturnPhoto(),
   });
   const body: any = await response.json();
   assert.notEqual(body.claimNotOpened, true);
   assert.equal(response.status === 200 ? body.disputeOpened : undefined, response.status === 200 ? true : undefined);
+});
+
+// ── A return marked Damaged or Poor needs a photo ────────────────────────────
+
+const inAppDeposit = () => ({
+  status: "RETURN_REQUESTED", depositMethod: "in_app", depositPaymentIntentId: "pi_deposit_hold",
+  depositStatus: "authorized", depositMode: "authorization", trustDepositAmount: "42.00",
+});
+const PHOTO_REQUIRED = "RETURN_DAMAGE_PHOTO_REQUIRED";
+
+test("confirming a return as Damaged or Poor without a photo is refused, and nothing changes", async () => {
+  stripe.calls.capture.length = 0;
+  for (const [label, body] of [
+    ["Damaged, the way the apps send it", { triggerDispute: true, conditionRating: 1, conditionNotes: "Smashed", sameCondition: false }],
+    ["Poor, the way the apps send it", { triggerDispute: true, conditionRating: 2, conditionNotes: "Cracked", sameCondition: false }],
+    ["Poor without the dispute flag", { conditionRating: 2, conditionNotes: "Cracked", sameCondition: false }],
+    ["an empty photo", { triggerDispute: true, conditionRating: 1, conditionNotes: "Smashed", sameCondition: false, disputePhotoUrl: "" }],
+  ] as const) {
+    const { id } = await newRequest(inAppDeposit());
+    const response = await owner.post(`/api/requests/${id}/confirm-return`, body);
+    assert.equal(response.status, 400, label);
+    assert.equal(((await response.json()) as { code: string }).code, PHOTO_REQUIRED, label);
+    assert.equal((await load(id)).status, "RETURN_REQUESTED", `${label}: the return is still waiting`);
+    assert.equal((await claimsFor(id)).length, 0, `${label}: no claim`);
+  }
+  assert.equal(stripe.calls.capture.length, 0, "nothing was charged");
+  // The same on a deposit paid in person: the damage report needs its photo too.
+  const inPerson = await newRequest(inPersonDeposit());
+  const refused = await owner.post(`/api/requests/${inPerson.id}/confirm-return`, { triggerDispute: true, conditionRating: 2, conditionNotes: "Cracked", sameCondition: false });
+  assert.equal(refused.status, 400);
+});
+
+test("a damaged return with a photo, a return in the same condition, and a Good or Fair return need no photo or still work as before", async () => {
+  const withPhoto = await newRequest(inAppDeposit());
+  const opened = await owner.post(`/api/requests/${withPhoto.id}/confirm-return`, {
+    triggerDispute: true, conditionRating: 1, conditionNotes: "Smashed", sameCondition: false, disputePhotoUrl: await ownerReturnPhoto(),
+  });
+  assert.equal(opened.status, 200, await opened.clone().text());
+  assert.equal(((await opened.json()) as { disputeOpened: boolean }).disputeOpened, true);
+  assert.equal((await claimsFor(withPhoto.id)).length, 1);
+
+  for (const [label, body] of [
+    ["same condition", { conditionRating: 5, sameCondition: true }],
+    ["Fair, not the same", { conditionRating: 3, conditionNotes: "A scuff", sameCondition: false }],
+    ["Good, not the same", { conditionRating: 4, conditionNotes: "Slightly worn", sameCondition: false }],
+  ] as const) {
+    const { id } = await newRequest(inAppDeposit());
+    const response = await owner.post(`/api/requests/${id}/confirm-return`, body);
+    assert.notEqual(response.status, 400, `${label}: ${await response.clone().text()}`);
+  }
 });
 
 // ── Claim type rename: missing_components → missing_parts ─────────────────────

@@ -133,7 +133,7 @@ export function SeasonalRecommendations({ limit = 6 }: SeasonalRecommendationsPr
                 </div>
                 
                 <div className="text-sm text-slate-700">
-                  <span className="font-medium">Condition:</span> {item.conditionRating || 8}/10
+                  <span className="font-medium">Condition:</span> {item.condition || "Good"}
                 </div>
                 
                 {(item.isLendable || item.isRentable) && (

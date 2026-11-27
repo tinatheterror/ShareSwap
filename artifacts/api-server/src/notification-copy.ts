@@ -144,6 +144,8 @@ const FULL_BODY_TYPES = new Set([
   "deposit_hold_released", "deposit_unsecured", "deposit_renewal_failed",
   // The owner's handoff-code warning is one sentence the owner needs whole (the name and the cutoff are in it).
   "handoff_code_warning",
+  // The return auto-confirm notices carry the hours left and what will happen; the claim response reminder carries the deadline.
+  "return_auto_confirm_reminder", "return_auto_confirmed", "security_claim_response_reminder",
 ]);
 
 export function compactNotificationCopy<T extends { title?: string | null; message?: string | null; type?: string | null }>(

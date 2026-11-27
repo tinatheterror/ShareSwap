@@ -17,6 +17,9 @@ export const REQUEST_EXPIRY_ON_READ_JOB = "request-expiry-on-read";
 /** The handoff-deadline sweep: the server timer and POST /api/requests/check-handoff-deadlines share this switch. */
 export const HANDOFF_DEADLINES_JOB = "handoff-deadlines";
 
+/** Confirms a return the owner never confirmed, 48 hours after it was marked (return-auto-confirm.ts). Off unless a switch row or RETURN_AUTO_CONFIRM_MODE says otherwise. */
+export const RETURN_AUTO_CONFIRM_JOB = "return-auto-confirm";
+
 /** Deletes the accounts whose 14-day deletion grace period is over. Off unless a switch row or the env says otherwise. */
 export const ACCOUNT_DELETION_JOB = "account-deletion-finalize";
 

@@ -34,7 +34,7 @@ before(async () => {
     req.on("end", () => {
       openAiBodies.push(JSON.parse(Buffer.concat(chunks).toString() || "{}"));
       if (openAiMode === "fail") return void res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "nope" } }));
-      const analysis = { name: "Beautiful vintage wooden coffee table with drawers", description: "A coffee table.", category: "Home & Garden", brand: "IKEA", isLuxuryBrand: false, conditionRating: 4, suggestedValueRange: "$50–$150", confidence: 0.9 };
+      const analysis = { name: "Beautiful vintage wooden coffee table with drawers", description: "A coffee table.", category: "Home & Garden", brand: "IKEA", isLuxuryBrand: false, condition: "Good", suggestedValueRange: "$50–$150", confidence: 0.9 };
       res.writeHead(200, { "content-type": "application/json" }).end(
         JSON.stringify({ id: "x", object: "chat.completion", created: 1, model: "gpt-5", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(analysis) } }] }),
       );
@@ -109,11 +109,13 @@ test("analyzes in-memory uploads: stores clean copies, sends OpenAI clean copies
 
   const response = await client.postForm("/api/smartscan/analyze", await form(originals.map((data, i) => ({ name: `p${i}.jpg`, type: "image/jpeg", data }))));
   assert.equal(response.status, 200);
-  const body = (await response.json()) as { success: boolean; analysis: { name: string; category: string; conditionRating: number }; photos: string[]; scansRemaining: number };
+  const body = (await response.json()) as { success: boolean; analysis: { name: string; category: string; condition: string; conditionRating?: never }; photos: string[]; scansRemaining: number };
 
   assert.equal(body.success, true);
   assert.equal(body.analysis.name, "beautiful vintage wooden coffee", "adjectives trimmed to 4 words by the existing rule");
   assert.equal(body.analysis.category, "Home & Garden");
+  assert.equal(body.analysis.condition, "Good", "the condition is one of the four words");
+  assert.equal(body.analysis.conditionRating, undefined, "no number is returned");
   assert.equal(body.photos.length, 2);
 
   for (const url of body.photos) {

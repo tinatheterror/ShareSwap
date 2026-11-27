@@ -56,7 +56,7 @@ interface ProfileItem {
   id: number;
   name: string;
   photos: string[];
-  conditionRating: number;
+  condition?: string | null;
   shareCoinPrice?: string | null;
   dollarsPrice?: string | null;
   isLendable?: boolean;
@@ -213,7 +213,7 @@ function ItemsCarousel({
                     { color: colors.mutedForeground },
                   ]}
                 >
-                  Condition: {item.conditionRating}/10
+                  Condition: {item.condition || "Good"}
                 </Text>
                 <View style={styles.itemPricing}>
                   {item.shareCoinPrice ? (

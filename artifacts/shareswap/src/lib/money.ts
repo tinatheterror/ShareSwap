@@ -7,15 +7,12 @@
  *   $1,250   thousands are grouped
  *   US$20    only a request still charged in USD (started before the move to CAD) says so
  *
- * Prices are in Canadian dollars, so the bare "$" is right for every amount and the currency is said once,
- * where money is collected (PRICES_IN_CAD_NOTE), instead of on every number.
+ * Prices are in Canadian dollars, so the bare "$" is right for every amount and the currency is never written out.
  */
 
 /** The currency a price is in unless a request says otherwise. */
 export const PLATFORM_CURRENCY = "cad";
 const LEGACY_PAYMENT_CURRENCY = "usd";
-
-export const PRICES_IN_CAD_NOTE = "Prices in CAD";
 
 export function currencySymbol(currency: string | null | undefined = PLATFORM_CURRENCY): string {
   const code = (currency ?? PLATFORM_CURRENCY).trim().toLowerCase() || PLATFORM_CURRENCY;

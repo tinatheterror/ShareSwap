@@ -118,4 +118,41 @@ describe("ReturnConfirmationModal", () => {
     expect(screen.queryByText("Confirm Early Return")).not.toBeInTheDocument();
     expect(screen.getByText("Confirm Item Return")).toBeInTheDocument();
   });
+
+  describe("a return marked Poor or Damaged needs a photo of the damage", () => {
+    const renderOwner = () => render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>
+        <ReturnConfirmationModal isOpen onClose={vi.fn()} requestId={42} itemName="Camping stove" depositAmount={20} userRole="owner" requestType="BORROW" isEarlyReturn={false} onSuccess={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    const markNotTheSame = (rating: string) => {
+      fireEvent.click(screen.getByLabelText("Returned in the same condition"));
+      fireEvent.click(screen.getByText(rating));
+      fireEvent.change(screen.getByPlaceholderText(/describe what happened/i), { target: { value: "Cracked on the side" } });
+    };
+    const submit = () => screen.getByRole("button", { name: /Open Dispute|Confirm Return/ });
+
+    for (const rating of ["Poor", "Damaged"]) {
+      it(`${rating}: the dispute button stays disabled until a photo is added, and says the photo is required`, async () => {
+        renderOwner();
+        markNotTheSame(rating);
+        expect(screen.getByText(/Add a photo of the damage \(required\)/)).toBeInTheDocument();
+        fireEvent.click(screen.getByLabelText(/I understand and want to proceed/));
+        expect(submit()).toBeDisabled();
+        const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+        fireEvent.change(input, { target: { files: [new File(["x"], "damage.jpg", { type: "image/jpeg" })] } });
+        await waitFor(() => expect(submit()).toBeEnabled());
+        expect(mocks.apiRequest).not.toHaveBeenCalled();
+      });
+    }
+
+    for (const rating of ["Good", "Fair"]) {
+      it(`${rating}: no photo is needed`, () => {
+        renderOwner();
+        markNotTheSame(rating);
+        expect(screen.queryByText(/Add a photo of the damage/)).toBeNull();
+        expect(submit()).toBeEnabled();
+      });
+    }
+  });
 });

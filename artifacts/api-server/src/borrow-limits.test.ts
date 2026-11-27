@@ -15,8 +15,6 @@ import {
 import { REQUEST_NOT_ACCEPTABLE_NOW_CODE, REQUEST_NOT_ACCEPTABLE_NOW_MESSAGE, releaseHold } from "./sharecoin-funds.js";
 import { processHandoffDeadlines } from "./handoff-deadline-service.js";
 
-// The one-sided extras are off by default (handoff-flags.ts). This file tests them, so it switches them on, as an operator would.
-for (const name of ["HANDOFF_AUTO_CONFIRM", "HANDOFF_FLAGGED", "HANDOFF_ONE_SIDED_DENY_WAIT", "HANDOFF_AUTO_CONFIRM_DISPUTE_WINDOW", "HANDOFF_REMINDER_2H", "HANDOFF_REMINDER_12H"]) process.env[name] = "on";
 
 // The Free plan's borrow limits: a borrow counts against the 3 a month when it is ACCEPTED (not when it is sent), at most 3
 // borrow requests may wait for an answer at once, and accepting past the monthly limit is refused: the requester gets the
@@ -358,7 +356,7 @@ test("an unpaid in-app deposit that times out gives the slot back too", async ()
   // It was accepted three days ago (and that is when this month's window began).
   await db.update(itemRequests).set({ acceptedAt: new Date(Date.now() - 3 * DAY) }).where(eq(itemRequests.id, request.id));
   await setAllowance(requesterId, 1, new Date(Date.now() - 3 * DAY));
-  const result = await processHandoffDeadlines({ onSwapAutoConfirmed: async () => {}, onGiftAutoConfirmed: async () => {} }, { onlyRequestIds: [request.id] });
+  const result = await processHandoffDeadlines({ onlyRequestIds: [request.id] });
   assert.equal(result.depositExpiredCount, 1);
   assert.equal((await counters(requesterId)).n, 0);
 });

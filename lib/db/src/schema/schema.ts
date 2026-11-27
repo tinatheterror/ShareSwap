@@ -1277,6 +1277,8 @@ export const securityClaims = pgTable("security_claims", {
   reason: text("reason").notNull(),
   evidence: jsonb("evidence").notNull().default(sql`'[]'::jsonb`),
   borrowerResponse: text("borrower_response"),
+  // Up to 5 private claim-evidence photos the borrower attached to their response (0042).
+  borrowerEvidence: jsonb("borrower_evidence").notNull().default(sql`'[]'::jsonb`),
   borrowerRespondedAt: timestamp("borrower_responded_at"),
   borrowerNotifiedAt: timestamp("borrower_notified_at"),
   responseDeadlineAt: timestamp("response_deadline_at"),

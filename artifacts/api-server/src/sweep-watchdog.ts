@@ -1,6 +1,7 @@
 import { and, eq, gte } from "drizzle-orm";
 import { db, notifications } from "@workspace/db";
-import { HANDOFF_DEADLINES_JOB, REQUEST_EXPIRY_JOB, resolveJobSwitch, timerRunName, type SwitchDecision, type SwitchQuery } from "./job-switches";
+import { HANDOFF_DEADLINES_JOB, REQUEST_EXPIRY_JOB, RETURN_AUTO_CONFIRM_JOB, resolveJobSwitch, timerRunName, type SwitchDecision, type SwitchQuery } from "./job-switches";
+import { resolveReturnAutoConfirmEnvMode } from "./return-auto-confirm";
 import { resolveJobMode, type JobMode } from "./scheduled-job-options";
 
 // Tells every admin when a sweep that is switched live has not run successfully for 24 hours.
@@ -43,6 +44,13 @@ export function watchedSweeps(env: NodeJS.ProcessEnv = process.env): WatchedSwee
       label: "Handoff deadlines",
       runNames: [HANDOFF_DEADLINES_JOB, timerRunName(HANDOFF_DEADLINES_JOB)],
       envMode: resolveJobMode(env.SCHEDULED_JOBS_HANDOFF_MODE),
+    },
+    // The API's own timer only (there is no scheduled-deployment step): off unless RETURN_AUTO_CONFIRM_MODE or a switch row says otherwise.
+    {
+      job: RETURN_AUTO_CONFIRM_JOB,
+      label: "Return auto-confirm",
+      runNames: [timerRunName(RETURN_AUTO_CONFIRM_JOB)],
+      envMode: resolveReturnAutoConfirmEnvMode(env.RETURN_AUTO_CONFIRM_MODE),
     },
   ];
 }

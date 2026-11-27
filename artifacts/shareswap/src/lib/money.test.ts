@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PRICES_IN_CAD_NOTE, currencySymbol, formatMoney, formatMoneyExact } from "./money";
+import { currencySymbol, formatMoney, formatMoneyExact } from "./money";
 
 describe("money", () => {
   it("writes whole dollars without cents and everything else with two decimals", () => {
@@ -43,7 +43,4 @@ describe("money", () => {
     expect(formatMoney(20, "eur")).toBe("EUR 20");
   });
 
-  it("states the currency once, in words", () => {
-    expect(PRICES_IN_CAD_NOTE).toBe("Prices in CAD");
-  });
 });

@@ -56,7 +56,6 @@ interface ExtractedData {
   description: string;
   price: number | null;
   condition: string;
-  conditionRating: number;
   brand: string;
   itemType: string;
   visibleDamage: string;
@@ -610,7 +609,7 @@ export function ImportListingModal({ isOpen, onClose }: ImportListingModalProps)
               {extracted.name && <Row label="Item" value={extracted.name} />}
               {extracted.brand && <Row label="Brand" value={`${extracted.brand}${extracted.isLuxury ? " ✦ Luxury" : ""}`} />}
               {extracted.itemType && <Row label="Category" value={extracted.itemType} />}
-              {extracted.condition && <Row label="Condition" value={`${extracted.condition} (${extracted.conditionRating}/10)`} />}
+              {extracted.condition && <Row label="Condition" value={extracted.condition} />}
               {extracted.originalValue && <Row label="Original price" value={extracted.originalValue} />}
               {extracted.suggestedTier > 0 && <Row label="Sharing tier" value={`Tier ${extracted.suggestedTier}`} />}
               {extracted.modelVersion && <Row label="Model / version" value={extracted.modelVersion} />}

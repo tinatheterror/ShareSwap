@@ -143,13 +143,6 @@ const TIER_SUBTITLES: Record<number, string> = {
   4: "High Value Item",
 };
 
-const snapConditionRating = (raw: number): number => {
-  const valid = [3, 5, 7, 10];
-  return valid.reduce((prev, curr) =>
-    Math.abs(curr - raw) < Math.abs(prev - raw) ? curr : prev,
-  );
-};
-
 const baseFormSchema = z
   .object({
     name: z.string().min(1, "Name is required"),
@@ -170,10 +163,6 @@ const baseFormSchema = z
       .number()
       .min(0, "Security deposit must be positive")
       .optional(),
-    conditionRating: z.coerce
-      .number()
-      .min(1)
-      .max(10, "Rating must be between 1 and 10"),
     postalCode: z.string().optional(),
     latitude: z.number().optional(),
     longitude: z.number().optional(),
@@ -751,7 +740,6 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
       availableFromDate: undefined,
       availableToDate: undefined,
       securityDeposit: undefined,
-      conditionRating: 5,
       postalCode: "",
       latitude: undefined,
       longitude: undefined,
@@ -763,7 +751,6 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
   const watchOriginalValue = form.watch("originalValue");
   const watchName = form.watch("name");
   const watchDescription = form.watch("description");
-  const watchConditionRating = form.watch("conditionRating");
 
   // Check if we have at least one photo (used for tier calculation and validation)
   const hasPhotos = selectedPhotos.length > 0 || existingPhotos.length > 0;
@@ -845,7 +832,6 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
         availableFromDate: item.availableFromDate || undefined,
         availableToDate: item.availableToDate || undefined,
         securityDeposit: item.securityDeposit || undefined,
-        conditionRating: item.conditionRating || 5,
         postalCode: item.address || "",
         latitude: lat,
         longitude: lng,
@@ -936,11 +922,6 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
         const mapped = conditionMap[data.condition] || data.condition;
         form.setValue("condition", mapped);
       }
-      if (data.conditionRating)
-        form.setValue(
-          "conditionRating",
-          snapConditionRating(Number(data.conditionRating)),
-        );
       if (data.itemType) form.setValue("itemType", data.itemType);
       if (data.originalValue) form.setValue("originalValue", data.originalValue);
       if (data.name) detectItemCategory(data.name);
@@ -1086,12 +1067,6 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
       }
     }
     if (data.condition) {
-      const ratingMap: Record<string, number> = {
-        "New / Like New": 10,
-        Good: 7,
-        Fair: 5,
-        "Well Loved": 3,
-      };
       const fuzzyConditionMap: Record<string, string> = {
         new: "New / Like New",
         "like new": "New / Like New",
@@ -1114,7 +1089,6 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
         ? data.condition.trim()
         : fuzzyConditionMap[normalised] || "Good";
       form.setValue("condition", resolved);
-      form.setValue("conditionRating", ratingMap[resolved] || 7);
     }
     if (
       data.category &&
@@ -1134,7 +1108,6 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
     form.setValue("name", "");
     form.setValue("description", "");
     form.setValue("condition", "");
-    form.setValue("conditionRating", 5);
     form.setValue("itemType", "");
     form.setValue("originalValue", "");
     commitDetails();
@@ -1190,7 +1163,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
   const liveValuationKey = () =>
     JSON.stringify([
       form.getValues("name"), form.getValues("description"), form.getValues("brand") ?? "", form.getValues("itemType"),
-      form.getValues("condition"), form.getValues("conditionRating"), form.getValues("originalValue"),
+      form.getValues("condition"), form.getValues("originalValue"),
       selectedPhotos.map((photo) => `${photo.name}:${photo.size}`),
     ]);
 
@@ -1239,7 +1212,6 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
         category: form.getValues("itemType") || "",
         brand: form.getValues("brand") || undefined,
         condition: form.getValues("condition"),
-        conditionRating: form.getValues("conditionRating") || 5,
         originalValue: form.getValues("originalValue"),
         photos,
         isLendable: !!form.getValues("isLendable"),
@@ -1305,7 +1277,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
   // finishes editing: a field's blur, a photo added or removed, a choice made. Never per keystroke; the short wait only lets several of
   // those settle into one request. The server counts the automatic re-estimates and stops at its limit.
   const valuationTrigger = JSON.stringify([
-    committedName, committedDescription, watchItemType, watchCondition, watchConditionRating, watchOriginalValue,
+    committedName, committedDescription, watchItemType, watchCondition, watchOriginalValue,
     selectedPhotos.map((photo) => `${photo.name}:${photo.size}`),
   ]);
   useEffect(() => {
@@ -1958,7 +1930,8 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                   {/* Question 1: Item Name with Item Type inline */}
                   <div className="space-y-4">
                     <h3 className="font-medium">What are you sharing?</h3>
-                    <div className="flex flex-col sm:flex-row gap-3">
+                    {/* The name and item type fields are 15% shorter (narrower) than the card: the row is 85% wide and the item type 85% of its old 12rem. */}
+                    <div className="flex flex-col sm:flex-row gap-3 sm:w-[85%]">
                       <FormField
                         control={form.control}
                         name="name"
@@ -1979,7 +1952,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                           </FormItem>
                         )}
                       />
-                      <div className="flex flex-col sm:w-48">
+                      <div className="flex flex-col sm:w-[10.2rem]">
                         <FormField
                           control={form.control}
                           name="itemType"
@@ -2098,16 +2071,6 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                   }`}
                                   onClick={() => {
                                     field.onChange(cond);
-                                    const ratingMap: Record<string, number> = {
-                                      "New / Like New": 10,
-                                      Good: 7,
-                                      Fair: 5,
-                                      "Well Loved": 3,
-                                    };
-                                    form.setValue(
-                                      "conditionRating",
-                                      ratingMap[cond] || 5,
-                                    );
                                   }}
                                 >
                                   <span className="text-[10px] sm:text-xs font-medium text-center whitespace-normal leading-tight">

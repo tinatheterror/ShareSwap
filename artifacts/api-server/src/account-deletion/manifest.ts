@@ -449,7 +449,7 @@ export const DELETION_MANIFEST: Record<string, TableManifest> = {
     retention: "claim",
     note: "Claim records, kept for the claim window and then purged with the request.",
     userColumns: ["owner_id", "borrower_id", "decided_by"],
-    keep: ["id", "request_id", "owner_id", "borrower_id", "claim_type", "status", "reason", "evidence", "borrower_response", "borrower_responded_at", "borrower_notified_at", "response_deadline_at", "requested_amount", "approved_amount", "decision_reason", "decided_by", "decided_at", "deposit_payment_intent_id", "settlement_status", "manual_review_reason", "additional_amount", "additional_charge_status", "additional_charge_attempts", "additional_charge_next_attempt_at", "additional_charge_error", "additional_payment_intent_id", "additional_charged_at", "created_at", "updated_at"],
+    keep: ["id", "request_id", "owner_id", "borrower_id", "claim_type", "status", "reason", "evidence", "borrower_response", "borrower_evidence", "borrower_responded_at", "borrower_notified_at", "response_deadline_at", "requested_amount", "approved_amount", "decision_reason", "decided_by", "decided_at", "deposit_payment_intent_id", "settlement_status", "manual_review_reason", "additional_amount", "additional_charge_status", "additional_charge_attempts", "additional_charge_next_attempt_at", "additional_charge_error", "additional_payment_intent_id", "additional_charged_at", "created_at", "updated_at"],
     anonymize: [],
     delete: [],
   },

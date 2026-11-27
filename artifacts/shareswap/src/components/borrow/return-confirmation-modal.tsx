@@ -149,6 +149,8 @@ export function ReturnConfirmationModal({
 
   const confirmReturnMutation = useMutation({
     mutationFn: async () => {
+      // A return marked Damaged or Poor needs a photo of the damage; the server refuses one without it too.
+      if (shouldTriggerDispute && !disputePhoto) throw new Error("Add at least one photo of the damage.");
       setIsProcessing(true);
 
       let disputePhotoUrl: string | null = null;
@@ -459,7 +461,7 @@ export function ReturnConfirmationModal({
                   <div>
                     <p className="text-xs font-medium text-red-800 mb-2 flex items-center gap-1.5">
                       <Camera className="h-3.5 w-3.5" />
-                      Add a photo of the damage (recommended)
+                      Add a photo of the damage (required)
                     </p>
                     {disputePhotoPreview ? (
                       <div className="relative inline-block">
@@ -537,6 +539,7 @@ export function ReturnConfirmationModal({
             disabled={
               isProcessing ||
               (shouldTriggerDispute && !confirmDispute) ||
+              (shouldTriggerDispute && !disputePhoto) ||
               (!sameCondition && !conditionNotes.trim())
             }
             className={`flex-1 ${shouldTriggerDispute ? "bg-red-600 hover:bg-red-700" : "bg-green-600 hover:bg-green-700"}`}

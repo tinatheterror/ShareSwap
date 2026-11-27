@@ -114,9 +114,14 @@ export async function valueItemCached(
   return finish(answer, false);
 }
 
-/** Tests only: forgets every saved valuation (the table), so one test's answer does not reach the next. */
+/**
+ * Tests only: forgets the saved valuations (the table), so one test's answer does not reach the next. With VALUATION_CACHE_NAMESPACE set
+ * (each valuation test file sets its own) only that namespace's rows go, so files running side by side do not clear each other's.
+ */
 export async function clearSavedValuationsForTests() {
-  await pool.query("DELETE FROM valuation_cache");
+  const namespace = process.env.VALUATION_CACHE_NAMESPACE;
+  if (namespace) await pool.query("DELETE FROM valuation_cache WHERE scope LIKE $1", [`${namespace}:%`]);
+  else await pool.query("DELETE FROM valuation_cache");
 }
 
 export type ListingValuation = {
@@ -217,7 +222,6 @@ export function inputFromItem(item: ItemRow): ValuationInput {
     edition: stored.edition ?? null,
     material: stored.material ?? null,
     condition: item.condition || "Good",
-    conditionRating: item.conditionRating,
     category: item.category,
     itemType: item.itemType,
     description: item.description,

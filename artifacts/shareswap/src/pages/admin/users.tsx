@@ -46,6 +46,12 @@ function statusBadge(u: AdminUser) {
   return <Badge variant="outline" className="text-xs">Active</Badge>;
 }
 
+interface CancellationFlagsResponse {
+  threshold: number;
+  windowDays: number;
+  flags: { userId: number; username: string; displayName: string | null; cancellations: number; lastCancelledAt: string }[];
+}
+
 export default function AdminUsersPage() {
   const { toast } = useToast();
   const [search, setSearch] = useState("");
@@ -60,6 +66,13 @@ export default function AdminUsersPage() {
     queryFn: () =>
       fetch(`/api/admin/users?search=${encodeURIComponent(debouncedSearch)}&page=${page}`).then(r => r.json()),
   });
+
+  // Members who cancelled 3+ accepted requests in 30 days: for admins to see, nothing happens to them automatically.
+  const { data: cancellationFlags } = useQuery<CancellationFlagsResponse>({
+    queryKey: ["/api/admin/cancellation-flags"],
+    queryFn: () => fetch("/api/admin/cancellation-flags").then(r => (r.ok ? r.json() : { threshold: 3, windowDays: 30, flags: [] })),
+  });
+  const flaggedCancellations = new Map((cancellationFlags?.flags ?? []).map(f => [f.userId, f.cancellations]));
 
   const banMutation = useMutation({
     mutationFn: ({ id, reason }: { id: number; reason: string }) =>
@@ -97,6 +110,23 @@ export default function AdminUsersPage() {
           </div>
         </div>
 
+        {cancellationFlags && cancellationFlags.flags.length > 0 && (
+          <Card className="mb-4 border-amber-200 bg-amber-50/40" data-testid="cancellation-flags">
+            <CardContent className="py-3 px-4">
+              <p className="text-sm font-semibold text-amber-900">
+                Frequent cancellers ({cancellationFlags.threshold}+ cancellations after acceptance in {cancellationFlags.windowDays} days)
+              </p>
+              <ul className="mt-1.5 space-y-0.5 text-sm text-amber-900">
+                {cancellationFlags.flags.map(f => (
+                  <li key={f.userId} data-testid={`cancellation-flag-${f.userId}`}>
+                    {f.displayName || f.username} · {f.cancellations} cancellations · last {format(new Date(f.lastCancelledAt), "MMM d")}
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        )}
+
         <div className="relative mb-4">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
@@ -128,6 +158,11 @@ export default function AdminUsersPage() {
                       <span className="font-semibold text-sm">{u.displayName || u.username}</span>
                       {u.handle && <span className="text-xs text-muted-foreground">@{u.handle}</span>}
                       {statusBadge(u)}
+                      {flaggedCancellations.has(u.id) && (
+                        <Badge variant="outline" className="border-amber-300 text-amber-800" data-testid={`cancel-flag-badge-${u.id}`}>
+                          {flaggedCancellations.get(u.id)} cancellations / {cancellationFlags?.windowDays ?? 30}d
+                        </Badge>
+                      )}
                     </div>
                     <p className="text-xs text-muted-foreground mt-0.5">{u.email || "No email"}</p>
                     <div className="flex flex-wrap gap-3 mt-1.5 text-xs text-muted-foreground">

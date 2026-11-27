@@ -9,39 +9,10 @@ FROM job_switches
 ORDER BY job_name;
 
 -- ── 2. handoff-deadlines: what the scheduled sweep would change right now ───────
--- Same selection as runHandoffDeadlineSweep: BORROW/RENT only, deadline passed within the last 3 days.
-SELECT r.id AS request_id, r.request_type, i.name AS item, 'flag' AS transition,
-       'AWAITING_HANDOFF_CONFIRM -> HANDOFF_FLAGGED (one party denied, other silent)' AS change,
-       r.handoff_confirm_deadline AS deadline
-FROM item_requests r
-JOIN items i ON i.id = r.item_id
-WHERE r.status = 'AWAITING_HANDOFF_CONFIRM'
-  AND r.request_type IN ('BORROW', 'RENT')
-  AND r.handoff_confirm_deadline < now() AT TIME ZONE 'UTC'
-  AND r.handoff_confirm_deadline >= (now() AT TIME ZONE 'UTC') - interval '3 days'
-  AND (COALESCE(r.owner_denied_handoff, false) OR COALESCE(r.borrower_denied_handoff, false))
-  AND NOT COALESCE(r.owner_confirmed_handoff, false)
-  AND NOT COALESCE(r.borrower_confirmed_handoff, false)
-UNION ALL
-SELECT r.id, r.request_type, i.name, 'auto_confirm',
-       'AWAITING_HANDOFF_CONFIRM -> IN_PROGRESS (' ||
-         CASE WHEN COALESCE(r.owner_confirmed_handoff, false) THEN 'owner' ELSE 'borrower' END ||
-         ' confirmed, other silent); item set unavailable' ||
-         CASE WHEN r.request_type = 'BORROW' THEN '; ShareCoins move borrower ' || r.requester_id || ' -> owner ' || i.owner_id ELSE '' END,
-       r.handoff_confirm_deadline
-FROM item_requests r
-JOIN items i ON i.id = r.item_id
-WHERE r.status = 'AWAITING_HANDOFF_CONFIRM'
-  AND r.request_type IN ('BORROW', 'RENT')
-  AND r.handoff_confirm_deadline < now() AT TIME ZONE 'UTC'
-  AND r.handoff_confirm_deadline >= (now() AT TIME ZONE 'UTC') - interval '3 days'
-  AND (COALESCE(r.owner_confirmed_handoff, false) OR COALESCE(r.borrower_confirmed_handoff, false))
-  AND NOT COALESCE(r.owner_denied_handoff, false)
-  AND NOT COALESCE(r.borrower_denied_handoff, false)
-UNION ALL
-SELECT r.id, r.request_type, i.name, 'deposit_timeout',
-       'ACCEPTED -> CANCELLED (in-app deposit not paid within 48h); item set available',
-       r.accepted_at + interval '48 hours'
+-- Same selection as runHandoffDeadlineSweep: its only transition is the 48-hour in-app deposit timeout (BORROW/RENT, accepted 48 hours to 5 days ago).
+SELECT r.id AS request_id, r.request_type, i.name AS item, 'deposit_timeout' AS transition,
+       'ACCEPTED -> CANCELLED (in-app deposit not paid within 48h); item set available' AS change,
+       r.accepted_at + interval '48 hours' AS deadline
 FROM item_requests r
 JOIN items i ON i.id = r.item_id
 WHERE r.status = 'ACCEPTED'
@@ -80,15 +51,10 @@ WHERE (now() > cutoff AND cutoff >= now() - interval '3 days')
    OR (now() <= cutoff AND now() >= cutoff - interval '4 hours' AND expiry_reminder_sent_at IS NULL)
 ORDER BY cutoff;
 
--- ── 4. What the web-polled endpoint does today (it ignores job_switches and is always live) ──
--- POST /api/requests/check-handoff-deadlines also covers SWAP and has no 3-day window; plus the both-silent timeout.
-SELECT r.id AS request_id, r.request_type, i.name AS item, r.start_date, r.handoff_confirm_deadline
-FROM item_requests r
-JOIN items i ON i.id = r.item_id
-WHERE r.status = 'AWAITING_HANDOFF_CONFIRM'
-  AND NOT COALESCE(r.owner_confirmed_handoff, false)
-  AND NOT COALESCE(r.borrower_confirmed_handoff, false)
-  AND r.start_date < (now() AT TIME ZONE 'UTC') - interval '48 hours';  -- both silent: would be CANCELLED
+-- ── 4. The web-polled endpoint ──
+-- POST /api/requests/check-handoff-deadlines uses the same handoff-deadlines switch as the timer and also covers SWAP. Its only
+-- live action is cancelling an in-app deposit that was not paid within 48 hours (section 2). A handoff is confirmed only by
+-- entering the code, so there is no "waiting for X to confirm" state to nudge or time out any more.
 
 -- ── 5. Set both to live (writes) ─────────────────────────────────────────────────
 -- A live row must carry updated_by and note (table CHECK). An existing max_cutoff_age_ms is left alone.

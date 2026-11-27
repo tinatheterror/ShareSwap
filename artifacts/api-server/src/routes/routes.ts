@@ -13,10 +13,7 @@ import * as uberDirect from "../uber-direct";
 import { randomBytes } from "crypto";
 import { setupAuth, hashPassword, comparePasswords, accountIsBlocked } from "../auth";
 import { trustDepositDiscountPercent } from "../trust-deposit-discount";
-import {
-  clientVersionOf,
-  isLegacyClient,
-} from "../legacy-cancel-exemption";
+import { CANCELLATION_FLAG_THRESHOLD, CANCELLATION_FLAG_WINDOW_DAYS, listCancellationFlags } from "../cancellation-flags";
 import { db, pool, PLATFORM_CURRENCY , walletTransactions} from "@workspace/db";
 import { currencyForNewCharge, recordCurrency, stampPaymentCurrency } from "../payment-currency";
 import { awardAchievementOnce } from "../achievement-awards";
@@ -50,7 +47,7 @@ import { uploadToStorage } from "../storage";
 import { bufferToCleanDataUrl, sniffImageType, stripDataUrl, UnsupportedImageError } from "../image-metadata";
 import path from "path";
 import * as express from "express";
-import { connectCleanupFailures, itemConditionVerifications } from "@workspace/db";
+import { connectCleanupFailures } from "@workspace/db";
 import { matchCatalog } from "../lib/lib/baby-catalog";
 import { sponsoredGames, gameSessions } from "@workspace/db";
 import { communityChallenges, challengeParticipants } from "@workspace/db";
@@ -64,7 +61,7 @@ import type { InsertItem } from "@workspace/db";
 import connectPgSimple from "connect-pg-simple";
 import { recommendationEngine } from "../recommendation-engine";
 import { addSimplifiedRoutes } from "../simplified-routes";
-import { addProblemReportRoutes } from "../problem-reports";
+import { addConditionPhotoRoutes, conditionPhotosFor } from "../condition-photos";
 import { installErrorHandlers } from "../friendly-errors";
 import { requireCurrentTerms } from "../terms-enforcement";
 import { AI_CONSENT_REQUIRED_CODE, AI_FEATURES, aiConsentRequiredMessage, hasAiConsent, registerAiConsentRoutes, requireAiConsent } from "../ai-consent";
@@ -96,7 +93,6 @@ import { isEmailShaped, publicName, publicUsername } from "../public-identity";
 import { scrubEmailUsernames, usernameScrubMiddleware } from "../username-scrub";
 import { e2eTestModeEnabled } from "../e2e-mode";
 import { freezeRentalEarnings } from "../rental-earnings-freeze";
-import { ADMIN_DECIDABLE_STATUSES, resolveHandoffDispute } from "../handoff-dispute-service";
 import { MIN_PAYOUT, findRetryablePayout, releaseHeldRentalPayout, releaseStrandedRentalPayouts, reservePayout, sendPayout, type PayoutRow, type PayoutStripeClient } from "../rental-payout-service";
 import {
   claimDepositTerminalAction,
@@ -125,11 +121,10 @@ import { handoffDeadlineLabel, requestExpiredError, REQUEST_EXPIRED_CODE } from 
 import { validateBorrowPeriod } from "../borrow-period";
 import { DUPLICATE_PENDING_REQUEST_CODE, DUPLICATE_PENDING_REQUEST_MESSAGE, ITEM_NO_LONGER_AVAILABLE_CODE, ITEM_NO_LONGER_AVAILABLE_MESSAGE, declineRequestsForGoneItems, goneItemFor } from "../item-availability";
 import { borrowLimitBody, monthlyAllowanceUsedUp, pendingBorrowCapReached, pendingBorrowLimitBody } from "../borrow-allowance";
-import { acceptFailureResponse, acceptWithFunds, applyFundsGate, ensureFundsHeld, gateRequestFunds, notifyUnblockedRequests, quoteRequest, quoteSwap, releaseHold, releaseHoldsOfEndedRequests, settleElapsedAutoConfirmedBorrows, settleRequestCoins } from "../sharecoin-funds";
+import { acceptFailureResponse, acceptWithFunds, applyFundsGate, ensureFundsHeld, gateRequestFunds, notifyUnblockedRequests, quoteRequest, quoteSwap, releaseHold, releaseHoldsOfEndedRequests, settleRequestCoins } from "../sharecoin-funds";
 import { exchangeExpiryDeadline } from "../exchange-expiry-service";
 import { handoffOneCodeEnabled, handoffClientFlags, HANDOFF_CODE_MAX_TRIES, HANDOFF_CODE_LOCKOUT_MINUTES } from "../handoff-flags";
-import { autoConfirmDisputeWindowHours, oneSidedDenyWaitEnabled, handoffAutoConfirmEnabled, handoffReportProblemEnabled } from "../handoff-flags";
-import { DISPUTE_WINDOW_CLOSED_CODE, DISPUTE_WINDOW_CLOSED_MESSAGE, HANDOFF_CONFIRM_WINDOW_HOURS, SILENT_PERSON_NOTICE_TITLE, isConfirmNoticeType, silentPersonNotice } from "../handoff-confirm-copy";
+import { HANDOFF_PIN_REQUIRED_CODE, HANDOFF_PIN_REQUIRED_MESSAGE } from "../handoff-confirm-copy";
 import {
   HANDOFF_SWEEP_INTERVAL_MS,
   HANDOFF_SWEEP_REQUEST_TYPES,
@@ -137,7 +132,6 @@ import {
   processHandoffDeadlines,
   resolveHandoffSweepMode,
   runHandoffDeadlineSweep,
-  type HandoffDeadlineDeps,
   type HandoffDeadlineResult,
 } from "../handoff-deadline-service";
 import { shouldRunBackgroundJobs } from "../background-jobs-gate";
@@ -220,7 +214,7 @@ import {
 } from "../trust-score-service";
 import { getTierBand, shareCoinsByTierPayload, shareCoinsForTier } from "../tier-bands";
 import { isOriginalValueRange, ORIGINAL_VALUE_RANGES, shareCoinTierForRange, shareCoinTiersPayload } from "../replacement-value";
-import { borrowDepositBase, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, pricingBandsPayload } from "../deposit-bands";
+import { borrowDays, borrowDepositBase, borrowDepositMode, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, depositProcessingFee, pricingBandsPayload, processingFeeFor, type DepositMode } from "../deposit-bands";
 import {
   BORROW_RENT_CAP_MESSAGE, borrowRentAvailableIn, CANADA_ONLY_CODE, CANADA_ONLY_MESSAGE, exceedsBorrowRentCap, marketForCountry, valuationConfig, VALUATION_CONSENT_FEATURE, verifyValuationSnapshot,
   ValuationUnavailableError, type ValuationInput,
@@ -229,6 +223,9 @@ import {
   confirmPendingValuation, inputFromItem, pendingValuationColumns, photosForAi, runPendingValuationSweep, storedValuation, valueForListing,
   valuationColumns, ValuationBudgetError, valueItemCached,
 } from "../valuation-service";
+import { conditionRatingForCondition, normalizeListingCondition } from "../listing-condition";
+import { CLAIM_RESPONSE_REMINDER_EVERY_MS, pushClaimOpenedToBorrower, sendClaimResponseReminders } from "../claim-response-reminders";
+import { RETURN_AUTO_CONFIRM_EVERY_MS, RETURN_AUTO_CONFIRM_JOB, resolveReturnAutoConfirmEnvMode, runReturnAutoConfirmSweep } from "../return-auto-confirm";
 import { claimCeiling, retryAdditionalCharges } from "../non-return-recovery";
 import {
   OVERDUE_POLICY,
@@ -471,7 +468,7 @@ async function finishCompletedSwap(
     requestId: number; ownerId: number; requesterId: number; itemId: number; itemName: string;
     swapOfferedItemIds: number[] | null; counterSwapOwnerItemIds: number[] | null; counterSwapRequesterItemIds: number[] | null;
   },
-  options: { reason: "handoff_manual" | "handoff_pin" | "handoff_auto"; settleCoins?: boolean },
+  options: { reason: "handoff_manual" | "handoff_pin"; settleCoins?: boolean },
 ): Promise<void> {
   // The items are gone: every other pending request for them is declined ("This item is no longer available.").
   await declineRequestsForGoneItems(swap.requestId).catch((error) => console.error("Error declining the other requests for swapped items:", error));
@@ -546,7 +543,7 @@ async function applySwapCoinOffset(
   counterSwapOwnerItemIds: number[] | null,
   counterSwapRequesterItemIds: number[] | null,
   itemName: string,
-  reason: "handoff_manual" | "handoff_pin" | "handoff_auto" = "handoff_manual",
+  reason: "handoff_manual" | "handoff_pin" = "handoff_manual",
 ): Promise<void> {
   const [requested] = await db.select({ swapRequestedItemIds: itemRequests.swapRequestedItemIds }).from(itemRequests).where(eq(itemRequests.id, requestId)).limit(1);
   const quote = await quoteSwap({
@@ -1192,15 +1189,41 @@ function depositReleasedMessage(args: { senderId: number; receiverId: number; re
   };
 }
 
-function refundableConsentBody(requestId: number, depositAmount: number, requiredProtectionEnd: Date | null, reason: string, kind: "rental" | "borrow" = "rental") {
+/** A borrower's first completed transactions carry no platform fee. */
+const FREE_FEE_TRANSACTIONS = 3;
+async function isPlatformFeeWaived(userId: number): Promise<boolean> {
+  const [{ count }] = await db.select({ count: sql<number>`COUNT(*)` }).from(itemRequests)
+    .where(and(eq(itemRequests.requesterId, userId), inArray(itemRequests.status, ["ACTIVE", "RETURNED", "COMPLETED"])));
+  return Number(count) < FREE_FEE_TRANSACTIONS;
+}
+
+/**
+ * The processing fee a borrower pays on a refundable-charge deposit: Stripe's cost plus the markup (deposit-bands.ts), waived for a
+ * borrower's first completed transactions. A held deposit has no fee. `amount` is what is charged, 0 when waived.
+ */
+async function borrowProcessingFee(userId: number, depositAmount: number, mode: DepositMode): Promise<{ standard: number; waived: boolean; amount: number }> {
+  const standard = depositProcessingFee(depositAmount, mode);
+  const waived = standard > 0 && (await isPlatformFeeWaived(userId));
+  return { standard, waived, amount: waived ? 0 : standard };
+}
+
+/** A rental's processing fee when its deposit becomes a refundable charge: on the rental plus the deposit, charged with the rental payment (never waived). */
+function rentalChargedModeFee(rentalAmount: number, depositAmount: number) {
+  const amount = processingFeeFor(rentalAmount + depositAmount);
+  return { standard: amount, waived: false, amount };
+}
+
+function refundableConsentBody(requestId: number, depositAmount: number, requiredProtectionEnd: Date | null, reason: string, kind: "rental" | "borrow" = "rental", fee?: { standard: number; waived: boolean; amount: number }) {
   return {
     depositMode: "refundable_charge",
     selectionState: "consent_required",
     selectionReason: reason,
     depositAmount,
+    // A borrow's refundable charge carries a non-refundable processing fee (0 when waived); the card is charged deposit + fee.
+    ...(fee ? { processingFee: fee.amount, processingFeeStandard: fee.standard, processingFeeWaived: fee.waived } : {}),
     requiredProtectionEnd: requiredProtectionEnd?.toISOString() ?? null,
     consentRequired: true,
-    consentMessage: depositCopy.refundableConsentMessage(depositAmount, kind),
+    consentMessage: depositCopy.refundableConsentMessage(depositAmount, kind, { processingFee: fee?.amount ?? null, longBorrow: reason === "borrow_exceeds_hold_length" }),
     consentEndpoint: `/api/requests/${requestId}/confirm-refundable-deposit`,
   };
 }
@@ -1295,7 +1318,7 @@ export async function createRentalPaymentHold({
       }).where(eq(itemRequests.id, requestId));
       return {
         status: 409 as const,
-        consent: refundableConsentBody(requestId, pricing.depositAmount, requiredProtectionEnd, "request_exceeds_authorization_window"),
+        consent: refundableConsentBody(requestId, pricing.depositAmount, requiredProtectionEnd, "request_exceeds_authorization_window", "rental", rentalChargedModeFee(pricing.rentalAmount, pricing.depositAmount)),
       };
     }
 
@@ -1453,7 +1476,7 @@ export async function createRentalPaymentHold({
         depositSelectionReason: "authorization_window_insufficient",
         depositRequiredProtectionEnd: requiredProtectionEnd,
       }).where(eq(itemRequests.id, requestId));
-      return { status: 409, body: refundableConsentBody(requestId, depositAmount, requiredProtectionEnd, "authorization_window_insufficient") };
+      return { status: 409, body: refundableConsentBody(requestId, depositAmount, requiredProtectionEnd, "authorization_window_insufficient", "rental", rentalChargedModeFee(rentalAmount, depositAmount)) };
     }
   }
 
@@ -1525,16 +1548,31 @@ export async function confirmRefundableDeposit({
       borrowShareCoins = funds.amount > 0 ? funds.amount : null;
     }
     const chargeCurrency = currencyForNewCharge(request);
+    // A borrow's deposit is charged together with its processing fee, as ONE payment (one Stripe fixed fee); only the deposit is refunded
+    // later (deposit-charge.ts). The fee is the server's: nothing for a waived borrower, and a rental's fee is charged with its rental.
+    const borrowFee = request.requestType === "BORROW" ? await borrowProcessingFee(userId, pricing.depositAmount, "refundable_charge") : null;
+    // A rental whose deposit is charged takes rental + deposit + processing fee as ONE payment, like a borrow's deposit + fee; only the
+    // deposit is refunded after a safe return (deposit-charge.ts), and the owner's held rental payout points at this same payment.
+    const rentalPricing = request.requestType === "RENT" ? (pricing as { rentalAmount: number; processingFeeCharged: number }) : null;
+    const rentalCents = Math.round((rentalPricing?.rentalAmount ?? 0) * 100);
+    const feeCents = Math.round((borrowFee?.amount ?? rentalPricing?.processingFeeCharged ?? 0) * 100);
+    const depositCents = Math.round(pricing.depositAmount * 100);
+    const chargeCents = depositCents + rentalCents + feeCents;
     const intent = await stripeClient.paymentIntents.create({
-      amount: Math.round(pricing.depositAmount * 100), currency: chargeCurrency,
+      amount: chargeCents, currency: chargeCurrency,
       customer: payer.customerId, payment_method: payer.paymentMethodId, confirm: true, off_session: true,
       metadata: {
         type: "refundable_security_deposit", requestId: String(requestId), userId: String(userId),
         depositAmount: String(pricing.depositAmount), requiredProtectionEnd: requiredProtectionEnd?.toISOString() ?? "",
-        rentalAmount: String((pricing as any).rentalAmount || 0), processingFee: String((pricing as any).processingFee || 0),
+        rentalAmount: String((pricing as any).rentalAmount || 0),
+        // Set only when the rental is IN this payment (a rental whose deposit is charged): a cancelling requester gets deposit + rental back.
+        ...(rentalCents > 0 ? { rentalAmountCharged: String(rentalPricing!.rentalAmount) } : {}),
+        // ONE processing fee per request, and it is in THIS payment: a borrow's (deposit + fee) and a rental's (rental + deposit + fee,
+        // on the amount actually charged). One card payment, so Stripe's fixed fee is paid once, as the fee formula assumes.
+        processingFee: String(borrowFee ? borrowFee.amount : (rentalPricing?.processingFeeCharged ?? 0)),
       },
       description: depositCopy.stripeRefundableChargeDescription(requestId),
-    }, { idempotencyKey: `refundable-deposit-${requestId}-${Math.round(pricing.depositAmount * 100)}` });
+    }, { idempotencyKey: `refundable-deposit-${requestId}-${chargeCents}` });
     if (intent.status !== "succeeded") {
       return {
         status: 402,
@@ -1676,7 +1714,7 @@ export async function confirmRentalDeposit({
           depositRequiredProtectionEnd: requiredProtectionEnd,
           depositHoldAttemptId: paymentIntentId,
         }).where(eq(itemRequests.id, requestId));
-        return { status: 409, ...refundableConsentBody(requestId, depositAmount, requiredProtectionEnd, "authorization_window_insufficient") };
+        return { status: 409, ...refundableConsentBody(requestId, depositAmount, requiredProtectionEnd, "authorization_window_insufficient", "rental", rentalChargedModeFee(rentalAmount, depositAmount)) };
       }
     }
 
@@ -1695,7 +1733,19 @@ export async function confirmRentalDeposit({
     // intent predates this split and already charged everything in one go — nothing more to do.)
     let rentalPaymentIntentId: string | null = null;
     const rentalChargeAmount = rentalAmount + processingFee;
-    if ((paymentIntent.status === "requires_capture" || paymentIntent.metadata.type === "refundable_security_deposit") && rentalChargeAmount > 0) {
+    // A rental whose deposit is CHARGED is ONE payment of deposit + rental + processing fee (confirmRefundableDeposit): the rental is
+    // already paid in it, so there is no second charge, and the owner's held payout points at this same payment.
+    const rentalAmountInPayment = parseFloat(paymentIntent.metadata.rentalAmountCharged || "0") || 0;
+    const combinedPayment = paymentIntent.metadata.type === "refundable_security_deposit" && rentalAmountInPayment > 0;
+    if (combinedPayment) {
+      const expectedCents = Math.round((depositAmount + rentalAmountInPayment + processingFee) * 100);
+      if (paymentIntent.status !== "succeeded" || paymentIntent.amount !== expectedCents) {
+        console.error("Combined rental payment does not match its own metadata", paymentIntentId, paymentIntent.status, paymentIntent.amount, expectedCents);
+        return { status: 400, error: "Payment amount could not be verified" };
+      }
+      rentalPaymentIntentId = paymentIntentId;
+    }
+    if (!combinedPayment && (paymentIntent.status === "requires_capture" || paymentIntent.metadata.type === "refundable_security_deposit") && rentalChargeAmount > 0) {
       const depositCustomer = typeof paymentIntent.customer === "string" ? paymentIntent.customer : paymentIntent.customer?.id;
       const depositPaymentMethod = typeof paymentIntent.payment_method === "string" ? paymentIntent.payment_method : paymentIntent.payment_method?.id;
 
@@ -2070,23 +2120,6 @@ export function registerRoutes(
     return true;
   };
 
-  // Rewards for a SWAP that the handoff deadline job auto-confirms. Runs after the
-  // transition commits; failures are logged and never undo it.
-  const handoffDeadlineDeps: HandoffDeadlineDeps = {
-    onSwapAutoConfirmed: async (swap) => {
-      await finishCompletedSwap({
-        requestId: swap.requestId, ownerId: swap.ownerId, requesterId: swap.borrowerId, itemId: swap.itemId, itemName: swap.itemName,
-        swapOfferedItemIds: swap.swapOfferedItemIds, counterSwapOwnerItemIds: swap.counterSwapOwnerItemIds, counterSwapRequesterItemIds: swap.counterSwapRequesterItemIds,
-      }, { reason: "handoff_auto" });
-    },
-    onGiftAutoConfirmed: async (gift) => {
-      try {
-        await finishCompletedGift(gift);
-      } catch (giftAutoErr) {
-        console.error("Error finishing a gift on auto-confirm:", giftAutoErr);
-      }
-    },
-  };
   setupAuth(app);
   // Write actions wait on acceptance of the current Terms (see terms-enforcement.ts).
   app.use("/api", requireCurrentTerms);
@@ -3554,7 +3587,7 @@ Analyze these images and extract the following information in JSON format:
   "category": "One of: Electronics, Tools, Sports, Home & Garden, Books & Media, Clothing, Toys & Games, Kitchen, Outdoor, Other",
   "brand": "Brand name if visible, otherwise 'Unknown'",
   "isLuxuryBrand": "Boolean - true if this is a recognized luxury/designer brand",
-  "conditionRating": "Integer 1-5 where 1=Poor, 2=Fair, 3=Good, 4=Very Good, 5=Excellent",
+  "condition": "One of exactly: New / Like New, Good, Fair, Well Loved. New / Like New only if it looks unused or like new; Good for clean and lightly used; Fair for visible wear; Well Loved for heavy wear or damage.",
   ${user.isPremium ? '"estimatedValue": "Estimated CURRENT MARKET value in USD. For luxury items, research typical resale values (e.g., authentic Chanel bags: $3,000-$15,000+, Hermès Birkin: $10,000-$100,000+). Just the number, e.g., \'8500.00\'",' : ''}
   "suggestedValueRange": "One of: Under $50, $50–$150, $150–$300, $300–$1,000, $1,000–$5,000, $5,000+",
   "confidence": "Float 0-1 indicating how confident you are in this analysis"
@@ -3615,7 +3648,7 @@ IMPORTANT: For luxury designer items, do NOT undervalue. A genuine Chanel purse 
           category: analysisData.category || "Other",
           brand: analysisData.brand || "Unknown",
           isLuxuryBrand: analysisData.isLuxuryBrand === true,
-          conditionRating: Math.min(5, Math.max(1, parseInt(analysisData.conditionRating) || 3)),
+          condition: normalizeListingCondition(analysisData.condition) ?? "Good",
           estimatedValue: user.isPremium && analysisData.estimatedValue ? analysisData.estimatedValue : null,
           suggestedValueRange: analysisData.suggestedValueRange || null,
           confidence: parseFloat(analysisData.confidence) || 0.5,
@@ -3634,7 +3667,7 @@ IMPORTANT: For luxury designer items, do NOT undervalue. A genuine Chanel purse 
           description: "AI analysis temporarily unavailable. Please fill in details manually.",
           category: "Other",
           brand: "Unknown",
-          conditionRating: 3,
+          condition: "Good",
           estimatedValue: null,
           confidence: 0.1,
         },
@@ -3796,7 +3829,6 @@ Rule: noun only, no adjectives, max 4 words, lowercase.
   "description": "full description from the listing, cleaned up",
   "price": <number or null>,
   "condition": "New / Like New" or "Good" or "Fair" or "Well Loved",
-  "conditionRating": <integer 1-10>,
   "brand": "brand name or empty string",
   "itemType": "one of: Electronics, Furniture, Clothing, Sporting Goods, Tools, Books & Media, Toys & Games, Kitchen & Dining, Baby & Kids, Musical Instruments, Art & Collectibles, Automotive, Outdoor & Garden, Health & Beauty, Other",
   "visibleDamage": "describe any visible damage or wear, or empty string if none",
@@ -3807,7 +3839,7 @@ Rule: noun only, no adjectives, max 4 words, lowercase.
   "photoScores": [<0.0-1.0 per image>]
 }
 
-Condition mapping: new/like new/mint → "New / Like New" (rating 9-10); good/great/excellent → "Good" (7-8); fair/used/okay → "Fair" (5-6); worn/damaged/poor → "Well Loved" (1-4).
+Condition mapping: new/like new/mint → "New / Like New"; good/great/excellent → "Good"; fair/used/okay → "Fair"; worn/damaged/poor → "Well Loved". Never give a number for the condition.
 IMPORTANT — originalValue is the item's ORIGINAL RETAIL PRICE when bought new (not the current asking/listing price). Estimate based on item type, brand, and model. Examples: basic clothing/shoes → "$50–$199"; branded electronics/appliances → "$200–$499" or "$500+"; luxury goods → "$500–$2,000". Do NOT use the marketplace listing price to determine originalValue.
 Tier: under $50 → tier 1; $50-$199 → tier 2; $200-$499 → tier 3; $500+ → tier 4. Tier is based on originalValue only.
 Luxury: true if brand is designer/premium (e.g. Gucci, LV, Apple, Sony, Dyson, Rolex, etc).
@@ -3874,7 +3906,6 @@ Return only the JSON object, no other text.`
         description: extracted.description || '',
         price: extracted.price ? parseFloat(String(extracted.price)) : null,
         condition: validConditions.includes(extracted.condition) ? extracted.condition : 'Good',
-        conditionRating: Math.min(10, Math.max(1, parseInt(String(extracted.conditionRating)) || 7)),
         brand: extracted.brand || '',
         itemType: extracted.itemType || '',
         visibleDamage: extracted.visibleDamage || '',
@@ -3981,7 +4012,6 @@ Respond with ONLY the category name, nothing else.`
     edition: body.edition || null,
     material: body.material || null,
     condition: String(body.condition ?? "Good"),
-    conditionRating: parseInt(body.conditionRating) || 5,
     category: body.category || null,
     itemType: body.itemType || null,
     description: body.description || "",
@@ -4172,7 +4202,7 @@ Respond with ONLY the category name, nothing else.`
       condition: req.body.condition || null,
       originalValue: req.body.originalValue || null,
       tier: tier,
-      conditionRating: parseInt(req.body.conditionRating) || 0,
+      conditionRating: conditionRatingForCondition(req.body.condition),
       photos: photoUrls,
       latitude: latitude?.toString() || null,
       longitude: longitude?.toString() || null,
@@ -4191,7 +4221,6 @@ Respond with ONLY the category name, nothing else.`
       shareCoinPrice: shareCoinsReward.toString(),
       ...valuedColumns,
       isAvailable: true,
-      isConditionVerified: false,
       wasSmartScanned: wasSmartScanned,
       swapDesiredItem: swapDesiredItem,
       swapNotifyOnMatch: swapNotifyOnMatch,
@@ -4465,7 +4494,7 @@ Respond with ONLY the category name, nothing else.`
         tier: tier,
         ...(tierChanged ? { shareCoinsReward: shareCoinsForTier(tier!).toString(), shareCoinPrice: shareCoinsForTier(tier!).toString() } : {}),
         ...valueUpdate,
-        conditionRating: parseInt(req.body.conditionRating) || existingItem.conditionRating,
+        conditionRating: req.body.condition ? conditionRatingForCondition(req.body.condition) : existingItem.conditionRating,
         photos: photoUrls,
         latitude: latitude?.toString() || existingItem.latitude,
         longitude: longitude?.toString() || existingItem.longitude,
@@ -5397,7 +5426,6 @@ Respond with ONLY the category name, nothing else.`
         dollarsPrice: items.dollarsPrice,
         estimatedValue: items.estimatedValue,
         isAvailable: items.isAvailable,
-        isConditionVerified: items.isConditionVerified,
         wasSmartScanned: items.wasSmartScanned,
         securityDeposit: items.securityDeposit,
         replacementValue: items.replacementValue,
@@ -5565,67 +5593,6 @@ Respond with ONLY the category name, nothing else.`
     await db.delete(itemAvailabilitySubscribers)
       .where(and(eq(itemAvailabilitySubscribers.itemId, itemId), eq(itemAvailabilitySubscribers.userId, req.user.id)));
     res.json({ subscribed: false });
-  });
-
-  // Item condition verification endpoints
-  app.post(
-    "/api/items/:itemId/verify-condition",
-    requireAdmin,
-    upload.array("photos"),
-    async (req, res) => {
-      const itemId = parseInt(req.params.itemId);
-      const files = req.files as Express.Multer.File[];
-      // Memory storage gives files no name on disk; store them like listing photos (public: they show an item's condition).
-      const photoUrls = files ? await Promise.all(files.map((file) => uploadToStorage(file.buffer, file.originalname))) : [];
-
-      const [verification] = await db
-        .insert(itemConditionVerifications)
-        .values({
-          itemId: itemId,
-          verifierId: req.user.id,
-          actualConditionRating: parseInt(req.body.actualConditionRating),
-          notes: req.body.notes,
-          photos: photoUrls,
-          status: req.body.status,
-        })
-        .returning();
-
-      if (req.body.status === "approved") {
-        await db
-          .update(items)
-          .set({
-            isConditionVerified: true,
-            conditionRating: parseInt(req.body.actualConditionRating),
-          })
-          .where(eq(items.id, itemId));
-      }
-
-      res.status(201).json(verification);
-    },
-  );
-
-  app.get("/api/items/:itemId/verifications", async (req, res) => {
-    if (!req.isAuthenticated()) {
-      return res.sendStatus(401);
-    }
-
-    const itemId = parseInt(req.params.itemId);
-    const verifications = await db
-      .select({
-        id: itemConditionVerifications.id,
-        actualConditionRating: itemConditionVerifications.actualConditionRating,
-        notes: itemConditionVerifications.notes,
-        photos: itemConditionVerifications.photos,
-        status: itemConditionVerifications.status,
-        createdAt: itemConditionVerifications.createdAt,
-        verifierName: sql<string>`CASE WHEN position('@' in ${users.username}) > 0 THEN COALESCE(${users.displayName}, ${users.handle}, 'ShareSwap member') ELSE ${users.username} END`,
-      })
-      .from(itemConditionVerifications)
-      .innerJoin(users, eq(users.id, itemConditionVerifications.verifierId))
-      .where(eq(itemConditionVerifications.itemId, itemId))
-      .orderBy(itemConditionVerifications.createdAt);
-
-    res.json(verifications);
   });
 
   // Chat API endpoints
@@ -8336,178 +8303,11 @@ Respond with ONLY the category name, nothing else.`
     res.json(eligibleItems);
   });
 
-  // Gift handoff confirmation - for both giver and receiver
-  app.post("/api/requests/:requestId/confirm-gift-handoff", csrfProtection, async (req, res) => {
-    if (!req.isAuthenticated()) {
-      return res.sendStatus(401);
-    }
-
-    const requestId = parseInt(req.params.requestId);
-    const { role } = req.body; // "giver" or "receiver"
-
-    if (!role || !["giver", "receiver"].includes(role)) {
-      return res.status(400).json({ error: "Invalid role. Must be 'giver' or 'receiver'" });
-    }
-
-    // Fetch the request with item info
-    const [request] = await db
-      .select()
-      .from(itemRequests)
-      .innerJoin(items, eq(items.id, itemRequests.itemId))
-      .where(eq(itemRequests.id, requestId))
-      .limit(1);
-
-    if (!request) {
-      return res.status(404).json({ error: "Request not found" });
-    }
-
-    if (request.item_requests.requestType !== "GIFT") {
-      return res.status(400).json({ error: "This endpoint is only for gift transactions" });
-    }
-
-    // ACCEPTED: nobody has confirmed. AWAITING_HANDOFF_CONFIRM: one person has, and the other has 24 hours (the
-    // handoff sweep confirms it for them after that, as for a borrow or a swap).
-    const currentStatus = request.item_requests.status ?? "";
-    if (!["ACCEPTED", "AWAITING_HANDOFF_CONFIRM"].includes(currentStatus)) {
-      return res.status(400).json({ error: "Gift must be accepted before confirming handoff" });
-    }
-
-    // Validate the user is authorized
-    const isGiver = request.items.ownerId === req.user.id;
-    const isReceiver = request.item_requests.requesterId === req.user.id;
-
-    if (role === "giver" && !isGiver) {
-      return res.status(403).json({ error: "Only the giver can confirm as giver" });
-    }
-    if (role === "receiver" && !isReceiver) {
-      return res.status(403).json({ error: "Only the receiver can confirm as receiver" });
-    }
-
-    // Idempotency: check if user already confirmed
-    if (role === "giver" && request.item_requests.ownerConfirmedHandoff) {
-      return res.json({ success: true, completed: false, message: "Already confirmed. Waiting for receiver." });
-    }
-    if (role === "receiver" && request.item_requests.borrowerConfirmedHandoff) {
-      return res.json({ success: true, completed: false, message: "Already confirmed. Waiting for giver." });
-    }
-
-    const now = new Date();
-    const giverId = request.items.ownerId!;
-    const receiverId = request.item_requests.requesterId;
-    const otherPartyId = role === "giver" ? receiverId : giverId;
-    const otherConfirmed = role === "giver" ? request.item_requests.borrowerConfirmedHandoff : request.item_requests.ownerConfirmedHandoff;
-    const otherDenied = role === "giver" ? request.item_requests.borrowerDeniedHandoff : request.item_requests.ownerDeniedHandoff;
-    const mine = role === "giver"
-      ? { ownerConfirmedHandoff: true, ownerConfirmedHandoffAt: now }
-      : { borrowerConfirmedHandoff: true, borrowerConfirmedHandoffAt: now };
-    const itemShort22 = request.items.name.length > 22 ? request.items.name.slice(0, 22) + "…" : request.items.name;
-    // Every change is claimed against the status read above, so a confirmation that races the sweep or the other
-    // person's confirmation changes nothing the second time.
-    const claimed = and(eq(itemRequests.id, requestId), eq(itemRequests.status, currentStatus));
-    const changedMessage = "This gift changed before your confirmation could be recorded. Please refresh and try again.";
-
-    if (otherDenied) {
-      // The other person already reported a problem: lock it down and ask both for proof, as a swap or borrow does.
-      const [disputed] = await db.update(itemRequests).set({
-        ...mine,
-        status: "HANDOFF_DISPUTED",
-        handoffDisputeTriggered: true,
-        handoffDisputeAt: now,
-        handoffProofDeadline: new Date(now.getTime() + HANDOFF_CONFIRM_WINDOW_HOURS * 3_600_000),
-      }).where(claimed).returning({ id: itemRequests.id });
-      if (!disputed) return res.status(409).json({ error: changedMessage });
-      await db.insert(messages).values({
-        content: `⚠️ There's a disagreement about the handoff. We've paused this transaction while we review. Both parties have 24 hours to submit proof.`,
-        senderId: giverId,
-        receiverId,
-        messageType: "system",
-        requestId,
-      });
-      await db.insert(notifications).values([giverId, receiverId].map((userId) => ({
-        userId, type: "handoff_dispute", title: "Handoff Dispute Opened",
-        message: `Handoff disagreement on "${itemShort22}". Submit proof within 24 hours.`,
-        itemId: request.items.id, requestId,
-      })));
-      return res.json({ success: true, completed: false, disputeTriggered: true, message: "Dispute opened. Transaction is paused pending proof submission." });
-    }
-
-    if (otherConfirmed) {
-      // Both confirmed - complete the gift!
-      const [completed] = await db.update(itemRequests).set({
-        ...mine,
-        status: "COMPLETED",
-        handoffConfirmedAt: now,
-        actualHandoffAt: now,
-        confirmationMethod: "manual",
-      }).where(claimed).returning({ id: itemRequests.id });
-      if (!completed) return res.status(409).json({ error: changedMessage });
-
-      // Mark item as gifted/unavailable
-      await db
-        .update(items)
-        .set({ isAvailable: false })
-        .where(eq(items.id, request.items.id));
-
-      await finishCompletedGift({
-        requestId, giverId, receiverId, itemId: request.items.id, itemName: request.items.name,
-      });
-
-      return res.json({
-        success: true,
-        completed: true,
-        message: "Gift complete! The giver earns a first-time bonus ShareCoin. Enjoy your new item!",
-      });
-    }
-
-    // Only one party confirmed so far. The other has 24 hours to confirm or report a problem.
-    const [waiting] = await db.update(itemRequests).set({
-      ...mine,
-      status: "AWAITING_HANDOFF_CONFIRM",
-      handoffConfirmDeadline: new Date(now.getTime() + HANDOFF_CONFIRM_WINDOW_HOURS * 3_600_000),
-      handoffRemindersLevel: 0,
-    }).where(claimed).returning({ id: itemRequests.id });
-    if (!waiting) return res.status(409).json({ error: changedMessage });
-
-    const [confirmerUser] = await db
-      .select({ displayName: users.displayName, username: users.username })
-      .from(users)
-      .where(eq(users.id, req.user.id))
-      .limit(1);
-    const confirmerName = publicName(confirmerUser) || (role === "giver" ? "The giver" : "The receiver");
-    const silentNotice = silentPersonNotice("GIFT", confirmerName);
-
-    await db.insert(messages).values([
-      {
-        content: `✅ You confirmed the handoff`,
-        senderId: giverId,
-        receiverId,
-        messageType: "system",
-        requestId,
-        metadata: { visibleToUserId: req.user.id },
-      },
-      {
-        content: `✅ ${silentNotice}`,
-        senderId: giverId,
-        receiverId,
-        messageType: "system",
-        requestId,
-        metadata: { visibleToUserId: otherPartyId },
-      },
-    ]);
-    await db.insert(notifications).values({
-      userId: otherPartyId,
-      type: "gift_handoff_pending",
-      title: SILENT_PERSON_NOTICE_TITLE.GIFT,
-      message: silentNotice,
-      itemId: request.items.id,
-      requestId: requestId,
-    });
-
-    res.json({
-      success: true,
-      completed: false,
-      message: "Confirmation recorded. Waiting for the other party to confirm.",
-    });
+  // A handoff is confirmed only by entering the code (POST /api/requests/:requestId/verify-pin): the owner shows it, the other person
+  // enters it. There is no confirmation without the code, for a borrow, rental, swap or gift.
+  app.post("/api/requests/:requestId/confirm-gift-handoff", csrfProtection, (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    return res.status(403).json({ code: HANDOFF_PIN_REQUIRED_CODE, error: HANDOFF_PIN_REQUIRED_MESSAGE });
   });
 
   // Create Stripe payment authorization hold for security deposit
@@ -8531,9 +8331,11 @@ Respond with ONLY the category name, nothing else.`
         }
         const calculation = computeAuthoritativeBorrowDeposit(row.item, row.reputation);
         const protectionEnd = requiredDepositProtectionEnd(row.request.endDate);
-        if (protectionEnd && protectionEnd.getTime() > Date.now() + PRECHECK_AUTHORIZATION_WINDOW_HOURS * 3600000) {
-          await tx.update(itemRequests).set({ depositMode: "refundable_charge", depositSelectionState: "consent_required", depositSelectionReason: "request_exceeds_authorization_window", depositRequiredProtectionEnd: protectionEnd }).where(eq(itemRequests.id, requestId));
-          return { status: 409, body: refundableConsentBody(requestId, calculation.amount, protectionEnd, "request_exceeds_authorization_window", "borrow") };
+        // A borrow of 5 days or more takes its deposit as a refundable charge, not a hold (deposit-bands.ts, MAX_HELD_BORROW_DAYS).
+        const longBorrow = borrowDepositMode(borrowDays(row.request.startDate, row.request.endDate)) === "refundable_charge";
+        if (longBorrow || (protectionEnd && protectionEnd.getTime() > Date.now() + PRECHECK_AUTHORIZATION_WINDOW_HOURS * 3600000)) {
+          await tx.update(itemRequests).set({ depositMode: "refundable_charge", depositSelectionState: "consent_required", depositSelectionReason: longBorrow ? "borrow_exceeds_hold_length" : "request_exceeds_authorization_window", depositRequiredProtectionEnd: protectionEnd }).where(eq(itemRequests.id, requestId));
+          return { status: 409, body: refundableConsentBody(requestId, calculation.amount, protectionEnd, longBorrow ? "borrow_exceeds_hold_length" : "request_exceeds_authorization_window", "borrow", await borrowProcessingFee(req.user.id, calculation.amount, "refundable_charge")) };
         }
         // The borrower's ShareCoins must be reserved for this borrow before a card is touched (normally done at accept).
         {
@@ -8587,7 +8389,7 @@ Respond with ONLY the category name, nothing else.`
         if (paymentIntent.status !== "requires_capture" || !captureBefore || (protectionEnd && captureBefore < protectionEnd)) {
           if (paymentIntent.status === "requires_capture") await dealStripe.paymentIntents.cancel(paymentIntent.id);
           await tx.update(itemRequests).set({ depositMode: "refundable_charge", depositSelectionState: "consent_required", depositSelectionReason: "authorization_window_insufficient", depositRequiredProtectionEnd: protectionEnd }).where(eq(itemRequests.id, requestId));
-          return { status: 409, body: refundableConsentBody(requestId, calculation.amount, protectionEnd, "authorization_window_insufficient", "borrow") };
+          return { status: 409, body: refundableConsentBody(requestId, calculation.amount, protectionEnd, "authorization_window_insufficient", "borrow", await borrowProcessingFee(req.user.id, calculation.amount, "refundable_charge")) };
         }
         await tx.update(itemRequests).set({ depositHoldAttemptId: paymentIntent.id, depositMode: "authorization", depositSelectionState: "hold_attempted", depositSelectionReason: null, depositRequiredProtectionEnd: protectionEnd }).where(eq(itemRequests.id, requestId));
         return { status: 200, body: { paymentIntentId: paymentIntent.id, depositAmount: calculation.amount, baseDepositAmount: calculation.base, discountPercentage: calculation.discount, trustScore: calculation.trust, depositMode: "authorization", captureBefore: captureBefore.toISOString() } };
@@ -8605,6 +8407,10 @@ Respond with ONLY the category name, nothing else.`
     const dealStripe = (options.stripe ?? stripe) as typeof stripe;
     try {
       const { platformFeeAmount, requestId } = req.body;
+      // A borrow's processing fee is the server's: nothing for a held deposit, and for a refundable charge it is charged with the
+      // deposit (confirmRefundableDeposit), at the amount worked out from the deposit, never one sent by the app.
+      const [feeRequest] = await db.select({ requestType: itemRequests.requestType }).from(itemRequests).where(eq(itemRequests.id, Number(requestId))).limit(1);
+      if (feeRequest?.requestType === "BORROW") return res.json({ chargeId: null, amount: 0, waived: false, notRequired: true });
       if (!platformFeeAmount || platformFeeAmount <= 0) {
         return res.status(400).json({ error: "Invalid platform fee amount" });
       }
@@ -9189,7 +8995,7 @@ Respond with ONLY the category name, nothing else.`
         const protectionEnd = requiredDepositProtectionEnd(request.item_requests.endDate);
         if (!depositAuthorizationExpiresAt || (protectionEnd && depositAuthorizationExpiresAt < protectionEnd)) {
           await stripe.paymentIntents.cancel(paymentIntentId);
-          return res.status(409).json(refundableConsentBody(requestId, borrowCalculation?.amount ?? Number(depositAmount), protectionEnd, "authorization_window_insufficient", "borrow"));
+          return res.status(409).json(refundableConsentBody(requestId, borrowCalculation?.amount ?? Number(depositAmount), protectionEnd, "authorization_window_insufficient", "borrow", await borrowProcessingFee(req.user.id, borrowCalculation?.amount ?? Number(depositAmount), "refundable_charge")));
         }
       }
 
@@ -9321,14 +9127,7 @@ Respond with ONLY the category name, nothing else.`
       const requestId = parseInt(req.params.requestId);
       const { reason } = req.body;
 
-      const clientVersion = clientVersionOf(req.headers);
-      const legacyClient = isLegacyClient(req.headers);
-      console.log(
-        `[cancel] request ${requestId}: client version=${clientVersion.version ?? "none"} build=${clientVersion.build ?? "none"}${legacyClient ? " (legacy: no x-app-version)" : ""}`,
-      );
-
-      // BORROW and RENT have their own rules (penalty only after a deposit, full refunds, penalty
-      // acknowledgment): see cancel-service.ts. SWAP and GIFT keep the handler below unchanged.
+      // BORROW and RENT have their own rules (no penalty; refunds depend on who cancelled): see cancel-service.ts. SWAP and GIFT keep the handler below unchanged.
       if (Number.isInteger(requestId)) {
         const [typed] = await db
           .select({ requestType: itemRequests.requestType })
@@ -9341,8 +9140,6 @@ Respond with ONLY the category name, nothing else.`
               requestId,
               actorId: req.user.id,
               reason: req.body?.reason,
-              acknowledgePenalty: req.body?.acknowledgePenalty,
-              headers: req.headers,
             },
             {
               stripe: requestExpiryDeps.stripe,
@@ -9514,11 +9311,8 @@ Respond with ONLY the category name, nothing else.`
         }));
       }
 
-      // Cancelling a swap or a gift is clear communication that you will not be coming, so it is never penalised, for
-      // anyone, at any time. (BORROW and RENT never reach this handler: cancel-service.ts decides theirs.)
-      if (legacyClient) {
-        console.log(`[cancel] legacy cancel of request ${requestId} by user ${req.user.id}: swap and gift cancels are never penalised`);
-      }
+      // Cancelling a swap or a gift is free for everyone, at any time, and refunds nothing because nothing was charged.
+      // (BORROW and RENT never reach this handler: cancel-service.ts decides theirs.)
       res.json({
         success: true,
         request: updated,
@@ -9531,481 +9325,11 @@ Respond with ONLY the category name, nothing else.`
     }
   });
 
-  // Report no-show (missed pickup window - applies penalty with grace pass)
-  app.post("/api/requests/:requestId/report-no-show", csrfProtection, async (req, res) => {
-    if (!req.isAuthenticated()) {
-      return res.sendStatus(401);
-    }
-
-    try {
-      const requestId = parseInt(req.params.requestId);
-      const { reportedUserId, description } = req.body;
-      
-      const [request] = await db
-        .select()
-        .from(itemRequests)
-        .innerJoin(items, eq(items.id, itemRequests.itemId))
-        .where(eq(itemRequests.id, requestId))
-        .limit(1);
-
-      if (!request) {
-        return res.status(404).json({ error: "Request not found" });
-      }
-
-      // Check if reporter is involved in this request
-      const isOwner = request.items.ownerId === req.user.id;
-      const isRequester = request.item_requests.requesterId === req.user.id;
-      
-      if (!isOwner && !isRequester) {
-        return res.status(403).json({ error: "Unauthorized" });
-      }
-
-      // Can't report yourself
-      if (reportedUserId === req.user.id) {
-        return res.status(400).json({ error: "Cannot report yourself" });
-      }
-
-      // Verify the reported user is involved in this request
-      if (reportedUserId !== request.items.ownerId && reportedUserId !== request.item_requests.requesterId) {
-        return res.status(400).json({ error: "Reported user is not part of this transaction" });
-      }
-
-      // Only apply no-show penalty to valid statuses
-      const noShowStatuses = ["DEPOSIT_CONFIRMED", "HANDOFF_CONFIRMED"];
-      if (!noShowStatuses.includes(request.item_requests.status)) {
-        return res.status(400).json({ 
-          error: "Cannot report no-show in current status",
-          currentStatus: request.item_requests.status
-        });
-      }
-
-      // No-show acknowledged but not logged or penalized (minor violations removed)
-      res.json({
-        success: true,
-        message: "No-show reported.",
-      });
-    } catch (error: any) {
-      console.error("Error reporting no-show:", error);
-      res.status(500).json({ error: "Failed to report no-show" });
-    }
-  });
-
-  // Confirm handoff (item exchanged - charges ShareCoins, starts borrow period)
-  app.post("/api/requests/:requestId/handoff", csrfProtection, async (req, res) => {
-    if (!req.isAuthenticated()) {
-      return res.sendStatus(401);
-    }
-
-    try {
-      const requestId = parseInt(req.params.requestId);
-      if (await rejectIfHandoffWindowClosed(requestId, res, req.user.id)) return;
-      const { confirmedBy } = req.body; // 'owner' or 'borrower'
-      
-      const [request] = await db
-        .select()
-        .from(itemRequests)
-        .innerJoin(items, eq(items.id, itemRequests.itemId))
-        .where(eq(itemRequests.id, requestId))
-        .limit(1);
-
-      if (!request) {
-        return res.status(404).json({ error: "Request not found" });
-      }
-
-      // Check authorization (either owner or requester can confirm)
-      const isOwner = request.items.ownerId === req.user.id;
-      const isRequester = request.item_requests.requesterId === req.user.id;
-      
-      if (!isOwner && !isRequester) {
-        return res.status(403).json({ error: "Unauthorized" });
-      }
-
-      // Validate status (must be DEPOSIT_CONFIRMED or AWAITING_HANDOFF_CONFIRM)
-      // SWAP requests and BORROW+in_person-deposit requests skip the in-app deposit step so they
-      // may arrive here from ACCEPTED directly (legacy rows before auto-advance was introduced).
-      const isSwapRequest = request.item_requests.requestType === "SWAP";
-      // A gift, like a swap, has no deposit step: it stays ACCEPTED until the handoff and is finished by it.
-      const isGiftRequest = request.item_requests.requestType === "GIFT";
-      const isInPersonBorrowDeposit =
-        request.item_requests.requestType === "BORROW" &&
-        request.item_requests.depositMethod === "in_person";
-      const validStatuses = ["DEPOSIT_CONFIRMED", "AWAITING_HANDOFF_CONFIRM"];
-      const acceptedStatusOk = (isSwapRequest || isGiftRequest || isInPersonBorrowDeposit) && request.item_requests.status === "ACCEPTED";
-      if (!validStatuses.includes(request.item_requests.status) && !acceptedStatusOk) {
-        return res.status(400).json({ error: "Request is not ready for handoff" });
-      }
-
-      const now = new Date();
-      const CONFIRMATION_DEADLINE_HOURS = 24;
-      const deadline = new Date(now.getTime() + CONFIRMATION_DEADLINE_HOURS * 60 * 60 * 1000);
-      
-      // Determine which party is confirming
-      const ownerAlreadyConfirmed = request.item_requests.ownerConfirmedHandoff;
-      const borrowerAlreadyConfirmed = request.item_requests.borrowerConfirmedHandoff;
-      const ownerAlreadyDenied = (request.item_requests as any).ownerDeniedHandoff;
-      const borrowerAlreadyDenied = (request.item_requests as any).borrowerDeniedHandoff;
-      
-      let updateData: any = {};
-      let waitingMessage = "";
-      let bothConfirmed = false;
-      let disputeTriggered = false;
-
-      if (isOwner && !ownerAlreadyConfirmed) {
-        updateData.ownerConfirmedHandoff = true;
-        updateData.ownerConfirmedHandoffAt = now;
-        
-        if (borrowerAlreadyDenied) {
-          // Case 5: Owner confirms, borrower already denied → immediate dispute
-          disputeTriggered = true;
-          updateData.handoffDisputeTriggered = true;
-          updateData.handoffDisputeAt = now;
-          updateData.handoffProofDeadline = deadline;
-          updateData.status = "HANDOFF_DISPUTED";
-        } else if (borrowerAlreadyConfirmed) {
-          bothConfirmed = true;
-        } else {
-          updateData.status = "AWAITING_HANDOFF_CONFIRM";
-          updateData.handoffConfirmDeadline = deadline;
-          updateData.handoffRemindersLevel = 0;
-          waitingMessage = `You've confirmed handoff. Waiting for borrower to confirm (${CONFIRMATION_DEADLINE_HOURS}h deadline).`;
-        }
-      } else if (isRequester && !borrowerAlreadyConfirmed) {
-        updateData.borrowerConfirmedHandoff = true;
-        updateData.borrowerConfirmedHandoffAt = now;
-        
-        if (ownerAlreadyDenied) {
-          // Case 5: Borrower confirms, owner already denied → immediate dispute
-          disputeTriggered = true;
-          updateData.handoffDisputeTriggered = true;
-          updateData.handoffDisputeAt = now;
-          updateData.handoffProofDeadline = deadline;
-          updateData.status = "HANDOFF_DISPUTED";
-        } else if (ownerAlreadyConfirmed) {
-          bothConfirmed = true;
-        } else {
-          updateData.status = "AWAITING_HANDOFF_CONFIRM";
-          updateData.handoffConfirmDeadline = deadline;
-          updateData.handoffRemindersLevel = 0;
-          waitingMessage = `You've confirmed received. Waiting for owner to confirm (${CONFIRMATION_DEADLINE_HOURS}h deadline).`;
-        }
-      } else {
-        return res.status(400).json({ error: "You have already confirmed the handoff" });
-      }
-
-      // Claim the handoff first, with a conditional update, so it is decided before any ShareCoins or
-      // rental earnings move (the PIN path does the same). A second or concurrent confirmation finds the
-      // status already advanced, matches no row and does nothing below.
-      let claimedHandoff: typeof itemRequests.$inferSelect | undefined;
-      if (bothConfirmed) {
-        // Complete the handoff (manual confirmation path)
-        // SWAP transactions are fully complete at handoff (no return step), so mark COMPLETED
-        updateData.status = isSwapRequest || isGiftRequest ? "COMPLETED" : "IN_PROGRESS";
-        updateData.handoffConfirmedAt = now;
-        updateData.actualHandoffAt = now;
-        if (!isGiftRequest) {
-          // (a gift has no borrow period, coin charge or deposit)
-          updateData.borrowPeriodStartedAt = now;
-          updateData.shareCoinsCharged = true;
-          updateData.shareCoinsChargedAt = now;
-          updateData.depositStatus = "held";
-        }
-        updateData.confirmationMethod = "manual";
-        [claimedHandoff] = await db
-          .update(itemRequests)
-          .set(updateData)
-          .where(and(
-            eq(itemRequests.id, requestId),
-            eq(itemRequests.status, request.item_requests.status),
-            isNull(itemRequests.depositOperationToken),
-          ))
-          .returning();
-        if (!claimedHandoff) {
-          return res.status(409).json({ error: "This request changed before the handoff could be recorded. Please refresh and try again." });
-        }
-      }
-
-      // If both parties have now confirmed, complete the handoff
-      if (bothConfirmed) {
-        // Charge ShareCoins from borrower (only for BORROW type)
-        // Use counter-proposed dates if present — they are the agreed-upon dates after negotiation
-        const effectiveStart1 = request.item_requests.counterStartDate || request.item_requests.startDate;
-        const effectiveEnd1   = request.item_requests.counterEndDate   || request.item_requests.endDate;
-        // ShareCoin amount is always based on the original booked period — never adjusted for early/late handoff
-        const shareCoinAmount = request.item_requests.requestType === "BORROW"
-          ? calcBorrowShareCoinCost(
-              parseFloat(request.items.shareCoinPrice || "0"),
-              effectiveStart1,
-              effectiveEnd1,
-            )
-          : parseFloat(request.item_requests.shareCoinAmount || request.items.shareCoinPrice || "0");
-        
-        if (shareCoinAmount > 0 && request.item_requests.requestType === "BORROW") {
-          await settleBorrowAtHandoff({
-            requestId, borrowerId: request.item_requests.requesterId, ownerId: request.items.ownerId, itemId: request.items.id,
-            itemName: request.items.name, amount: shareCoinAmount, reason: "handoff_manual",
-          });
-        }
-
-        // Mark item as unavailable
-        await db
-          .update(items)
-          .set({ isAvailable: false })
-          .where(eq(items.id, request.items.id));
-
-        // For swaps: also mark all offered/counter items from both sides as swapped + unavailable
-        if (isSwapRequest) {
-          // Mark the primary item as swapped too
-          await db.update(items).set({ isSwapped: true }).where(eq(items.id, request.items.id));
-          const offeredIds: number[] = [
-            ...((request.item_requests.swapOfferedItemIds as number[] | null) ?? []),
-            ...((request.item_requests.counterSwapOwnerItemIds as number[] | null) ?? []),
-            ...((request.item_requests.counterSwapRequesterItemIds as number[] | null) ?? []),
-          ].filter((id) => typeof id === "number");
-          if (offeredIds.length > 0) {
-            await db.update(items).set({ isAvailable: false, isSwapped: true }).where(inArray(items.id, offeredIds));
-          }
-        }
-
-        // The swap is finished here: the other requests for its items are declined, then the bonuses, the coin offset, trust
-        // points, referrals and badges (deferred from acceptance to ensure the exchange actually happened).
-        if (isSwapRequest) {
-          await finishCompletedSwap({
-            requestId, ownerId: request.items.ownerId!, requesterId: request.item_requests.requesterId!, itemId: request.item_requests.itemId!,
-            itemName: request.items.name,
-            swapOfferedItemIds: request.item_requests.swapOfferedItemIds as number[] | null,
-            counterSwapOwnerItemIds: request.item_requests.counterSwapOwnerItemIds as number[] | null,
-            counterSwapRequesterItemIds: request.item_requests.counterSwapRequesterItemIds as number[] | null,
-          }, { reason: "handoff_manual" });
-        }
-
-        // A gift is finished here: first-gift bonus, trust points, referrals, badges and its completion messages.
-        if (isGiftRequest) {
-          try {
-            await finishCompletedGift({
-              requestId,
-              giverId: request.items.ownerId!,
-              receiverId: request.item_requests.requesterId,
-              itemId: request.items.id,
-              itemName: request.items.name,
-            });
-          } catch (giftRewardError) {
-            console.error("Error finishing a gift at handoff:", giftRewardError);
-          }
-        }
-
-        // For RENT: release rental earnings to owner at handoff (not at return)
-        if (request.item_requests.requestType === 'RENT' && request.item_requests.rentalAmount) {
-          try {
-            await releaseHeldRentalPayout({ requestId, ownerId: request.items.ownerId!, itemId: request.items.id, itemName: request.items.name, logTag: "Handoff" });
-          } catch (rentalPayoutErr) {
-            console.error("Error releasing rental payment at handoff:", rentalPayoutErr);
-          }
-        }
-      }
-
-      // Update the request. Conditional on the status we validated and on no deposit
-      // operation being in flight, so a request that is being expired at the deadline
-      // is never advanced: whichever of the two commits first wins.
-      const [updated] = claimedHandoff ? [claimedHandoff] : await db
-        .update(itemRequests)
-        .set(updateData)
-        .where(and(
-          eq(itemRequests.id, requestId),
-          eq(itemRequests.status, request.item_requests.status),
-          isNull(itemRequests.depositOperationToken),
-        ))
-        .returning();
-      if (!updated) {
-        return res.status(409).json({ error: "This request changed before the handoff could be recorded. Please refresh and try again." });
-      }
-
-      // Send notification to the other party
-      const otherPartyId = isOwner ? request.item_requests.requesterId : request.items.ownerId;
-      // A swap or gift tells the silent person who confirmed and how long they have: "[name] confirmed the swap.
-      // Confirm, or report a problem within 24 hours."
-      const exchangeType = isConfirmNoticeType(request.item_requests.requestType) ? request.item_requests.requestType : null;
-      let silentNotice: string | null = null;
-      if (exchangeType && !bothConfirmed && !disputeTriggered) {
-        const [confirmer] = await db
-          .select({ displayName: users.displayName, username: users.username })
-          .from(users)
-          .where(eq(users.id, req.user.id))
-          .limit(1);
-        silentNotice = silentPersonNotice(exchangeType, publicName(confirmer) || (isOwner ? "The owner" : "The other person"));
-      }
-      if (otherPartyId && !bothConfirmed) {
-        await db.insert(notifications).values({
-          userId: otherPartyId,
-          type: "handoff_pending",
-          title: exchangeType ? SILENT_PERSON_NOTICE_TITLE[exchangeType] : "Handoff Confirmation Needed",
-          message: silentNotice ?? (isOwner
-            ? `Owner confirmed handoff for "${request.items.name}". Please confirm receipt.`
-            : `Borrower confirmed receipt of "${request.items.name}". Please confirm.`),
-          itemId: request.items.id,
-          requestId: requestId,
-        });
-      }
-
-      // Send chat system messages after handoff events
-      const ownerId = request.items.ownerId!;
-      const borrowerId = request.item_requests.requesterId;
-
-      if (disputeTriggered) {
-        // Case 5: One confirmed, other denied — lock it down, ask for proof
-        await db.insert(messages).values({
-          content: `⚠️ There's a disagreement about the handoff. We've paused this transaction while we review. Both parties have 24 hours to submit proof.`,
-          senderId: ownerId,
-          receiverId: borrowerId,
-          messageType: "system",
-          requestId,
-        });
-        // Notify both parties
-        const _hdn = (s: string) => s.length > 20 ? s.slice(0, 20) + "…" : s;
-        await db.insert(notifications).values([
-          {
-            userId: ownerId,
-            type: "handoff_dispute",
-            title: "Handoff Dispute Opened",
-            message: `Handoff disagreement on "${_hdn(request.items.name)}". Submit proof within 24 hours.`,
-            itemId: request.items.id,
-            requestId,
-          },
-          {
-            userId: borrowerId,
-            type: "handoff_dispute",
-            title: "Handoff Dispute Opened",
-            message: `Handoff disagreement on "${_hdn(request.items.name)}". Submit proof within 24 hours.`,
-            itemId: request.items.id,
-            requestId,
-          },
-        ]);
-      } else if (!bothConfirmed) {
-        // Look up display names for both parties
-        const [confirmerUser] = await db
-          .select({ displayName: users.displayName, username: users.username })
-          .from(users)
-          .where(eq(users.id, req.user.id))
-          .limit(1);
-        let otherName = "the other party";
-        if (otherPartyId) {
-          const [otherUser] = await db
-            .select({ displayName: users.displayName, username: users.username })
-            .from(users)
-            .where(eq(users.id, otherPartyId))
-            .limit(1);
-          otherName = publicName(otherUser) || "the other party";
-        }
-        const confirmerName = publicName(confirmerUser) || "One party";
-
-        // One party confirmed — send role-specific confirmation + waiting messages
-        await db.insert(messages).values([
-          {
-            content: `✅ You confirmed the handoff`,
-            senderId: ownerId,
-            receiverId: borrowerId,
-            messageType: "system",
-            requestId,
-            metadata: { visibleToUserId: req.user.id },
-          },
-          {
-            content: silentNotice ? `✅ ${silentNotice}` : `✅ ${confirmerName} confirmed the handoff`,
-            senderId: ownerId,
-            receiverId: borrowerId,
-            messageType: "system",
-            requestId,
-            metadata: { visibleToUserId: otherPartyId },
-          },
-          // The swap/gift notice already says what happens if they do nothing.
-          ...(silentNotice || !handoffAutoConfirmEnabled() ? [] : [{
-            content: `If only one person confirms, we'll complete this automatically in 24 hours.`,
-            senderId: ownerId,
-            receiverId: borrowerId,
-            messageType: "system",
-            requestId,
-          }]),
-        ]);
-      } else {
-        // Both confirmed — send type-appropriate post-handoff summary messages
-        const reqType = request.item_requests.requestType;
-        const isBorrow = reqType === "BORROW";
-        const isRent   = reqType === "RENT";
-        const isSwap   = reqType === "SWAP";
-        const isGift   = reqType === "GIFT";
-
-        let systemMsgs: string[] = [];
-
-        if (isSwap) {
-          systemMsgs = [`🔄 Swap complete! Both items have been exchanged. Enjoy!`];
-        } else if (isGift) {
-          systemMsgs = []; // finishCompletedGift already posted the gift's completion message
-        } else {
-          // BORROW or RENT
-          // Use counter-proposed dates if present — they are the agreed-upon dates after negotiation
-          const effectiveStart2 = request.item_requests.counterStartDate || request.item_requests.startDate;
-          const effectiveEnd2   = request.item_requests.counterEndDate   || request.item_requests.endDate;
-          const formatBookedCalendarDate = (value: Date | string | null | undefined, includeYear = false) => {
-            if (!value) return null;
-            const datePart = value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
-            if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return null;
-            return new Intl.DateTimeFormat("en-US", {
-              timeZone: "UTC",
-              month: "short",
-              day: "numeric",
-              ...(includeYear ? { year: "numeric" as const } : {}),
-            }).format(new Date(`${datePart}T00:00:00.000Z`));
-          };
-          // ShareCoin amount is always based on the original booked period — never adjusted for early/late handoff
-          const shareCoinAmount = isBorrow
-            ? calcBorrowShareCoinCost(
-                parseFloat(request.items.shareCoinPrice || "0"),
-                effectiveStart2,
-                effectiveEnd2,
-              )
-            : parseFloat(request.item_requests.shareCoinAmount || request.items.shareCoinPrice || "0");
-          const startFmt = formatBookedCalendarDate(effectiveStart2);
-          const endFmt = formatBookedCalendarDate(effectiveEnd2, true);
-          const handoffFmt = now.toLocaleDateString("en-CA", { month: "short", day: "numeric" });
-
-          systemMsgs = [
-            `🤝 The ${isBorrow ? "borrow" : "rental"} period has officially started`,
-            startFmt && endFmt ? `📅 Booked period: ${startFmt} – ${endFmt} | Handoff completed: ${handoffFmt}` : null,
-          ].filter(Boolean) as string[];
-
-          // Role-specific ShareCoin messages — each only visible to the relevant party
-          if (isBorrow && shareCoinAmount > 0) {
-            const coinLabel = `${shareCoinAmount} ShareCoin${shareCoinAmount !== 1 ? "s" : ""}`;
-            await db.insert(messages).values({ content: `🪙 ${coinLabel} charged`, senderId: ownerId, receiverId: borrowerId, messageType: "system", requestId, metadata: { visibleToUserId: borrowerId } });
-            if (ownerId) await db.insert(messages).values({ content: `🪙 ${coinLabel} earned`, senderId: ownerId, receiverId: borrowerId, messageType: "system", requestId, metadata: { visibleToUserId: ownerId } });
-          }
-        }
-
-        for (const content of systemMsgs) {
-          await db.insert(messages).values({
-            content,
-            senderId: ownerId,
-            receiverId: borrowerId,
-            messageType: "system",
-            requestId,
-          });
-        }
-      }
-
-      res.json({
-        success: true,
-        request: updated,
-        bothConfirmed,
-        disputeTriggered,
-        waitingMessage: bothConfirmed || disputeTriggered ? undefined : waitingMessage,
-        message: bothConfirmed 
-          ? "Handoff confirmed by both parties! Borrow period has started."
-          : disputeTriggered
-          ? "Dispute opened. Transaction is paused pending proof submission."
-          : waitingMessage,
-      });
-    } catch (error: any) {
-      console.error("Error confirming handoff:", error);
-      res.status(500).json({ error: "Failed to confirm handoff" });
-    }
+  // A handoff is confirmed only by entering the code (POST /api/requests/:requestId/verify-pin): the owner shows it, the other person
+  // enters it. There is no confirmation without the code, for a borrow, rental, swap or gift.
+  app.post("/api/requests/:requestId/handoff", csrfProtection, (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    return res.status(403).json({ code: HANDOFF_PIN_REQUIRED_CODE, error: HANDOFF_PIN_REQUIRED_MESSAGE });
   });
 
   // Owner fetches their handoff PIN (owner-only, never returned to borrower in regular request payload)
@@ -10037,7 +9361,7 @@ Respond with ONLY the category name, nothing else.`
     }
   });
 
-  // What the handoff screens need: the switches (hide "Confirm without code", report a problem), the other person's name
+  // What the handoff screens need: the one-code switch, the other person's name
   // ("Ask [owner] for the handoff code") and, during a lockout, when entry opens again. Either person on the request.
   app.get("/api/requests/:requestId/handoff-code-state", async (req, res) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
@@ -10244,11 +9568,13 @@ Respond with ONLY the category name, nothing else.`
 
       // System messages
       if (isGiftPin) {
-        await declineRequestsForGoneItems(requestId).catch((error) => console.error("Error declining the other requests for a gifted item:", error));
-        await db.insert(messages).values({
-          content: `🎁 Gift confirmed via PIN — "${request.items.name}" successfully received!`,
-          senderId: ownerId, receiverId: borrowerId, messageType: "system", requestId,
-        });
+        // The gift is finished like any completed gift: other requests for it declined, the giver's first-gift bonus, trust points, referrals,
+        // badges and the completion messages (finishCompletedGift posts them, so nothing more is said here).
+        try {
+          await finishCompletedGift({ requestId, giverId: ownerId, receiverId: borrowerId!, itemId: request.items.id, itemName: request.items.name });
+        } catch (giftRewardError) {
+          console.error("Error finishing a gift at the code handoff:", giftRewardError);
+        }
       } else if (isSwapPin) {
         await db.insert(messages).values({
           content: `🔄 Swap confirmed via PIN — items successfully exchanged!`,
@@ -10293,510 +9619,38 @@ Respond with ONLY the category name, nothing else.`
     }
   });
 
-  // Deny a handoff (Cases 2 and 5)
-  app.post("/api/requests/:requestId/deny-handoff", csrfProtection, async (req, res) => {
-    if (!req.isAuthenticated()) return res.sendStatus(401);
-    try {
-      const requestId = parseInt(req.params.requestId);
-      if (await rejectIfHandoffWindowClosed(requestId, res, req.user.id)) return;
-      const [request] = await db
-        .select()
-        .from(itemRequests)
-        .innerJoin(items, eq(items.id, itemRequests.itemId))
-        .where(eq(itemRequests.id, requestId))
-        .limit(1);
-
-      if (!request) return res.status(404).json({ error: "Request not found" });
-
-      const isOwner = request.items.ownerId === req.user.id;
-      const isRequester = request.item_requests.requesterId === req.user.id;
-      if (!isOwner && !isRequester) return res.status(403).json({ error: "Unauthorized" });
-
-      const validStatuses = ["DEPOSIT_CONFIRMED", "AWAITING_HANDOFF_CONFIRM", "IN_PROGRESS"];
-      if (!validStatuses.includes(request.item_requests.status)) {
-        return res.status(400).json({ error: "Request is not in a handoff state" });
-      }
-
-      // Special path: post-auto-confirm dispute (status=IN_PROGRESS + handoffAutoAdvanced)
-      if (request.item_requests.status === "IN_PROGRESS") {
-        if (!(request.item_requests as any).handoffAutoAdvanced) {
-          return res.status(400).json({ error: "This exchange was manually confirmed and cannot be disputed this way" });
-        }
-        // Only for AUTO_CONFIRM_DISPUTE_WINDOW_HOURS after the auto-confirm; a borrow's coins are held until then and settle when it closes.
-        const confirmedAtMs = request.item_requests.handoffConfirmedAt ? new Date(request.item_requests.handoffConfirmedAt).getTime() : 0;
-        if (Date.now() >= confirmedAtMs + autoConfirmDisputeWindowHours() * 3_600_000) {
-          return res.status(409).json({ error: DISPUTE_WINDOW_CLOSED_MESSAGE, code: DISPUTE_WINDOW_CLOSED_CODE });
-        }
-        const { description } = req.body;
-        const now2 = new Date();
-        const deadline24h2 = new Date(now2.getTime() + 24 * 60 * 60 * 1000);
-        const proofField = isOwner ? { handoffProofOwner: description || "Disputed by owner after auto-confirm" } : { handoffProofBorrower: description || "Disputed by borrower after auto-confirm" };
-        await db.update(itemRequests).set({
-          status: "HANDOFF_DISPUTED",
-          handoffDisputeTriggered: true,
-          handoffDisputeAt: now2,
-          handoffProofDeadline: deadline24h2,
-          ...(isOwner ? { ownerDeniedHandoff: true } : { borrowerDeniedHandoff: true }),
-          ...proofField,
-        }).where(eq(itemRequests.id, requestId));
-
-        // The owner's earnings were released when the handoff auto-confirmed. Hold this rental's earnings (only these)
-        // until an admin decides the dispute.
-        if (request.item_requests.requestType === "RENT") {
-          try {
-            await freezeRentalEarnings(requestId);
-          } catch (freezeErr) {
-            console.error(`Could not freeze the earnings of disputed rental ${requestId}:`, freezeErr);
-          }
-        }
-
-        const ownerId3 = request.items.ownerId!;
-        const borrowerId3 = request.item_requests.requesterId;
-        await db.insert(messages).values({ content: `🔴 A dispute has been opened on this exchange. Both parties have 24 hours to submit evidence.`, senderId: ownerId3, receiverId: borrowerId3, messageType: "system", requestId });
-        await db.insert(notifications).values([
-          { userId: ownerId3, type: "handoff_disputed", title: "Exchange Disputed", message: `Dispute opened on "${request.items.name.length > 22 ? request.items.name.slice(0, 22) + "…" : request.items.name}".`, itemId: request.items.id, requestId },
-          { userId: borrowerId3, type: "handoff_disputed", title: "Exchange Disputed", message: `Dispute opened on "${request.items.name.length > 22 ? request.items.name.slice(0, 22) + "…" : request.items.name}".`, itemId: request.items.id, requestId },
-        ]);
-        return res.json({ success: true, disputeTriggered: true });
-      }
-
-      const ownerAlreadyConfirmed = request.item_requests.ownerConfirmedHandoff;
-      const borrowerAlreadyConfirmed = request.item_requests.borrowerConfirmedHandoff;
-      const now = new Date();
-      const deadline24h = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-
-      const denyWaitOn = oneSidedDenyWaitEnabled();
-      let updateData: any = {};
-      let disputeTriggered = false;
-
-      if (isOwner) {
-        updateData.ownerDeniedHandoff = true;
-        if (borrowerAlreadyConfirmed) {
-          // Case 5: Borrower confirmed, owner denies → dispute
-          disputeTriggered = true;
-          updateData.handoffDisputeTriggered = true;
-          updateData.handoffDisputeAt = now;
-          updateData.handoffProofDeadline = deadline24h;
-          updateData.status = "HANDOFF_DISPUTED";
-        } else if (!denyWaitOn) {
-          // The one-sided deny wait is off (HANDOFF_ONE_SIDED_DENY_WAIT): the report opens the dispute at once.
-          disputeTriggered = true;
-          updateData.handoffDisputeTriggered = true;
-          updateData.handoffDisputeAt = now;
-          updateData.handoffProofDeadline = deadline24h;
-          updateData.status = "HANDOFF_DISPUTED";
-        } else {
-          // Case 2: nobody confirmed yet — give other party 24h to respond, then flag
-          updateData.status = "AWAITING_HANDOFF_CONFIRM";
-          updateData.handoffConfirmDeadline = deadline24h;
-          updateData.handoffRemindersLevel = 0;
-        }
-      } else {
-        updateData.borrowerDeniedHandoff = true;
-        if (ownerAlreadyConfirmed) {
-          // Case 5: Owner confirmed, borrower denies → dispute
-          disputeTriggered = true;
-          updateData.handoffDisputeTriggered = true;
-          updateData.handoffDisputeAt = now;
-          updateData.handoffProofDeadline = deadline24h;
-          updateData.status = "HANDOFF_DISPUTED";
-        } else if (!denyWaitOn) {
-          // The one-sided deny wait is off (HANDOFF_ONE_SIDED_DENY_WAIT): the report opens the dispute at once.
-          disputeTriggered = true;
-          updateData.handoffDisputeTriggered = true;
-          updateData.handoffDisputeAt = now;
-          updateData.handoffProofDeadline = deadline24h;
-          updateData.status = "HANDOFF_DISPUTED";
-        } else {
-          // Case 2: nobody confirmed yet — give other party 24h to respond, then flag
-          updateData.status = "AWAITING_HANDOFF_CONFIRM";
-          updateData.handoffConfirmDeadline = deadline24h;
-          updateData.handoffRemindersLevel = 0;
-        }
-      }
-
-      const [denied] = await db.update(itemRequests).set(updateData).where(and(
-        eq(itemRequests.id, requestId),
-        eq(itemRequests.status, request.item_requests.status),
-        isNull(itemRequests.depositOperationToken),
-      )).returning({ id: itemRequests.id });
-      if (!denied) {
-        return res.status(409).json({ error: "This request changed before your response could be recorded. Please refresh and try again." });
-      }
-
-      const ownerId = request.items.ownerId!;
-      const borrowerId = request.item_requests.requesterId;
-
-      if (disputeTriggered) {
-        await db.insert(messages).values({
-          content: `⚠️ There's a disagreement about the handoff. We've paused this transaction while we review. Both parties have 24 hours to submit proof.`,
-          senderId: ownerId,
-          receiverId: borrowerId,
-          messageType: "system",
-          requestId,
-        });
-        await db.insert(notifications).values([
-          { userId: ownerId, type: "handoff_dispute", title: "Handoff Dispute", message: `"${request.items.name.length > 20 ? request.items.name.slice(0, 20) + "…" : request.items.name}" — submit proof within 24 hrs.`, itemId: request.items.id, requestId },
-          { userId: borrowerId, type: "handoff_dispute", title: "Handoff Dispute", message: `"${request.items.name.length > 20 ? request.items.name.slice(0, 20) + "…" : request.items.name}" — submit proof within 24 hrs.`, itemId: request.items.id, requestId },
-        ]);
-      } else {
-        // One denied, other hasn't acted yet — log it
-        await db.insert(messages).values({
-          content: `${isOwner ? "Owner" : "Borrower"} reported the item was not received/handed off. If no response from the other party within 24 hours, this will be flagged for review.`,
-          senderId: ownerId,
-          receiverId: borrowerId,
-          messageType: "system",
-          requestId,
-        });
-      }
-
-      res.json({ success: true, disputeTriggered });
-    } catch (error: any) {
-      console.error("Error denying handoff:", error);
-      res.status(500).json({ error: "Failed to deny handoff" });
-    }
-  });
-
-  // Report a problem with the handoff (code-only handoff). Either person, from ACCEPTED or DEPOSIT_CONFIRMED, any time before
-  // the request expires: it goes straight to HANDOFF_DISPUTED with the 24-hour proof window. Behind HANDOFF_REPORT_PROBLEM.
-  app.post("/api/requests/:requestId/report-handoff-problem", csrfProtection, async (req, res) => {
-    if (!req.isAuthenticated()) return res.sendStatus(401);
-    if (!handoffReportProblemEnabled()) return res.status(404).json({ error: "Reporting a problem is not available", code: "HANDOFF_REPORT_DISABLED" });
-    try {
-      const requestId = parseInt(req.params.requestId);
-      if (!Number.isInteger(requestId)) return res.status(400).json({ error: "Invalid request" });
-      if (await rejectIfHandoffWindowClosed(requestId, res, req.user.id)) return;
-      const [request] = await db
-        .select()
-        .from(itemRequests)
-        .innerJoin(items, eq(items.id, itemRequests.itemId))
-        .where(eq(itemRequests.id, requestId))
-        .limit(1);
-      if (!request) return res.status(404).json({ error: "Request not found" });
-
-      const isOwner = request.items.ownerId === req.user.id;
-      const isRequester = request.item_requests.requesterId === req.user.id;
-      if (!isOwner && !isRequester) return res.status(403).json({ error: "Unauthorized" });
-      // A gift has no dispute flow: problems with a gift go through Report user / block.
-      if (String(request.item_requests.requestType).toUpperCase() === "GIFT") return res.status(400).json({ error: "Problems with a gift are reported with Report user.", code: "GIFT_NOT_SUPPORTED" });
-      if (!["ACCEPTED", "DEPOSIT_CONFIRMED"].includes(request.item_requests.status)) {
-        return res.status(400).json({ error: "A problem can only be reported before the handoff is confirmed" });
-      }
-
-      const description = typeof req.body?.description === "string" ? req.body.description.trim().slice(0, 1000) : "";
-      if (description && rejectDisallowedText(res, { description })) return;
-      const now = new Date();
-      const [claimed] = await db.update(itemRequests).set({
-        status: "HANDOFF_DISPUTED",
-        handoffDisputeTriggered: true,
-        handoffDisputeAt: now,
-        handoffProofDeadline: new Date(now.getTime() + 24 * 3_600_000),
-        ...(isOwner ? { ownerDeniedHandoff: true } : { borrowerDeniedHandoff: true }),
-        ...(description ? (isOwner ? { handoffProofOwner: description } : { handoffProofBorrower: description }) : {}),
-      } as any).where(and(
-        eq(itemRequests.id, requestId),
-        eq(itemRequests.status, request.item_requests.status),
-        isNull(itemRequests.depositOperationToken),
-      )).returning({ id: itemRequests.id });
-      if (!claimed) return res.status(409).json({ error: "This request changed before your report could be recorded. Please refresh and try again." });
-
-      const ownerId = request.items.ownerId!;
-      const requesterId = request.item_requests.requesterId;
-      const name = request.items.name.length > 20 ? request.items.name.slice(0, 20) + "…" : request.items.name;
-      await db.insert(messages).values({
-        content: `⚠️ A problem was reported with the handoff. We've paused this transaction while we review. Both parties have 24 hours to submit proof.`,
-        senderId: ownerId, receiverId: requesterId, messageType: "system", requestId,
-      });
-      await db.insert(notifications).values([ownerId, requesterId].map((userId) => ({
-        userId, type: "handoff_dispute", title: "Handoff Dispute Opened",
-        message: `Problem reported on "${name}". Submit proof within 24 hours.`, itemId: request.items.id, requestId,
-      })));
-      res.json({ success: true, disputeTriggered: true });
-    } catch (error: any) {
-      console.error("Error reporting a handoff problem:", error);
-      res.status(500).json({ error: "Failed to report the problem" });
-    }
-  });
-
-  // Submit proof for a handoff dispute
-  app.post("/api/requests/:requestId/handoff-dispute-proof", csrfProtection, async (req, res) => {
-    if (!req.isAuthenticated()) return res.sendStatus(401);
-    try {
-      const requestId = parseInt(req.params.requestId);
-      const { note } = req.body;
-      if (!note?.trim()) return res.status(400).json({ error: "Proof note is required" });
-
-      const [request] = await db
-        .select()
-        .from(itemRequests)
-        .innerJoin(items, eq(items.id, itemRequests.itemId))
-        .where(eq(itemRequests.id, requestId))
-        .limit(1);
-
-      if (!request) return res.status(404).json({ error: "Request not found" });
-      if (request.item_requests.status !== "HANDOFF_DISPUTED") {
-        return res.status(400).json({ error: "This request is not in a dispute state" });
-      }
-
-      const isOwner = request.items.ownerId === req.user.id;
-      const isRequester = request.item_requests.requesterId === req.user.id;
-      if (!isOwner && !isRequester) return res.status(403).json({ error: "Unauthorized" });
-
-      const updateData: any = isOwner
-        ? { handoffProofOwner: note.trim() }
-        : { handoffProofBorrower: note.trim() };
-
-      await db.update(itemRequests).set(updateData).where(eq(itemRequests.id, requestId));
-
-      const ownerId = request.items.ownerId!;
-      const borrowerId = request.item_requests.requesterId;
-
-      await db.insert(messages).values({
-        content: `${isOwner ? "Owner" : "Borrower"} submitted proof for the handoff dispute.`,
-        senderId: ownerId,
-        receiverId: borrowerId,
-        messageType: "system",
-        requestId,
-      });
-
-      // Re-fetch to check if both have submitted
-      const [updated] = await db.select().from(itemRequests).where(eq(itemRequests.id, requestId)).limit(1);
-      const bothSubmitted = !!(updated as any).handoffProofOwner && !!(updated as any).handoffProofBorrower;
-
-      if (bothSubmitted) {
-        await db.insert(messages).values({
-          content: `Both parties have submitted proof. An admin will review and resolve this dispute.`,
-          senderId: ownerId,
-          receiverId: borrowerId,
-          messageType: "system",
-          requestId,
-        });
-      }
-
-      res.json({ success: true, bothSubmitted });
-    } catch (error: any) {
-      console.error("Error submitting dispute proof:", error);
-      res.status(500).json({ error: "Failed to submit proof" });
-    }
-  });
-
   const requireSignedIn = (req: any, res: any, next: any) =>
     req.isAuthenticated() ? next() : res.sendStatus(401);
 
   // Auto-advance handoffs that have passed their deadline (called by client-side polling by signed-in users,
-  // at most once a minute each)
+  // at most once a minute each). It cancels an in-app deposit that was not paid within 48 hours.
   app.post("/api/requests/check-handoff-deadlines", csrfProtection, requireSignedIn, handoffSweepLimiter, async (req, res) => {
     try {
       const now = new Date();
 
       // Same switch as the server timer: a job_switches row wins, then HANDOFF_DEADLINE_SWEEP_MODE, else dry-run.
-      // A switch that cannot be read acts as off. Only live changes anything (reminders and the both-silent
-      // cancel included); dry-run reports what would change in the log, and (SWAP included: see HANDOFF_SWEEP_REQUEST_TYPES).
+      // A switch that cannot be read acts as off. Only live changes anything; dry-run reports what would change in the log
+      // (SWAP included: see HANDOFF_SWEEP_REQUEST_TYPES).
       const decision = await resolveJobSwitch(HANDOFF_DEADLINES_JOB, resolveHandoffSweepMode(process.env.HANDOFF_DEADLINE_SWEEP_MODE));
       if (!decision.ok) console.error(`[handoff-deadlines] could not read the ${HANDOFF_DEADLINES_JOB} switch; the endpoint did nothing: ${decision.error}`);
       const mode = decision.ok ? decision.mode : "off";
       if (mode !== "live") {
         const result = mode === "dry-run"
-          ? await runHandoffDeadlineSweep(handoffDeadlineDeps, "dry-run", undefined, { now, requestTypes: HANDOFF_SWEEP_REQUEST_TYPES })
+          ? await runHandoffDeadlineSweep("dry-run", undefined, { now, requestTypes: HANDOFF_SWEEP_REQUEST_TYPES })
           : null;
         res.json({
           success: true, mode,
-          autoAdvancedCount: 0, flaggedCount: 0, depositExpiredCount: 0, bothSilentCount: 0,
+          depositExpiredCount: 0,
           ...(result ? { wouldChangeCount: result.candidates.length } : {}),
         });
         return;
       }
 
-      // ── Smart reminders: find AWAITING requests that need a nudge ──
-      const pendingHandoffs = await db
-        .select()
-        .from(itemRequests)
-        .innerJoin(items, eq(items.id, itemRequests.itemId))
-        .where(
-          and(
-            eq(itemRequests.status, "AWAITING_HANDOFF_CONFIRM"),
-            inArray(itemRequests.requestType, [...HANDOFF_SWEEP_REQUEST_TYPES]),
-            gte(itemRequests.handoffConfirmDeadline, now),
-            lt(itemRequests.handoffRemindersLevel, 3)
-          )
-        );
-
-      for (const req2 of pendingHandoffs) {
-        const level = req2.item_requests.handoffRemindersLevel ?? 0;
-        const ownerId2 = req2.items.ownerId!;
-        const borrowerId2 = req2.item_requests.requesterId;
-
-        // Determine who confirmed first and when
-        const ownerConfirmed = req2.item_requests.ownerConfirmedHandoff;
-        const firstConfirmedAt = ownerConfirmed
-          ? req2.item_requests.ownerConfirmedHandoffAt
-          : req2.item_requests.borrowerConfirmedHandoffAt;
-
-        if (!firstConfirmedAt) continue;
-
-        const elapsedMs = now.getTime() - new Date(firstConfirmedAt).getTime();
-        const elapsedMin = elapsedMs / 60_000;
-        const elapsedHrs = elapsedMs / 3_600_000;
-
-        // Look up waiting party name
-        const waitingPartyId = ownerConfirmed ? borrowerId2 : ownerId2;
-        const [waitingUser] = await db
-          .select({ displayName: users.displayName, username: users.username })
-          .from(users)
-          .where(eq(users.id, waitingPartyId))
-          .limit(1);
-        const waitingName = publicName(waitingUser) || "the other party";
-
-        let reminderContent: string | null = null;
-        let newLevel = level;
-
-        if (level === 0 && elapsedMin >= 10) {
-          reminderContent = `⏰ Reminder — waiting for ${waitingName} to confirm the handoff.`;
-          newLevel = 1;
-        } else if (level === 1 && elapsedHrs >= 1) {
-          reminderContent = `⚠️ It's been over an hour. ${waitingName} still needs to confirm the handoff — please check in with them.`;
-          newLevel = 2;
-        } else if (level === 2 && elapsedHrs >= 24 && handoffAutoConfirmEnabled()) {
-          reminderContent = `🚨 24 hours have passed with no response from ${waitingName}. The handoff will be auto-confirmed shortly.`;
-          newLevel = 3;
-        }
-
-        if (reminderContent !== null && newLevel !== level) {
-          await db.insert(messages).values({
-            content: reminderContent,
-            senderId: ownerId2,
-            receiverId: borrowerId2,
-            messageType: "system",
-            requestId: req2.item_requests.id,
-          });
-          await db
-            .update(itemRequests)
-            .set({ handoffRemindersLevel: newLevel })
-            .where(eq(itemRequests.id, req2.item_requests.id));
-        }
-      }
-
-      // ── Auto-advance (confirm / flag) and the 48h deposit-payment timeout ──
+      // ── The 48h deposit-payment timeout ──
       // Shared with the server interval; see handoff-deadline-service.ts.
-      const {
-        autoAdvancedCount,
-        flaggedCount,
-        depositExpiredCount,
-      } = await processHandoffDeadlines(handoffDeadlineDeps, { now, requestTypes: HANDOFF_SWEEP_REQUEST_TYPES });
-      // The live sweep also settles auto-confirmed borrows whose 24-hour dispute window has closed.
-      await settleElapsedAutoConfirmedBorrows({ now }).catch((error) => console.error("[handoff-deadlines] could not settle elapsed borrows:", error));
+      const { depositExpiredCount } = await processHandoffDeadlines({ now, requestTypes: HANDOFF_SWEEP_REQUEST_TYPES });
 
-      // ── Both-silent handoff timeout: AWAITING_HANDOFF_CONFIRM, neither confirmed, 48hrs past start date ──
-      const handoffSilentDeadline = new Date(now.getTime() - 48 * 3_600_000);
-      const bothSilent = await db
-        .select()
-        .from(itemRequests)
-        .innerJoin(items, eq(items.id, itemRequests.itemId))
-        .where(
-          and(
-            eq(itemRequests.status, "AWAITING_HANDOFF_CONFIRM"),
-            inArray(itemRequests.requestType, [...HANDOFF_SWEEP_REQUEST_TYPES]),
-            eq(itemRequests.ownerConfirmedHandoff, false),
-            eq(itemRequests.borrowerConfirmedHandoff, false),
-            lt(itemRequests.startDate, handoffSilentDeadline)
-          )
-        );
-
-      let bothSilentCount = 0;
-      for (const row of bothSilent) {
-        const reqId = row.item_requests.id;
-        const ownerId2 = row.items.ownerId!;
-        const requesterId2 = row.item_requests.requesterId;
-
-        const terminalClaim = await claimDepositTerminalAction(reqId, "cancel", now);
-        if (terminalClaim.status !== "claimed") continue;
-        const currentRequest = terminalClaim.request;
-        if (currentRequest.status !== "AWAITING_HANDOFF_CONFIRM") {
-          await releaseDepositTerminalClaim(terminalClaim);
-          continue;
-        }
-        try {
-          await resolveClaimedDepositIntents(terminalClaim, stripe as any, "cancel");
-        } catch (stripeError) {
-          console.error("Error releasing deposit on handoff timeout:", stripeError);
-          await db.update(itemRequests).set({ depositRenewalStatus: "failed" }).where(and(
-            eq(itemRequests.id, reqId),
-            eq(itemRequests.depositRenewalStatus, "terminal_action"),
-            eq(itemRequests.depositOperationToken, terminalClaim.operationToken),
-            eq(itemRequests.depositOperationType, terminalClaim.operationType),
-          ));
-          continue;
-        }
-
-        const [finalizedTimeout] = await db.update(itemRequests)
-          .set({
-            status: "CANCELLED",
-            unarchivedAt: new Date(),
-            depositStatus: currentRequest.depositPaymentIntentId ? "released" : null,
-            depositReleasedAt: currentRequest.depositPaymentIntentId ? now : null,
-            depositPreviousPaymentIntentId: null,
-            depositRenewalStatus: null,
-            depositOperationToken: null,
-            depositOperationType: null,
-          })
-          .where(and(
-            eq(itemRequests.id, reqId),
-            eq(itemRequests.depositRenewalStatus, "terminal_action"),
-            eq(itemRequests.depositOperationToken, terminalClaim.operationToken),
-            currentRequest.depositPaymentIntentId
-              ? eq(itemRequests.depositPaymentIntentId, currentRequest.depositPaymentIntentId)
-              : isNull(itemRequests.depositPaymentIntentId),
-          ))
-          .returning({ id: itemRequests.id });
-        if (!finalizedTimeout) continue;
-
-        await db.update(items)
-          .set({ isAvailable: true, updatedAt: new Date() })
-          .where(eq(items.id, row.items.id));
-
-        // Void any held rental payout
-        if (row.item_requests.requestType === "RENT") {
-          const [heldPayout] = await db
-            .select({ id: rentalPayouts.id, netAmount: rentalPayouts.netAmount, userId: rentalPayouts.userId })
-            .from(rentalPayouts)
-            .where(and(eq(rentalPayouts.requestId, reqId), eq(rentalPayouts.status, "held")))
-            .limit(1);
-          if (heldPayout) {
-            await db.update(rentalPayouts).set({ status: "cancelled" }).where(eq(rentalPayouts.id, heldPayout.id));
-            const reverseAmount = parseFloat(heldPayout.netAmount || "0");
-            if (reverseAmount > 0) {
-              await db.update(users)
-                .set({ pendingRentalBalance: sql`GREATEST(0, COALESCE(${users.pendingRentalBalance}, 0) - ${reverseAmount})` })
-                .where(eq(users.id, heldPayout.userId));
-            }
-          }
-        }
-
-        await db.insert(messages).values({
-          content: "⏰ Transaction expired due to no handoff confirmation.",
-          senderId: ownerId2,
-          receiverId: requesterId2,
-          messageType: "system",
-          requestId: reqId,
-        });
-
-        if (row.item_requests.depositPaymentIntentId && row.item_requests.depositMethod !== "in_person") {
-          await db.insert(messages).values(depositReleasedMessage({
-            senderId: ownerId2, receiverId: requesterId2, requestId: reqId,
-            amount: row.item_requests.trustDepositAmount, mode: row.item_requests.depositMode,
-          }));
-        }
-
-        const itemShort = row.items.name.length > 22 ? row.items.name.slice(0, 22) + "…" : row.items.name;
-        await db.insert(notifications).values([
-          { userId: ownerId2, type: "request_expired", title: "Transaction Expired", message: `"${itemShort}" — no handoff confirmed.`, itemId: row.items.id, requestId: reqId },
-          { userId: requesterId2, type: "request_expired", title: "Transaction Expired", message: `"${itemShort}" — no handoff confirmed.`, itemId: row.items.id, requestId: reqId },
-        ]);
-
-        bothSilentCount++;
-      }
-
-      res.json({ success: true, mode, autoAdvancedCount, flaggedCount, depositExpiredCount, bothSilentCount });
+      res.json({ success: true, mode, depositExpiredCount });
     } catch (error: any) {
       console.error("Error checking handoff deadlines:", error);
       res.status(500).json({ error: "Failed to check handoff deadlines" });
@@ -11083,7 +9937,7 @@ Respond with ONLY the category name, nothing else.`
   privateUpload("/api/uploads/dispute-photo", "return_dispute", "Return dispute photo");
   privateUpload("/api/uploads/dispute-evidence", "dispute_evidence", "Dispute evidence");
   privateUpload("/api/uploads/claim-evidence", "claim_evidence", "Claim evidence");
-  addProblemReportRoutes(app, { csrfProtection, upload, requireAdmin, rejectIfHandoffWindowClosed });
+  addConditionPhotoRoutes(app, { csrfProtection, upload });
 
   const servePrivateFile: express.RequestHandler = async (req, res) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
@@ -11108,6 +9962,11 @@ Respond with ONLY the category name, nothing else.`
     try {
       const requestId = parseInt(req.params.requestId);
       const { conditionRating, conditionNotes, sameCondition, triggerDispute, disputePhotoUrl } = req.body;
+      // Confirming a return as Damaged or Poor (the apps send triggerDispute for it) needs a photo of the damage, whatever the deposit.
+      const reportedDamaged = triggerDispute === true || triggerDispute === "true" || ((sameCondition === false || sameCondition === "false") && Number(conditionRating) <= 2);
+      if (reportedDamaged && !disputePhotoUrl) {
+        return res.status(400).json({ code: "RETURN_DAMAGE_PHOTO_REQUIRED", error: "Add at least one photo of the damage to report the item as damaged or in poor condition." });
+      }
       // The photo is private evidence: it must be one this member uploaded for a return report.
       if (disputePhotoUrl && !(await allUploadedBy([String(disputePhotoUrl)], (req.user as { id: number }).id, "return_dispute"))) {
         return res.status(400).json({ error: "The photo must be one you uploaded for this report." });
@@ -11227,6 +10086,7 @@ Respond with ONLY the category name, nothing else.`
           // Reporting damage opens a claim: the deposit is charged now (never earlier).
           // On failure the claim stays open and capture is retried by admin paths.
           if (disputeClaimId) await captureDepositForOpenedClaim(disputeClaimId, requestId);
+          if (disputeClaimId) void pushClaimOpenedToBorrower(disputeClaimId);
 
         // Mark item as unavailable until dispute resolved
         await db
@@ -11860,7 +10720,7 @@ Respond with ONLY the category name, nothing else.`
           capturePending: r.depositMode === "authorization" && r.depositStatus !== "captured" && claims.some(c => ["OPEN", "CUSTOMER_RESPONSE_PENDING", "UNDER_REVIEW", "APPROVED", "PROCESSING"].includes(c.status)),
         },
       },
-      claims: claims.map(c => ({ id: c.id, claimType: c.claimType, status: c.status, reason: c.reason, evidence: c.evidence, borrowerResponse: c.borrowerResponse, requestedAmount: c.requestedAmount, approvedAmount: c.approvedAmount, decisionReason: c.decisionReason, responseDeadlineAt: c.responseDeadlineAt, settlementStatus: c.settlementStatus, createdAt: c.createdAt, decidedAt: c.decidedAt })),
+      claims: claims.map(c => ({ id: c.id, claimType: c.claimType, status: c.status, reason: c.reason, evidence: c.evidence, borrowerResponse: c.borrowerResponse, borrowerEvidence: c.borrowerEvidence, requestedAmount: c.requestedAmount, approvedAmount: c.approvedAmount, decisionReason: c.decisionReason, responseDeadlineAt: c.responseDeadlineAt, settlementStatus: c.settlementStatus, createdAt: c.createdAt, decidedAt: c.decidedAt })),
       events: events.map(e => ({ eventType: e.eventType, createdAt: e.createdAt })),
     });
   });
@@ -11944,14 +10804,25 @@ Respond with ONLY the category name, nothing else.`
       // pending-capture state; the borrower is never shown "charged" without a
       // real capture.
       const depositCapture = await captureDepositForOpenedClaim(claim.id, requestId);
+      // The borrower's phone is told as soon as a claim is opened, whether or not the deposit charge has finished.
+      void pushClaimOpenedToBorrower(claim.id);
       res.status(201).json({ ...claim, depositCapture });
     } catch (error: any) { res.status(error.status || 500).json({ error: error.message || "Could not open claim" }); }
   });
 
+  // The borrower's side of a claim: a written response and up to 5 evidence photos (private claim-evidence uploads of their own),
+  // shown to the admin beside the owner's evidence.
   app.post("/api/claims/:id/respond", csrfProtection, async (req, res) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
     if (typeof req.body.response !== "string") return res.status(400).json({ error: "response is required" });
-    const [claim] = await db.update(securityClaims).set({ borrowerResponse: req.body.response, borrowerRespondedAt: new Date(), status: "UNDER_REVIEW", updatedAt: new Date() })
+    const MAX_CLAIM_RESPONSE_PHOTOS = 5;
+    const borrowerEvidence: unknown = req.body.evidence ?? [];
+    if (!Array.isArray(borrowerEvidence) || borrowerEvidence.some((e) => typeof e !== "string")) return res.status(400).json({ error: "evidence must be a list of photos" });
+    if (borrowerEvidence.length > MAX_CLAIM_RESPONSE_PHOTOS) return res.status(400).json({ error: `Add at most ${MAX_CLAIM_RESPONSE_PHOTOS} photos.` });
+    if (borrowerEvidence.length && !(await allUploadedBy(borrowerEvidence as string[], (req.user as { id: number }).id, "claim_evidence"))) {
+      return res.status(400).json({ error: "Evidence photos must be uploaded through the claim evidence upload, by you." });
+    }
+    const [claim] = await db.update(securityClaims).set({ borrowerResponse: req.body.response, borrowerEvidence, borrowerRespondedAt: new Date(), status: "UNDER_REVIEW", updatedAt: new Date() })
       .where(and(eq(securityClaims.id, Number(req.params.id)), eq(securityClaims.borrowerId, req.user.id), eq(securityClaims.status, "CUSTOMER_RESPONSE_PENDING"))).returning();
     if (!claim) return res.status(409).json({ error: "Claim is not awaiting your response" });
     await db.insert(requestLifecycleEvents).values({ requestId: claim.requestId, eventType: "CLAIM_RESPONSE", actorId: req.user.id, idempotencyKey: `claim-response-${claim.id}`, details: {} }).onConflictDoNothing();
@@ -11975,6 +10846,13 @@ Respond with ONLY the category name, nothing else.`
       .innerJoin(itemRequests, eq(itemRequests.id, securityClaims.requestId))
       .orderBy(asc(securityClaims.createdAt));
     res.json(claims.map(({ claim, ...request }) => ({ ...claim, ...request })));
+  });
+
+  // The pickup condition photos of a claim's request, for the admin reviewing it (private-file URLs, so only people allowed to read them can open them).
+  app.get("/api/admin/requests/:requestId/condition-photos", requireAdmin, async (req, res) => {
+    const requestId = parseInt(String(req.params.requestId), 10);
+    if (!Number.isInteger(requestId)) return res.status(400).json({ error: "Invalid request" });
+    return res.json({ photos: await conditionPhotosFor(requestId, null) });
   });
 
   app.post("/api/admin/claims/:id/decision", requireAdmin, csrfProtection, async (req, res) => {
@@ -12607,7 +11485,7 @@ Respond with ONLY the category name, nothing else.`
               OVERDUE_GRACE: { title: "Return overdue", borrowerTitle: "Overdue - Return Item to Owner", ownerTitle: "Overdue - Get Your Item Back", borrower: `"${item.name}" is overdue by ${lateHours} hours. Please arrange return.`, owner: `"${item.name}" has not yet been returned. You may now open a non-return claim.` },
               OVERDUE: { title: "Return overdue", borrowerTitle: "Overdue - Return Item to Owner", ownerTitle: "Overdue - Get Your Item Back", borrower: `"${item.name}" is overdue. Arrange return or request an extension.`, owner: `"${item.name}" remains overdue.` },
               SERIOUSLY_OVERDUE: { title: "Final return warning", borrower: `"${item.name}" is significantly overdue. The owner may open a non-return claim.`, owner: `"${item.name}" is significantly overdue; you may report an issue.` },
-              NON_RETURN_REVIEW: { title: "Non-return review", borrower: `"${item.name}" is under non-return review. This is not a charge; return it or respond to a claim.`, owner: `"${item.name}" is eligible for non-return review; you may open a claim.` },
+              NON_RETURN_REVIEW: { title: "Not returned", borrower: `"${item.name}" has not been returned. Please return it as soon as possible. The owner can open a claim against you.`, owner: `"${item.name}" has not been returned. You can open a claim to be compensated.` },
             };
             const copy = stageCopy[nextStage];
             if (copy) await Promise.all([
@@ -12808,9 +11686,7 @@ Respond with ONLY the category name, nothing else.`
       // Also frees the coins of any ended request whose own ending did not release them (they are not counted as reserved
       // meanwhile, so this only tidies the record).
       const released = await releaseHoldsOfEndedRequests();
-      // Borrows the sweep auto-confirmed: their coins settle when the 24-hour dispute window closes.
-      const settled = await settleElapsedAutoConfirmedBorrows();
-      return `notified=${await notifyUnblockedRequests()} releasedHolds=${released} settledAutoConfirmed=${settled}`;
+      return `notified=${await notifyUnblockedRequests()} releasedHolds=${released}`;
     },
   });
   // Tells every admin when a sweep that is switched live has not run for 24 hours (sweep-watchdog.ts). It reads only, so
@@ -12836,7 +11712,7 @@ Respond with ONLY the category name, nothing else.`
     },
     runOverdueReminders: () => processReturnReminders(),
     runHandoffSweep: (mode, log, scope) =>
-      runHandoffDeadlineSweep(handoffDeadlineDeps, mode, log, { requestTypes: HANDOFF_SWEEP_REQUEST_TYPES, ...(scope?.onlyRequestIds ? { onlyRequestIds: scope.onlyRequestIds } : {}) }),
+      runHandoffDeadlineSweep(mode, log, { requestTypes: HANDOFF_SWEEP_REQUEST_TYPES, ...(scope?.onlyRequestIds ? { onlyRequestIds: scope.onlyRequestIds } : {}) }),
     runExpirySweep: (sweepOptions) => runRequestExpirySweep(requestExpiryDeps, sweepOptions),
   });
   if (
@@ -12867,7 +11743,7 @@ Respond with ONLY the category name, nothing else.`
         recordRun: timerRunRecorder(),
       });
 
-      // Handoff auto-confirm / flag / 48h deposit timeout. HANDOFF_DEADLINE_SWEEP_MODE is the default
+      // The 48h deposit timeout. HANDOFF_DEADLINE_SWEEP_MODE is the default
       // when no job_switches row exists: "dry-run" (default: logs what it would change), "live", or "off".
       // The timer is always scheduled so a row can turn it on; each tick reads the switch.
       const handoffSweepMode = resolveHandoffSweepMode(process.env.HANDOFF_DEADLINE_SWEEP_MODE);
@@ -12877,17 +11753,52 @@ Respond with ONLY the category name, nothing else.`
         envMode: handoffSweepMode,
         supportsDryRun: true,
         run: async (mode) => {
-          const result = await runHandoffDeadlineSweep(handoffDeadlineDeps, mode, undefined, {
+          const result = await runHandoffDeadlineSweep(mode, undefined, {
             requestTypes: HANDOFF_SWEEP_REQUEST_TYPES,
           });
           // Rentals whose handoff happened but whose earnings are still held (missed by an earlier build, or by a
           // crash between the handoff and the release) are released on the same switch: dry-run only logs them.
           const recovery = await releaseStrandedRentalPayouts({ dryRun: mode !== "live" });
-          return `mode=${mode} candidates=${result.candidates.length} autoConfirmed=${result.autoAdvancedCount} flagged=${result.flaggedCount} depositCancelled=${result.depositExpiredCount} strandedPayouts=${recovery.found} released=${recovery.released}`;
+          return `mode=${mode} candidates=${result.candidates.length} depositCancelled=${result.depositExpiredCount} strandedPayouts=${recovery.found} released=${recovery.released}`;
         },
       });
       void runHandoffSweep();
       backgroundJobs.setInterval(() => void runHandoffSweep(), HANDOFF_SWEEP_INTERVAL_MS);
+
+      // Return auto-confirm: an owner who has not confirmed a return 48 hours after the borrower marked it returned has it confirmed
+      // for them as "same condition" (deposit released). OFF unless RETURN_AUTO_CONFIRM_MODE is dry-run or live, or a job_switches row
+      // named return-auto-confirm says so; a dry run only logs. See return-auto-confirm.ts.
+      const returnAutoConfirmMode = resolveReturnAutoConfirmEnvMode(process.env.RETURN_AUTO_CONFIRM_MODE);
+      if (returnAutoConfirmMode !== "off") console.log(`[return-auto-confirm] server sweep mode: ${returnAutoConfirmMode}`);
+      const runReturnAutoConfirm = guardedJob({
+        name: RETURN_AUTO_CONFIRM_JOB,
+        envMode: returnAutoConfirmMode,
+        supportsDryRun: true,
+        run: async (mode) => {
+          const result = await runReturnAutoConfirmSweep({
+            confirm: (requestId, note) => confirmApprovedReturn({
+              requestId, conditionRating: 5, conditionNotes: note, sameCondition: true,
+              stripeClient: stripe as any, onCompleted: runConfirmedReturnPostEffects,
+            }),
+          }, mode, currentTime());
+          return `mode=${mode} checked=${result.checked} reminded=${result.reminded} autoConfirmed=${result.autoConfirmed} announced=${result.announced} failed=${result.failed} wouldRemind=${result.wouldRemind} wouldConfirm=${result.wouldConfirm}`;
+        },
+      });
+      void runReturnAutoConfirm();
+      backgroundJobs.setInterval(() => void runReturnAutoConfirm(), RETURN_AUTO_CONFIRM_EVERY_MS);
+
+      // Reminds a borrower once when 24 hours are left to respond to a claim. No dry run: a dry-run switch skips it.
+      const runClaimResponseReminders = guardedJob({
+        name: "claim-response-reminders",
+        envMode: "live",
+        supportsDryRun: false,
+        run: async () => {
+          const reminded = await sendClaimResponseReminders(currentTime());
+          return `reminded=${reminded}`;
+        },
+      });
+      void runClaimResponseReminders();
+      backgroundJobs.setInterval(() => void runClaimResponseReminders(), CLAIM_RESPONSE_REMINDER_EVERY_MS);
 
       // Deletes accounts whose 14-day grace period is over. ACCOUNT_DELETION_FINALIZE_MODE is the default when no
       // job_switches row exists, and it is off unless set: a dry run only counts what it would delete.
@@ -14670,6 +13581,16 @@ Respond with ONLY the category name, nothing else.`
     }
   });
 
+  // Members who cancelled 3 or more accepted requests in the last 30 days. Admin-visible only; nothing happens to them automatically.
+  app.get("/api/admin/cancellation-flags", requireAdmin, async (_req, res) => {
+    try {
+      return res.json({ threshold: CANCELLATION_FLAG_THRESHOLD, windowDays: CANCELLATION_FLAG_WINDOW_DAYS, flags: await listCancellationFlags() });
+    } catch (err) {
+      console.error("Admin cancellation flags error:", err);
+      return res.status(500).json({ message: "Failed to load cancellation flags" });
+    }
+  });
+
   app.get("/api/admin/account-flags", requireAdmin, async (_req, res) => {
     try {
       return res.json({ flags: await listOpenAccountFlags() });
@@ -15065,95 +13986,6 @@ Respond with ONLY the category name, nothing else.`
     }
   });
 
-  // The admin queue of exchanges waiting for a decision: disputes and exchanges flagged for review, oldest first, with both
-  // people's messages, any proof they sent, and the ShareCoins held for it.
-  app.get("/api/admin/handoff-disputes", requireAdmin, async (_req, res) => {
-    try {
-      const rows = await db
-        .select({ request: itemRequests, item: items })
-        .from(itemRequests)
-        .innerJoin(items, eq(items.id, itemRequests.itemId))
-        .where(inArray(itemRequests.status, [...ADMIN_DECIDABLE_STATUSES]))
-        .orderBy(sql`COALESCE(${itemRequests.handoffDisputeAt}, ${itemRequests.handoffConfirmDeadline}, ${itemRequests.createdAt}) ASC`, asc(itemRequests.id))
-        .limit(100);
-      const requestIdList = rows.map((r) => r.request.id);
-      const personIds = [...new Set(rows.flatMap((r) => [r.item.ownerId, r.request.requesterId].filter((id): id is number => typeof id === "number")))];
-      const people = personIds.length
-        ? await db.select({ id: users.id, displayName: users.displayName, username: users.username }).from(users).where(inArray(users.id, personIds))
-        : [];
-      const nameOf = new Map(people.map((p) => [p.id, publicName(p) || `User ${p.id}`]));
-      const thread = requestIdList.length
-        ? await db.select().from(messages).where(inArray(messages.requestId, requestIdList)).orderBy(asc(messages.createdAt), asc(messages.id)).limit(2000)
-        : [];
-      const holds = requestIdList.length
-        ? await db.select().from(shareCoinHolds).where(and(inArray(shareCoinHolds.requestId, requestIdList), eq(shareCoinHolds.status, "ACTIVE")))
-        : [];
-      res.json(rows.map(({ request, item }) => {
-        const roleOf = (id: number | null): "owner" | "requester" | "system" => (id === item.ownerId ? "owner" : id === request.requesterId ? "requester" : "system");
-        const hold = holds.find((h) => h.requestId === request.id);
-        return {
-          id: request.id,
-          kind: request.status === "HANDOFF_FLAGGED" ? "flagged" : "dispute",
-          status: request.status,
-          requestType: request.requestType,
-          itemName: item.name,
-          owner: { id: item.ownerId, name: item.ownerId ? nameOf.get(item.ownerId) ?? `User ${item.ownerId}` : "Unknown" },
-          requester: { id: request.requesterId, name: (request.requesterId !== null && nameOf.get(request.requesterId)) || `User ${request.requesterId}` },
-          openedAt: request.handoffDisputeAt ?? request.handoffConfirmDeadline ?? request.createdAt,
-          ownerConfirmed: Boolean(request.ownerConfirmedHandoff),
-          requesterConfirmed: Boolean(request.borrowerConfirmedHandoff),
-          ownerDenied: Boolean(request.ownerDeniedHandoff),
-          requesterDenied: Boolean(request.borrowerDeniedHandoff),
-          autoConfirmed: Boolean(request.handoffAutoAdvanced),
-          proofDeadline: request.handoffProofDeadline,
-          proof: { owner: request.handoffProofOwner, requester: request.handoffProofBorrower },
-          held: hold ? { amount: hold.amount, kind: hold.kind, payer: hold.payerId === item.ownerId ? "owner" : "requester" } : null,
-          messages: thread
-            .filter((m) => m.requestId === request.id)
-            .map((m) => ({ id: m.id, from: roleOf(m.senderId), type: m.messageType, content: m.content, createdAt: m.createdAt })),
-        };
-      }));
-    } catch (err) {
-      console.error("Error listing handoff disputes:", err);
-      res.status(500).json({ error: "Failed to list disputes" });
-    }
-  });
-
-  // Resolve a handoff dispute that was opened after an auto-confirm (see handoff-dispute-service.ts).
-  // "owner": the handoff stands, the rental continues and the frozen earnings return to the owner's wallet.
-  // "borrower": the rental payment and platform fee are refunded, the deposit is released, the rental is cancelled and the
-  // owner's earnings are reversed. Every Stripe call has a deterministic idempotency key; repeating the call is safe.
-  app.post("/api/admin/handoff-disputes/:requestId/resolve", requireAdmin, csrfProtection, async (req, res): Promise<any> => {
-    const requestId = parseInt(String(req.params.requestId));
-    const body = req.body as { decision: "owner" | "borrower" | "requester" };
-    // "requester" is the borrower's side of a swap or gift; the service calls it "borrower".
-    const decision = body.decision === "requester" ? "borrower" : body.decision;
-    if (!Number.isFinite(requestId)) return res.status(400).json({ error: "Invalid request id" });
-    if (!["owner", "borrower"].includes(decision)) return res.status(400).json({ error: "decision must be 'owner' or 'requester'" });
-    try {
-      const result = await resolveHandoffDispute({
-        requestId, decision, adminId: req.user?.id ?? null, stripe: (options.stripe ?? stripe) as any,
-        // A swap or gift decided for the owner is finished like a normal completion: the same bonuses, trust points, referrals and badges.
-        onCompleted: async (done) => {
-          if (done.requestType === "SWAP") {
-            await finishCompletedSwap({
-              requestId: done.requestId, ownerId: done.ownerId, requesterId: done.requesterId, itemId: done.itemId, itemName: done.itemName,
-              swapOfferedItemIds: done.request.swapOfferedItemIds as number[] | null,
-              counterSwapOwnerItemIds: done.request.counterSwapOwnerItemIds as number[] | null,
-              counterSwapRequesterItemIds: done.request.counterSwapRequesterItemIds as number[] | null,
-            }, { reason: "handoff_manual", settleCoins: false });
-          } else {
-            await finishCompletedGift({ requestId: done.requestId, giverId: done.ownerId, receiverId: done.requesterId, itemId: done.itemId, itemName: done.itemName });
-          }
-        },
-      });
-      return res.status(result.status).json(result.body);
-    } catch (err) {
-      console.error("Error resolving handoff dispute:", err);
-      return res.status(500).json({ error: "Failed to resolve handoff dispute" });
-    }
-  });
-
   // Rental payouts that could not be credited to the wallet (the earnings are not in its currency) and wait for an admin to pay them by hand.
   app.get("/api/admin/payouts-needing-review", requireAdmin, async (_req, res) => {
     try {
@@ -15214,6 +14046,8 @@ Respond with ONLY the category name, nothing else.`
     if (!req.isAuthenticated()) {
       return res.sendStatus(401);
     }
+    // No screen calls this. A handoff is confirmed only by entering the owner's code (verify-pin), so this route no longer confirms anything.
+    return res.status(403).json({ code: HANDOFF_PIN_REQUIRED_CODE, error: HANDOFF_PIN_REQUIRED_MESSAGE });
 
     const requestId = parseInt(req.params.requestId);
 

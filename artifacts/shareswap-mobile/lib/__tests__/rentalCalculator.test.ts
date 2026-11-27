@@ -1,4 +1,4 @@
-import { calculateRentalPrice, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, getDiscountLabel, getDiscountPct, processingFee } from "../rental-calculator";
+import { calculateRentalPrice, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, getDiscountLabel, getDiscountPct, processingFee, processingFeeIfDepositCharged } from "../rental-calculator";
 import { BANDS } from "../testing/pricingBandsFixture";
 
 // The rental figures use the server's published numbers (api-server deposit-bands.ts); the app keeps no tables of its own.
@@ -46,7 +46,11 @@ describe("rental price", () => {
     expect(calculateRentalPrice(BANDS, 35, 14)).toMatchObject({ subtotal: 70, discountAmount: 7, total: 63 });
   });
   it("the processing fee is the server's rate on rental plus deposit", () => {
-    expect(processingFee(BANDS, 63, 100)).toBe(4.89);
-    expect(processingFee(null, 63, 100)).toBeNull();
+    // The one processing fee, on what is actually charged: a held deposit is not charged, so the fee is on the rental alone; a charged deposit adds to the base.
+    expect(processingFee(BANDS, 63)).toBe(2.75);
+    expect(processingFeeIfDepositCharged(BANDS, 63, 100)).toBe(6.5); // on 63 + 100: Stripe cost + 25%, rounded up to 5 cents
+    expect(processingFee(BANDS, 63)).toBeLessThan(processingFeeIfDepositCharged(BANDS, 63, 100) as number);
+    expect(processingFee(null, 63)).toBeNull();
+    expect(processingFeeIfDepositCharged(null, 63, 100)).toBeNull();
   });
 });

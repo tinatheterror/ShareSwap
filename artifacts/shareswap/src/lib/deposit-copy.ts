@@ -71,6 +71,8 @@ export function isRefundableChargeMode(mode: string | null | undefined): boolean
 
 export const HOLD_EXPLAINER_SHORT = "This is a deposit hold, not a charge.";
 export const NOT_CHARGED_UNLESS_CLAIM = "Not charged unless a claim is opened.";
+/** The line shown wherever a processing fee is charged (borrow and rental checkout); the server's consent text ends with the same sentence. */
+export const PROCESSING_FEE_NOT_REFUNDABLE = "The processing fee isn't refundable if you cancel.";
 
 export function holdPendingNotice(amount: number | string | null | undefined, currency?: string | null): string {
   return `This is a deposit hold, not a charge. Your card may show ${formatMoney(amount, currency)} as pending or temporarily unavailable.`;

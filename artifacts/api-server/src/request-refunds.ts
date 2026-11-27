@@ -7,14 +7,16 @@ import { recordCurrency } from "./payment-currency";
 // back when the request is cancelled or expires before the handoff:
 //
 //   - the platform fee (request.platformFeeChargeId)
-//   - the rental payment of a RENT (a held rental_payouts row, its own PaymentIntent)
+//   - the rental payment of a RENT whose deposit is HELD (a held rental_payouts row, its own PaymentIntent). A rental whose deposit is
+//     charged pays deposit + rental + processing fee in ONE PaymentIntent, which the deposit release refunds (see below).
 //
 // What is refunded comes from the charges that actually exist on the request, never from its type:
 // a waived platform fee has no id, so nothing is attempted for it. The deposit (a hold to cancel, or
 // a refundable charge to refund) is released by resolveClaimedDepositIntents, not here.
 //
-// Stripe's processing fee is not netted out of a refund: the borrower gets the whole amount back.
-// Every call carries a deterministic idempotency key, and "already refunded" counts as done, so the
+// Who cancelled decides whether the processing fee is refunded: the whole rental payment (rental + fee) is refunded by default,
+// and only the rental when `keepProcessingFee` is set (a requester who cancels forfeits the fee). Stripe's own fee is never netted
+// out of what we name. Every call carries a deterministic idempotency key, and "already refunded" counts as done, so the
 // caller can run this again after a failure and get the same result.
 
 export type RefundKeyPrefix = "expire" | "cancel" | "handoff-dispute";
@@ -54,27 +56,30 @@ export function isAlreadyRefunded(error: unknown): boolean {
 interface Target {
   kind: UpfrontRefund["kind"];
   stripeId: string;
+  /** The rental part of a rental payment (rental + processing fee), in cents: what is refunded when the fee stays. */
+  rentalOnlyCents?: number;
 }
 
 /** The charges that exist on this request and are not the deposit. */
 export async function upfrontRefundTargets(request: RefundableRequest, payoutStatuses: readonly string[] = ["held"]): Promise<Target[]> {
   const targets: Target[] = [];
   const seen = new Set<string>();
-  const add = (kind: Target["kind"], stripeId: string | null | undefined) => {
+  const add = (kind: Target["kind"], stripeId: string | null | undefined, rentalOnlyCents?: number) => {
     if (!stripeId || isSimulated(stripeId) || seen.has(stripeId)) return;
-    // The deposit PaymentIntent is released with the deposit, never refunded here. A payout that
-    // points at it is the legacy single-charge shape.
+    // The deposit PaymentIntent is released with the deposit, never refunded here. A payout that points at it is a rental whose deposit
+    // was CHARGED: one payment of deposit + rental + processing fee. Its rental comes back with the deposit release
+    // (resolveClaimedDepositIntents: deposit + rental when the fee stays, the whole payment otherwise), so it is not a target here.
     if (stripeId === request.depositPaymentIntentId) return;
     seen.add(stripeId);
-    targets.push({ kind, stripeId });
+    targets.push({ kind, stripeId, ...(rentalOnlyCents ? { rentalOnlyCents } : {}) });
   };
 
   // Rental fee (+ processing fee) is its own PaymentIntent, recorded on the held payout.
   const payouts = await db
-    .select({ paymentIntentId: rentalPayouts.stripePaymentIntentId })
+    .select({ paymentIntentId: rentalPayouts.stripePaymentIntentId, rentalAmount: rentalPayouts.rentalAmount })
     .from(rentalPayouts)
     .where(and(eq(rentalPayouts.requestId, request.id), inArray(rentalPayouts.status, [...payoutStatuses])));
-  for (const payout of payouts) add("rental_refund", payout.paymentIntentId);
+  for (const payout of payouts) add("rental_refund", payout.paymentIntentId, Math.round(Number(payout.rentalAmount ?? 0) * 100) || undefined);
 
   add("platform_fee_refund", request.platformFeeChargeId);
   return targets;
@@ -88,7 +93,7 @@ export async function upfrontRefundTargets(request: RefundableRequest, payoutSta
 export async function refundUpfrontCharges(
   request: RefundableRequest,
   stripe: DepositRenewalStripeClient,
-  options: { keyPrefix: RefundKeyPrefix; /** Payout statuses whose rental payment is refunded; default held (before the handoff). */ payoutStatuses?: readonly string[] },
+  options: { keyPrefix: RefundKeyPrefix; /** Refund only the rental on a rental payment; its processing fee stays (a requester who cancels). Default: refund it all. */ keepProcessingFee?: boolean; /** Payout statuses whose rental payment is refunded; default held (before the handoff). */ payoutStatuses?: readonly string[] },
 ): Promise<UpfrontRefund[]> {
   const targets = await upfrontRefundTargets(request, options.payoutStatuses);
   if (targets.length === 0) return [];
@@ -96,15 +101,16 @@ export async function refundUpfrontCharges(
 
   const refunds: UpfrontRefund[] = [];
   for (const target of targets) {
+    const rentalOnly = options.keepProcessingFee && target.kind === "rental_refund" ? target.rentalOnlyCents : undefined;
     try {
-      const refund = await stripe.refunds.create(stripeRefundTarget(target.stripeId), {
-        idempotencyKey: `${options.keyPrefix}-refund-${request.id}-${target.stripeId}`,
+      const refund = await stripe.refunds.create({ ...stripeRefundTarget(target.stripeId), ...(rentalOnly ? { amount: rentalOnly } : {}) }, {
+        idempotencyKey: `${options.keyPrefix}-refund-${request.id}-${target.stripeId}${rentalOnly ? "-rental-only" : ""}`,
       });
       const amount = (refund as { amount?: unknown } | null)?.amount;
-      refunds.push({ ...target, refundId: refund?.id ?? null, amountCents: typeof amount === "number" ? amount : null });
+      refunds.push({ kind: target.kind, stripeId: target.stripeId, refundId: refund?.id ?? null, amountCents: typeof amount === "number" ? amount : null });
     } catch (error) {
       if (!isAlreadyRefunded(error)) throw error;
-      refunds.push({ ...target, refundId: null, amountCents: null });
+      refunds.push({ kind: target.kind, stripeId: target.stripeId, refundId: null, amountCents: null });
     }
   }
   return refunds;

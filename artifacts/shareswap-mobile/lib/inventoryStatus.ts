@@ -26,7 +26,6 @@ export interface MyItem {
   isSwapped?: boolean;
   isGifted?: boolean;
   condition?: string | null;
-  conditionRating?: number | null;
   tier?: number | null;
   listingExpiresAt?: string | null;
   activeRequest?: {

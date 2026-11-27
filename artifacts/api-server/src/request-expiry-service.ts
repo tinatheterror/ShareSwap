@@ -575,7 +575,7 @@ export async function runRequestExpirySweep(
 }
 
 /**
- * "[name] hasn't entered the handoff code. If you've handed it over, report a problem before [date, time]." To the owner only, once
+ * "[name] hasn't entered the handoff code. If you've handed it over, ask them to enter it before [date, time], or the request will expire." To the owner only, once
  * per request and cutoff (the lifecycle event's idempotency key is the claim), and only while the code has not been used.
  * Courier deliveries are included.
  */

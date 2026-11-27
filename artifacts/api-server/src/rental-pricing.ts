@@ -5,7 +5,7 @@
 // module is the SOURCE OF TRUTH for dollars-and-cents rental pricing — routes.ts must never use
 // client-submitted depositAmount/rentalAmount/processingFee for money movement or bookkeeping.
 
-import { capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, PROCESSING_FEE_RATE, rentalDiscountPercent } from "./deposit-bands";
+import { capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, processingFeeFor, rentalDiscountPercent } from "./deposit-bands";
 
 export interface RentalPricingItemInput {
   replacementValue: number | null | undefined;
@@ -17,7 +17,10 @@ export interface RentalPricingItemInput {
 export interface RentalPricingResult {
   depositAmount: number;
   rentalAmount: number;
+  /** The processing fee when the deposit is HELD: only the rental is charged, so the fee is on the rental alone. */
   processingFee: number;
+  /** The processing fee when the deposit is CHARGED (a refundable charge): the fee is on the rental plus the deposit. */
+  processingFeeCharged: number;
   days: number;
 }
 
@@ -57,11 +60,16 @@ export function computeAuthoritativeRentalPricing(
   const discountAmount = Math.round(subtotal * discountPct) / 100;
   const rentalAmount = Math.round((subtotal - discountAmount) * 100) / 100;
 
-  const processingFee = Math.round((rentalAmount + depositAmount) * PROCESSING_FEE_RATE * 100) / 100;
+  // The one processing fee (deposit-bands.ts), on what is actually charged, the same rule as a borrow: a held deposit costs Stripe nothing, so
+  // the fee is on the rental alone; a charged (refundable) deposit is charged too, so the fee is on the rental plus the deposit. Either way it is
+  // charged with the rental payment and is not refunded if the renter cancels.
+  const processingFee = processingFeeFor(rentalAmount);
+  const processingFeeCharged = processingFeeFor(rentalAmount + depositAmount);
 
   if (!Number.isFinite(depositAmount) || depositAmount <= 0) return null;
   if (!Number.isFinite(rentalAmount) || rentalAmount < 0) return null;
   if (!Number.isFinite(processingFee) || processingFee < 0) return null;
+  if (!Number.isFinite(processingFeeCharged) || processingFeeCharged < 0) return null;
 
-  return { depositAmount, rentalAmount, processingFee, days };
+  return { depositAmount, rentalAmount, processingFee, processingFeeCharged, days };
 }

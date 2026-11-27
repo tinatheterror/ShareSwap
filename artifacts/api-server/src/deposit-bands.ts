@@ -34,7 +34,57 @@ export const DEFAULT_RENTAL_RATE = 0.05;
 export const BORROW_DEPOSIT_FLOOR = 5;
 export const RENTAL_DEPOSIT_FLOOR = 10;
 export const WEEKLY_RATE_FLOOR = 3;
-export const PROCESSING_FEE_RATE = 0.03;
+
+// ── The borrow deposit: held for short borrows, charged (and refunded) for longer ones ──────────────────────────────────────────
+//
+// A borrow of up to MAX_HELD_BORROW_DAYS days takes its deposit as a card HOLD (an authorization that is released, never charged, when
+// the item comes back). A longer borrow takes it as a refundable CHARGE. A hold that is released costs Stripe nothing, so it has no
+// processing fee. A charge costs Stripe its fee on the charge and keeps it when the deposit is refunded, so the borrower pays a
+// processing fee: Stripe's cost, plus a markup, rounded up. The deposit and the fee are ONE payment (the card is charged deposit + fee
+// once), so Stripe's fixed fee is paid once; only the deposit is refunded later (deposit-charge.ts), a partial refund.
+
+/** Borrows of this many days or fewer are held; longer ones are charged. */
+export const MAX_HELD_BORROW_DAYS = 4;
+/** Stripe's card fee: this share of each charge plus a fixed amount (Stripe Canada's standard domestic rate: 2.9% + $0.30). */
+export const STRIPE_FEE_PERCENT = 0.029;
+export const STRIPE_FEE_FIXED = 0.3;
+/** The processing fee is Stripe's cost times this (a 25% markup), rounded up to the next ROUND_UP_TO. */
+export const DEPOSIT_FEE_MARKUP = 1.25;
+export const DEPOSIT_FEE_ROUND_UP_TO = 0.05;
+
+export type DepositMode = "authorization" | "refundable_charge";
+
+/** The days a borrow runs, counting both ends (the same count the rental price uses). With no start date it counts from `now`. */
+export function borrowDays(startDate: Date | string | null | undefined, endDate: Date | string | null | undefined, now: Date = new Date()): number {
+  if (!endDate) return 1;
+  const start = startDate ? new Date(startDate).getTime() : now.getTime();
+  const days = Math.ceil((new Date(endDate).getTime() - start) / (24 * 3_600_000)) + 1;
+  return Math.max(1, Number.isFinite(days) ? days : 1);
+}
+
+/** How a borrow's deposit is taken: held for 1 to MAX_HELD_BORROW_DAYS days, charged (refundably) beyond that. */
+export function borrowDepositMode(days: number): DepositMode {
+  return days <= MAX_HELD_BORROW_DAYS ? "authorization" : "refundable_charge";
+}
+
+/**
+ * THE processing fee (borrows and rentals share it), in dollars, on a payment of `totalCharged` dollars. Stripe keeps its fee on a charge
+ * even when it is refunded, so the fee must cover Stripe's fee on the whole payment (the fee included), plus the markup:
+ *   cost = (percent x total + fixed) / (1 - percent),  fee = cost x markup, rounded up to the next 5 cents.
+ * `totalCharged` is the deposit for a refundable-charge borrow (deposit + fee is one payment) and rental + deposit for a rental. The
+ * web and mobile apps mirror this from the published constants (pricing-bands.ts), so the checkout shows what the server will charge.
+ */
+export function processingFeeFor(totalCharged: number): number {
+  if (!(totalCharged > 0)) return 0;
+  const cost = (STRIPE_FEE_PERCENT * totalCharged + STRIPE_FEE_FIXED) / (1 - STRIPE_FEE_PERCENT);
+  const steps = Math.ceil((cost * DEPOSIT_FEE_MARKUP) / DEPOSIT_FEE_ROUND_UP_TO - 1e-9);
+  return Math.round(steps * DEPOSIT_FEE_ROUND_UP_TO * 100) / 100;
+}
+
+/** The processing fee on a borrow's deposit: a hold has none (a released authorization costs Stripe nothing); a charge pays processingFeeFor(deposit). */
+export function depositProcessingFee(deposit: number, mode: DepositMode): number {
+  return mode === "refundable_charge" ? processingFeeFor(deposit) : 0;
+}
 
 /** Long-rental discounts, longest first: 28 days or more 20% off, 14 or more 10% off. */
 export const RENTAL_DISCOUNTS: ReadonlyArray<{ minDays: number; percent: number; label: string }> = [
@@ -89,6 +139,13 @@ export function pricingBandsPayload() {
     defaultRentalRate: DEFAULT_RENTAL_RATE,
     floors: { borrowDeposit: BORROW_DEPOSIT_FLOOR, rentalDeposit: RENTAL_DEPOSIT_FLOOR, weeklyRate: WEEKLY_RATE_FLOOR },
     rentalDiscounts: RENTAL_DISCOUNTS,
-    processingFeeRate: PROCESSING_FEE_RATE,
+    // The borrow deposit's hold-or-charge rule and the processing fee's rates (one fee for borrows and rentals), so the apps can show what the server will charge.
+    borrowDeposit: {
+      maxHeldDays: MAX_HELD_BORROW_DAYS,
+      stripePercent: STRIPE_FEE_PERCENT,
+      stripeFixed: STRIPE_FEE_FIXED,
+      markup: DEPOSIT_FEE_MARKUP,
+      roundUpTo: DEPOSIT_FEE_ROUND_UP_TO,
+    },
   };
 }

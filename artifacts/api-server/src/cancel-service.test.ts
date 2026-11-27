@@ -10,11 +10,11 @@ import {
   pool,
   rentalPayouts,
   reputationActivities,
+  userBlocks,
   users,
 } from "@workspace/db";
 import {
   cancelBorrowRentRequest,
-  cancelPenaltyApplies,
   classifyDepositState,
   requestCancelledNotice,
   type CancelDeps,
@@ -149,8 +149,6 @@ test("the deposit state comes from the deposit fields, not the request status", 
   assert.equal(classifyDepositState({ ...base, depositPaymentIntentId: "pi_x", depositStatus: "held", depositMode: "refundable_charge" }), "charged");
   // A hold that was already released, or failed, is not a deposit.
   assert.equal(classifyDepositState({ ...base, depositPaymentIntentId: "pi_x", depositStatus: "released" }), "unpaid");
-  for (const state of ["none", "in_person", "unpaid"] as const) assert.equal(cancelPenaltyApplies(state), false);
-  for (const state of ["authorized", "charged"] as const) assert.equal(cancelPenaltyApplies(state), true);
 });
 
 test("the cancellation notice names a gift, swap or rental by what it is, and a borrow by who cancelled it", () => {
@@ -184,8 +182,7 @@ test("PENDING: cancels free, with no Stripe call, no penalty and the other perso
   assert.equal(result.status, 200);
   assert.equal(result.body.message, "Request cancelled.");
   assert.deepEqual((result.body.outcome as any), {
-    deposit: "none", depositAmount: null, platformFeeRefunded: null, rentalRefunded: null,
-    penaltyApplied: false, penaltyPoints: 0, newScore: null,
+    deposit: "none", depositAmount: null, platformFeeRefunded: null, rentalRefunded: null, processingFeeKept: null,
   });
   assert.deepEqual(stripe.calls, noStripeCalls);
   assert.equal((await load(id)).status, "CANCELLED");
@@ -231,48 +228,22 @@ test("an in-person BORROW cancels with no Stripe call and no penalty, even from 
   assert.equal((await load(id)).depositStatus, null);
 });
 
-// ── The penalty and its acknowledgment ────────────────────────────────────────
+// ── No penalty, no acknowledgment ─────────────────────────────────────────────
 
-test("a placed hold needs the penalty acknowledged: the first call is a 409 that changes nothing", async () => {
-  const owner = await newUser("owner");
-  const borrower = await newUser("borrower");
-  const { id } = await newRequest(owner, borrower, withHold());
-  const stripe = fakeStripe();
-
-  const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, deps(stripe), NOW);
-
-  assert.equal(result.status, 409);
-  assert.deepEqual(result.body, {
-    code: "PENALTY_ACK_REQUIRED",
-    error: "Cancelling will result in a −5 Trust Score penalty.",
-    penalty: { points: 5, type: "cancel_after_deposit" },
-    depositState: "authorized",
-    requestStatus: "DEPOSIT_CONFIRMED",
-  });
-  assert.deepEqual(stripe.calls, noStripeCalls);
-  const row = await load(id);
-  assert.equal(row.status, "DEPOSIT_CONFIRMED");
-  assert.equal(row.depositOperationToken, null, "the lock is released so the next attempt can go through");
-  assert.equal(row.depositRenewalStatus, null);
-  assert.deepEqual(await activities(borrower, id), []);
-  assert.deepEqual(await notes(id), []);
-});
-
-test("acknowledged: the hold is released (never captured), -5 is recorded with its history row and a score notification", async () => {
+test("a placed hold cancels in one call: the hold is released (never captured), and nothing happens to anyone's score", async () => {
   const owner = await newUser("owner");
   const borrower = await newUser("borrower", 80);
   const { id } = await newRequest(owner, borrower, withHold());
   const stripe = fakeStripe();
 
-  const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, deps(stripe), NOW);
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, deps(stripe), NOW);
 
-  assert.equal(result.status, 200);
+  assert.equal(result.status, 200, "no 409, no acknowledgment step");
   assert.equal(result.body.alreadyCancelled, false);
   assert.deepEqual((result.body.outcome as any), {
-    deposit: "hold_released", depositAmount: 42, platformFeeRefunded: null, rentalRefunded: null,
-    penaltyApplied: true, penaltyPoints: 5, newScore: 75,
+    deposit: "hold_released", depositAmount: 42, platformFeeRefunded: null, rentalRefunded: null, processingFeeKept: null,
   });
-  assert.equal(result.body.message, "Request cancelled. Your $42 deposit hold was released. You were not charged. A trust score penalty of -5 was applied.");
+  assert.equal(result.body.message, "Request cancelled. Your $42 deposit hold was released. You were not charged.");
   assert.deepEqual((result.body.request as any).cancelledFromStatus, "DEPOSIT_CONFIRMED");
 
   assert.deepEqual(stripe.calls.cancel, [{ id: "pi_deposit_hold", options: { idempotencyKey: `cancel-${id}-pi_deposit_hold` } }]);
@@ -283,95 +254,45 @@ test("acknowledged: the hold is released (never captured), -5 is recorded with i
   assert.equal(row.status, "CANCELLED");
   assert.equal(row.depositStatus, "released");
   assert.equal(row.depositOperationToken, null);
-  assert.equal((await score(borrower)).s, 75);
+  assert.equal(row.cancelledWithPenalty, false, "the old penalty flag is never set again");
 
-  const [activity] = await activities(borrower, id);
-  assert.equal(activity.activityType, "cancel_after_deposit");
-  assert.equal(activity.points, -5);
-  assert.match(activity.description ?? "", /Cancelled after a deposit was placed/);
-
-  const trust = (await notes(id)).filter((n) => n.userId === borrower && n.type === "trust_score_changed");
-  assert.equal(trust.length, 1);
-  assert.equal(trust[0].title, "Trust Score -5");
-  assert.equal(trust[0].message, "Cancelled after a deposit -5");
-  assert.ok(trust[0].message.length <= 54);
+  assert.equal((await score(borrower)).s, 80, "the trust score is untouched");
+  assert.deepEqual(await activities(borrower, id), [], "no cancel_after_deposit history row");
+  assert.deepEqual((await notes(id)).filter((n) => n.type === "trust_score_changed"), [], "no Trust Score notification");
 
   const released = (await chat(id)).filter((m) => (m.metadata as any)?.eventType === "deposit_released");
   assert.equal(released.length, 1);
   assert.match(released[0].content ?? "", /Deposit hold released/);
 });
 
-test("there is no grace pass: the very first cancel after a deposit still costs 5, and old -20 rows are left alone", async () => {
-  const owner = await newUser("owner");
-  const borrower = await newUser("borrower", 80);
-  const older = await newRequest(owner, borrower, { status: "CANCELLED" });
-  await db.insert(reputationActivities).values({
-    userId: borrower, activityType: "cancel_after_acceptance", points: -20, description: "old", requestId: older.id,
-  });
-  const { id } = await newRequest(owner, borrower, withHold());
-  const stripe = fakeStripe();
-
-  await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, deps(stripe), NOW);
-
-  assert.equal((await activities(borrower, id))[0].points, -5);
-  assert.equal((await activities(borrower, id)).filter((a) => a.activityType === "grace_pass_warning").length, 0);
-  const [old] = await activities(borrower, older.id);
-  assert.equal(old.points, -20);
-  assert.equal(old.activityType, "cancel_after_acceptance");
-});
-
-test("a deposit authorized between the tap and the request still triggers the 409", async () => {
+test("a deposit authorized between the tap and the request is simply released: there is nothing to challenge", async () => {
   const owner = await newUser("owner");
   const borrower = await newUser("borrower");
   const { id } = await newRequest(owner, borrower, { status: "ACCEPTED" });
   const stripe = fakeStripe();
 
-  // The app showed a free cancel (ACCEPTED, nothing paid)... and the hold lands before the request does.
   await db.update(itemRequests).set(withHold()).where(eq(itemRequests.id, id));
   const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, deps(stripe), NOW);
 
-  assert.equal(result.status, 409);
-  assert.equal(result.body.code, "PENALTY_ACK_REQUIRED");
-  assert.equal((await load(id)).status, "DEPOSIT_CONFIRMED");
-  assert.deepEqual(stripe.calls, noStripeCalls);
-});
-
-test("a wrong acknowledgment (a different amount) is challenged again", async () => {
-  const owner = await newUser("owner");
-  const borrower = await newUser("borrower");
-  const { id } = await newRequest(owner, borrower, withHold());
-  const stripe = fakeStripe();
-  for (const bad of [0, 20, "yes", true, null]) {
-    const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: bad }, deps(stripe), NOW);
-    assert.equal(result.status, 409, `acknowledgePenalty=${String(bad)}`);
-  }
-  assert.equal((await load(id)).status, "DEPOSIT_CONFIRMED");
-});
-
-test("an acknowledgment is harmless when no penalty applies: a free cancel stays free", async () => {
-  const owner = await newUser("owner");
-  const borrower = await newUser("borrower");
-  const { id } = await newRequest(owner, borrower, { status: "ACCEPTED" });
-  const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, deps(fakeStripe()), NOW);
   assert.equal(result.status, 200);
-  assert.equal((result.body.outcome as any).penaltyApplied, false);
-  assert.deepEqual(await activities(borrower, id), []);
+  assert.equal((await load(id)).status, "CANCELLED");
+  assert.deepEqual(stripe.calls.cancel.map((c) => c.id), ["pi_deposit_hold"]);
 });
 
 // ── Double cancel ─────────────────────────────────────────────────────────────
 
-test("a second cancel does nothing: no second penalty, refund, notification or message", async () => {
+test("a second cancel does nothing: no second refund, notification or message", async () => {
   const owner = await newUser("owner");
   const borrower = await newUser("borrower", 80);
   const { id } = await newRequest(owner, borrower, withHold({ platformFeeChargeId: "pi_platform_fee" }));
   const stripe = fakeStripe({ refundAmounts: { pi_platform_fee: 350 } });
 
-  const first = await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, deps(stripe), NOW);
+  const first = await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, deps(stripe), NOW);
   assert.equal(first.status, 200);
   const before = { notes: (await notes(id)).length, chat: (await chat(id)).length, refunds: stripe.calls.refunds.length, cancels: stripe.calls.cancel.length };
 
   for (const actor of [borrower, owner]) {
-    const again = await cancelBorrowRentRequest({ requestId: id, actorId: actor, acknowledgePenalty: 5 }, deps(stripe), NOW);
+    const again = await cancelBorrowRentRequest({ requestId: id, actorId: actor }, deps(stripe), NOW);
     assert.equal(again.status, 200);
     assert.equal(again.body.alreadyCancelled, true);
     assert.equal(again.body.outcome, null);
@@ -382,8 +303,8 @@ test("a second cancel does nothing: no second penalty, refund, notification or m
     { notes: (await notes(id)).length, chat: (await chat(id)).length, refunds: stripe.calls.refunds.length, cancels: stripe.calls.cancel.length },
     before,
   );
-  assert.equal((await activities(borrower, id)).length, 1);
-  assert.equal((await score(borrower)).s, 75);
+  assert.equal((await activities(borrower, id)).length, 0);
+  assert.equal((await score(borrower)).s, 80);
 });
 
 test("two cancels at once act once", async () => {
@@ -393,16 +314,15 @@ test("two cancels at once act once", async () => {
   const stripe = fakeStripe();
 
   const results = await Promise.all([
-    cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, deps(stripe), NOW),
-    cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, deps(stripe), NOW),
+    cancelBorrowRentRequest({ requestId: id, actorId: borrower }, deps(stripe), NOW),
+    cancelBorrowRentRequest({ requestId: id, actorId: borrower }, deps(stripe), NOW),
   ]);
 
   // One does the cancel; the other either sees it already cancelled (200) or backs off while it runs (409).
   for (const r of results) assert.ok(r.status === 200 || r.status === 409, `unexpected ${r.status}`);
   assert.equal(results.filter((r) => r.status === 200 && r.body.alreadyCancelled === false).length, 1);
   assert.equal(stripe.calls.cancel.length, 1);
-  assert.equal((await activities(borrower, id)).length, 1);
-  assert.equal((await score(borrower)).s, 75);
+  assert.equal((await score(borrower)).s, 80);
 });
 
 // ── Refunds: what exists is what is refunded ──────────────────────────────────
@@ -413,7 +333,7 @@ test("a waived-fee BORROW refunds only the deposit", async () => {
   const { id } = await newRequest(owner, borrower, withHold({ platformFeeChargeId: null }));
   const stripe = fakeStripe();
 
-  const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, deps(stripe), NOW);
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, deps(stripe), NOW);
 
   assert.equal(result.status, 200);
   assert.deepEqual(stripe.calls.refunds, []);
@@ -426,7 +346,7 @@ test("a BORROW with a platform fee refunds the fee as a payment_intent and relea
   const { id } = await newRequest(owner, borrower, withHold({ platformFeeChargeId: "pi_platform_fee" }));
   const stripe = fakeStripe({ refundAmounts: { pi_platform_fee: 350 } });
 
-  const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, deps(stripe), NOW);
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, deps(stripe), NOW);
 
   assert.deepEqual(stripe.calls.refunds, [
     { params: { payment_intent: "pi_platform_fee" }, options: { idempotencyKey: `cancel-refund-${id}-pi_platform_fee` } },
@@ -436,48 +356,217 @@ test("a BORROW with a platform fee refunds the fee as a payment_intent and relea
   assert.match(String(result.body.message), /Your \$3\.50 platform fee was refunded\. Refunds can take 5–10 days/);
 });
 
-test("RENT: the deposit hold, the platform fee and the rental payment are all given back, and the payout is voided", async () => {
-  const owner = await newUser("owner");
-  const borrower = await newUser("borrower");
+// A rental: the rental payment is its own PaymentIntent (rental + processing fee), held on the payout. The renter forfeits only the fee.
+async function rentWithFee(owner: number, renter: number, extra: Partial<typeof itemRequests.$inferInsert> = {}) {
   await db.update(users).set({ pendingRentalBalance: "9.50" }).where(eq(users.id, owner));
-  const { id } = await newRequest(owner, borrower, withHold({ requestType: "RENT", platformFeeChargeId: "pi_platform_fee", trustDepositAmount: "30.00" }));
+  const { id, itemId } = await newRequest(owner, renter, withHold({
+    requestType: "RENT", platformFeeChargeId: "pi_platform_fee", trustDepositAmount: "30.00", rentalAmount: "10.00", rentalProcessingFee: "1.00", ...extra,
+  }));
   await db.insert(rentalPayouts).values({
     userId: owner, requestId: id, amount: "10.00", rentalAmount: "10.00", netAmount: "9.50", status: "held", stripePaymentIntentId: "pi_rent_fee",
   });
-  const stripe = fakeStripe({ refundAmounts: { pi_rent_fee: 1030, pi_platform_fee: 50 } });
+  return { id, itemId };
+}
 
-  const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, deps(stripe), NOW);
+test("RENT, the renter cancels: the hold, the platform fee and the RENTAL are given back, the processing fee is kept, the payout is voided", async () => {
+  const owner = await newUser("owner");
+  const renter = await newUser("renter");
+  const { id } = await rentWithFee(owner, renter);
+  const stripe = fakeStripe({ refundAmounts: { pi_platform_fee: 50 } });
+
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: renter }, deps(stripe), NOW);
 
   assert.equal(result.status, 200);
-  assert.deepEqual(stripe.calls.refunds.map((c) => c.params), [{ payment_intent: "pi_rent_fee" }, { payment_intent: "pi_platform_fee" }]);
+  assert.deepEqual(stripe.calls.refunds.map((c) => c.params), [{ payment_intent: "pi_rent_fee", amount: 1000 }, { payment_intent: "pi_platform_fee" }]);
+  assert.equal(stripe.calls.refunds[0].options?.idempotencyKey, `cancel-refund-${id}-pi_rent_fee-rental-only`);
   assert.deepEqual(stripe.calls.cancel.map((c) => c.id), ["pi_deposit_hold"]);
   assert.deepEqual(stripe.calls.capture, []);
   assert.deepEqual(
-    [(result.body.outcome as any).rentalRefunded, (result.body.outcome as any).platformFeeRefunded, (result.body.outcome as any).depositAmount],
-    [10.3, 0.5, 30],
+    [(result.body.outcome as any).rentalRefunded, (result.body.outcome as any).platformFeeRefunded, (result.body.outcome as any).depositAmount, (result.body.outcome as any).processingFeeKept],
+    [10, 0.5, 30, 1],
   );
+  assert.match(String(result.body.message), /The \$1 processing fee is not refunded\.$/);
   const [payout] = await db.select().from(rentalPayouts).where(eq(rentalPayouts.requestId, id));
   assert.equal(payout.status, "cancelled");
   const [ownerRow] = await db.select({ p: users.pendingRentalBalance }).from(users).where(eq(users.id, owner));
   assert.equal(Number(ownerRow.p), 0);
 });
 
-test("a refundable-charge deposit is refunded in full, never cancelled or captured", async () => {
+test("RENT, the owner cancels: the renter gets everything back, the processing fee included (the whole rental payment is refunded)", async () => {
   const owner = await newUser("owner");
-  const borrower = await newUser("borrower");
-  const { id } = await newRequest(owner, borrower, withHold({ depositMode: "refundable_charge", depositStatus: "held", depositPaymentIntentId: "pi_refundable" }));
-  const stripe = fakeStripe();
-  stripe.intentStatus.set("pi_refundable", "succeeded");
+  const renter = await newUser("renter");
+  const { id } = await rentWithFee(owner, renter);
+  const stripe = fakeStripe({ refundAmounts: { pi_rent_fee: 1100, pi_platform_fee: 50 } });
 
-  const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, deps(stripe), NOW);
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: owner }, deps(stripe), NOW);
 
   assert.equal(result.status, 200);
-  assert.deepEqual(stripe.calls.refunds.map((c) => c.params), [{ payment_intent: "pi_refundable" }]);
+  assert.deepEqual(stripe.calls.refunds.map((c) => c.params), [{ payment_intent: "pi_rent_fee" }, { payment_intent: "pi_platform_fee" }], "no amount: the whole payment");
+  assert.equal(stripe.calls.refunds[0].options?.idempotencyKey, `cancel-refund-${id}-pi_rent_fee`);
+  assert.equal((result.body.outcome as any).rentalRefunded, 11);
+  assert.equal((result.body.outcome as any).processingFeeKept, null);
+  assert.doesNotMatch(String(result.body.message), /not refunded/);
+});
+
+test("RENT, a block lies between the two: either person cancels and the renter gets everything back, the fee included", async () => {
+  const owner = await newUser("owner");
+  const renter = await newUser("renter");
+  const { id } = await rentWithFee(owner, renter);
+  await db.insert(userBlocks).values({ blockerId: renter, blockedId: owner });
+  const stripe = fakeStripe({ refundAmounts: { pi_rent_fee: 1100, pi_platform_fee: 50 } });
+
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: renter }, deps(stripe), NOW);
+
+  assert.equal(result.status, 200);
+  assert.deepEqual(stripe.calls.refunds.map((c) => c.params), [{ payment_intent: "pi_rent_fee" }, { payment_intent: "pi_platform_fee" }]);
+  assert.equal((result.body.outcome as any).processingFeeKept, null);
+  await db.delete(userBlocks).where(eq(userBlocks.blockerId, renter));
+});
+
+// A refundable charge is one payment of deposit + processing fee. 42 + 3.15 = 45.15 charged.
+const refundableCharge = (extra: Partial<typeof itemRequests.$inferInsert> = {}) =>
+  withHold({ depositMode: "refundable_charge", depositStatus: "held", depositPaymentIntentId: "pi_refundable", ...extra });
+const chargedIntent = { pi_refundable: { amount: 4515, metadata: { depositAmount: "42", processingFee: "3.15" } } };
+
+test("a refundable-charge BORROW, the borrower cancels: only the deposit is refunded, the processing fee stays, nothing is cancelled or captured", async () => {
+  const owner = await newUser("owner");
+  const borrower = await newUser("borrower");
+  const { id } = await newRequest(owner, borrower, refundableCharge());
+  const stripe = fakeStripe({ intents: chargedIntent });
+  stripe.intentStatus.set("pi_refundable", "succeeded");
+
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, deps(stripe), NOW);
+
+  assert.equal(result.status, 200);
+  assert.deepEqual(stripe.calls.refunds.map((c) => c.params), [{ payment_intent: "pi_refundable", amount: 4200 }]);
+  assert.equal(stripe.calls.refunds[0].options?.idempotencyKey, `refundable-deposit-release-${id}-pi_refundable-deposit-only`);
   assert.deepEqual(stripe.calls.cancel, []);
   assert.deepEqual(stripe.calls.capture, []);
   assert.equal((result.body.outcome as any).deposit, "charge_refunded");
+  assert.equal((result.body.outcome as any).processingFeeKept, 3.15);
   assert.match(String(result.body.message), /Your \$42 refundable deposit was refunded to your card\./);
+  assert.match(String(result.body.message), /The \$3\.15 processing fee is not refunded\.$/);
   assert.match((await chat(id)).find((m) => (m.metadata as any)?.eventType === "deposit_released")!.content ?? "", /Deposit refunded\. It may take 5–10 business days/);
+});
+
+test("a refundable-charge BORROW, the owner cancels: the borrower gets the whole payment back, the processing fee included", async () => {
+  const owner = await newUser("owner");
+  const borrower = await newUser("borrower");
+  const { id } = await newRequest(owner, borrower, refundableCharge());
+  const stripe = fakeStripe({ intents: chargedIntent });
+  stripe.intentStatus.set("pi_refundable", "succeeded");
+
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: owner }, deps(stripe), NOW);
+
+  assert.equal(result.status, 200);
+  assert.deepEqual(stripe.calls.refunds.map((c) => c.params), [{ payment_intent: "pi_refundable" }], "no amount: the whole 45.15");
+  assert.equal(stripe.calls.refunds[0].options?.idempotencyKey, `refundable-deposit-release-${id}-pi_refundable`);
+  assert.equal((result.body.outcome as any).processingFeeKept, null);
+  assert.match(String(result.body.message), /The borrower's \$42 refundable deposit was refunded to their card\.$/);
+});
+
+test("a refundable charge that carries no fee (waived, or from before the fee) is refunded whole even when the borrower cancels", async () => {
+  const owner = await newUser("owner");
+  const borrower = await newUser("borrower");
+  const { id } = await newRequest(owner, borrower, refundableCharge());
+  const stripe = fakeStripe({ intents: { pi_refundable: { amount: 4200, metadata: { depositAmount: "42" } } } });
+  stripe.intentStatus.set("pi_refundable", "succeeded");
+
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, deps(stripe), NOW);
+
+  assert.deepEqual(stripe.calls.refunds.map((c) => c.params), [{ payment_intent: "pi_refundable" }]);
+  assert.equal((result.body.outcome as any).processingFeeKept, null);
+});
+
+// A RENT whose deposit was CHARGED is one payment of deposit + rental + processing fee: 30 + 10 + 1.50 = 41.50. The owner's held payout
+// points at the same payment, so the rental comes back with the deposit release and there is no separate rental refund.
+async function combinedRent(owner: number, renter: number) {
+  await db.update(users).set({ pendingRentalBalance: "9.50" }).where(eq(users.id, owner));
+  const { id } = await newRequest(owner, renter, refundableCharge({
+    requestType: "RENT", depositPaymentIntentId: "pi_combined", trustDepositAmount: "30.00", rentalAmount: "10.00", rentalProcessingFee: "1.50", platformFeeChargeId: "pi_platform_fee",
+  }));
+  await db.insert(rentalPayouts).values({
+    userId: owner, requestId: id, amount: "10.00", rentalAmount: "10.00", netAmount: "9.50", status: "held", stripePaymentIntentId: "pi_combined",
+  });
+  const intents = { pi_combined: { amount: 4150, metadata: { type: "refundable_security_deposit", depositAmount: "30", rentalAmount: "10", rentalAmountCharged: "10", processingFee: "1.5" } } };
+  return { id, intents };
+}
+
+test("a RENT with a charged deposit, the renter cancels: deposit + rental are refunded from the one payment, the processing fee stays, the payout is voided", async () => {
+  const owner = await newUser("owner");
+  const renter = await newUser("renter");
+  const { id, intents } = await combinedRent(owner, renter);
+  const stripe = fakeStripe({ intents, refundAmounts: { pi_platform_fee: 50 } });
+  stripe.intentStatus.set("pi_combined", "succeeded");
+
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: renter }, deps(stripe), NOW);
+
+  assert.equal(result.status, 200);
+  assert.deepEqual(stripe.calls.refunds.map((c) => c.params), [{ payment_intent: "pi_platform_fee" }, { payment_intent: "pi_combined", amount: 4000 }],
+    "one refund of the combined payment (deposit 30 + rental 10), never a second refund of it as a 'rental payment'");
+  assert.equal(stripe.calls.refunds[1].options?.idempotencyKey, `refundable-deposit-release-${id}-pi_combined-deposit-rental`);
+  assert.deepEqual(stripe.calls.cancel, []);
+  assert.deepEqual(stripe.calls.capture, []);
+  const outcome = result.body.outcome as any;
+  assert.equal(outcome.deposit, "charge_refunded");
+  assert.equal(outcome.rentalRefunded, 10);
+  assert.equal(outcome.processingFeeKept, 1.5);
+  assert.match(String(result.body.message), /The \$1\.50 processing fee is not refunded\.$/);
+  const [payout] = await db.select().from(rentalPayouts).where(eq(rentalPayouts.requestId, id));
+  assert.equal(payout.status, "cancelled");
+  const [ownerRow] = await db.select({ p: users.pendingRentalBalance }).from(users).where(eq(users.id, owner));
+  assert.equal(Number(ownerRow.p), 0);
+});
+
+test("a RENT with a charged deposit, the owner cancels: the whole combined payment comes back, the fee included", async () => {
+  const owner = await newUser("owner");
+  const renter = await newUser("renter");
+  const { id, intents } = await combinedRent(owner, renter);
+  const stripe = fakeStripe({ intents, refundAmounts: { pi_platform_fee: 50 } });
+  stripe.intentStatus.set("pi_combined", "succeeded");
+
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: owner }, deps(stripe), NOW);
+
+  assert.equal(result.status, 200);
+  assert.deepEqual(stripe.calls.refunds.map((c) => c.params), [{ payment_intent: "pi_platform_fee" }, { payment_intent: "pi_combined" }], "no amount: the whole 41.50");
+  assert.equal(stripe.calls.refunds[1].options?.idempotencyKey, `refundable-deposit-release-${id}-pi_combined`);
+  const outcome = result.body.outcome as any;
+  assert.equal(outcome.rentalRefunded, 10);
+  assert.equal(outcome.processingFeeKept, null);
+  assert.doesNotMatch(String(result.body.message), /not refunded/);
+});
+
+test("a RENT with a charged deposit, a block lies between the two: the whole combined payment comes back to the renter", async () => {
+  const owner = await newUser("owner");
+  const renter = await newUser("renter");
+  const { id, intents } = await combinedRent(owner, renter);
+  await db.insert(userBlocks).values({ blockerId: renter, blockedId: owner });
+  const stripe = fakeStripe({ intents, refundAmounts: { pi_platform_fee: 50 } });
+  stripe.intentStatus.set("pi_combined", "succeeded");
+
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: renter }, deps(stripe), NOW);
+
+  assert.equal(result.status, 200);
+  assert.deepEqual(stripe.calls.refunds.map((c) => c.params), [{ payment_intent: "pi_platform_fee" }, { payment_intent: "pi_combined" }]);
+  assert.equal((result.body.outcome as any).processingFeeKept, null);
+  await db.delete(userBlocks).where(eq(userBlocks.blockerId, renter));
+});
+
+test("a RENT charged before the payments were combined (a bare deposit payment and a separate rental payment) still cancels as it did", async () => {
+  const owner = await newUser("owner");
+  const renter = await newUser("renter");
+  await db.update(users).set({ pendingRentalBalance: "9.50" }).where(eq(users.id, owner));
+  const { id } = await newRequest(owner, renter, refundableCharge({ requestType: "RENT", depositPaymentIntentId: "pi_legacy_dep", trustDepositAmount: "30.00", rentalAmount: "10.00", rentalProcessingFee: "1.50" }));
+  await db.insert(rentalPayouts).values({ userId: owner, requestId: id, amount: "10.00", rentalAmount: "10.00", netAmount: "9.50", status: "held", stripePaymentIntentId: "pi_legacy_rent" });
+  // The bare deposit payment carried the rental and fee forward in its metadata, but the rental is NOT in it (no rentalAmountCharged).
+  const stripe = fakeStripe({ intents: { pi_legacy_dep: { amount: 3000, metadata: { type: "refundable_security_deposit", depositAmount: "30", rentalAmount: "10", processingFee: "1.5" } } } });
+  stripe.intentStatus.set("pi_legacy_dep", "succeeded");
+
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: renter }, deps(stripe), NOW);
+
+  assert.equal(result.status, 200);
+  assert.deepEqual(stripe.calls.refunds.map((c) => c.params), [{ payment_intent: "pi_legacy_rent", amount: 1000 }, { payment_intent: "pi_legacy_dep" }],
+    "the separate rental payment is refunded without its fee; the bare deposit payment is refunded whole");
 });
 
 // ── A failed Stripe call changes nothing; the retry completes ─────────────────
@@ -489,7 +578,7 @@ test("the fee refund succeeds and the deposit release fails: nothing changes, th
   let depositDown = true;
   const stripe = fakeStripe({ failCancel: () => depositDown });
 
-  const failed = await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, deps(stripe), NOW);
+  const failed = await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, deps(stripe), NOW);
 
   assert.equal(failed.status, 502);
   assert.equal(failed.body.code, "REFUND_FAILED");
@@ -506,15 +595,14 @@ test("the fee refund succeeds and the deposit release fails: nothing changes, th
   assert.deepEqual(await chat(id), []);
 
   depositDown = false;
-  const retry = await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, deps(stripe), NOW);
+  const retry = await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, deps(stripe), NOW);
 
   assert.equal(retry.status, 200);
   assert.equal(stripe.calls.refunds.length, 2);
   assert.equal(stripe.calls.refunds[0].options?.idempotencyKey, stripe.calls.refunds[1].options?.idempotencyKey, "same key: Stripe replays instead of refunding twice");
   assert.deepEqual(stripe.calls.cancel.map((c) => c.id), ["pi_deposit_hold"]);
   assert.equal((await load(id)).status, "CANCELLED");
-  assert.equal((await activities(borrower, id)).length, 1);
-  assert.equal((await score(borrower)).s, 75);
+  assert.equal((await score(borrower)).s, 80);
 });
 
 test("a refund failure leaves everything unchanged too, and the retry goes through", async () => {
@@ -524,40 +612,36 @@ test("a refund failure leaves everything unchanged too, and the retry goes throu
   let down = true;
   const stripe = fakeStripe({ failRefund: () => down });
 
-  const failed = await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, deps(stripe), NOW);
+  const failed = await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, deps(stripe), NOW);
   assert.equal(failed.status, 502);
   assert.equal(stripe.calls.cancel.length, 0, "the hold is untouched when the fee refund fails");
   assert.equal((await load(id)).status, "DEPOSIT_CONFIRMED");
   assert.deepEqual(await activities(borrower, id), []);
 
   down = false;
-  assert.equal((await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, deps(stripe), NOW)).status, 200);
+  assert.equal((await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, deps(stripe), NOW)).status, 200);
 });
 
-// ── Owner cancel (option a) ───────────────────────────────────────────────────
+// ── Owner cancel ──────────────────────────────────────────────────────────────
 
-test("an owner who cancels after the borrower's hold is penalised and the borrower is made whole", async () => {
+test("an owner who cancels after the borrower's hold is not penalised and the borrower is made whole", async () => {
   const owner = await newUser("owner", 120);
   const borrower = await newUser("borrower", 80);
   const { id } = await newRequest(owner, borrower, withHold({ platformFeeChargeId: "pi_platform_fee" }));
   const stripe = fakeStripe({ refundAmounts: { pi_platform_fee: 350 } });
 
-  const challenged = await cancelBorrowRentRequest({ requestId: id, actorId: owner }, deps(stripe), NOW);
-  assert.equal(challenged.status, 409);
-  assert.equal(challenged.body.code, "PENALTY_ACK_REQUIRED");
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: owner }, deps(stripe), NOW);
 
-  const result = await cancelBorrowRentRequest({ requestId: id, actorId: owner, acknowledgePenalty: 5 }, deps(stripe), NOW);
-
-  assert.equal(result.status, 200);
-  assert.equal((await score(owner)).s, 115);
+  assert.equal(result.status, 200, "no 409 for the owner either");
+  assert.equal((await score(owner)).s, 120, "the owner is not penalised");
   assert.equal((await score(borrower)).s, 80, "the borrower loses nothing");
   assert.deepEqual(stripe.calls.cancel.map((c) => c.id), ["pi_deposit_hold"]);
   assert.equal(stripe.calls.refunds.length, 1);
-  assert.match(String(result.body.message), /^Request cancelled\. The borrower's \$42 deposit hold was released\. The borrower's \$3\.50 platform fee was refunded\. A trust score penalty of -5 was applied\.$/);
+  assert.match(String(result.body.message), /^Request cancelled\. The borrower's \$42 deposit hold was released\. The borrower's \$3\.50 platform fee was refunded\.$/);
   const toBorrower = (await notes(id)).filter((n) => n.userId === borrower);
   assert.match(toBorrower[0].message, /the owner cancelled the request/);
   assert.equal((await chat(id)).find((m) => (m.metadata as any)?.eventType === "request_cancelled")!.senderId, owner);
-  assert.equal((await activities(owner, id))[0].activityType, "cancel_after_deposit");
+  assert.deepEqual(await activities(owner, id), []);
   assert.deepEqual(await activities(borrower, id), []);
 });
 
@@ -567,55 +651,21 @@ test("an owner can cancel an accepted request before any deposit, free", async (
   const { id } = await newRequest(owner, borrower, { status: "ACCEPTED" });
   const result = await cancelBorrowRentRequest({ requestId: id, actorId: owner }, deps(fakeStripe()), NOW);
   assert.equal(result.status, 200);
-  assert.equal((result.body.outcome as any).penaltyApplied, false);
+  assert.equal((result.body.outcome as any).processingFeeKept, null);
 });
 
-// ── Score floor and thresholds ────────────────────────────────────────────────
-
-test("a -5 across a level threshold changes the level and says so in the notification", async () => {
+test("scores never move on a cancel, whatever the score and the deposit (the -5 penalty is gone)", async () => {
   const owner = await newUser("owner");
-  const borrower = await newUser("borrower", 52);
-  const { id } = await newRequest(owner, borrower, withHold());
-
-  await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, deps(fakeStripe()), NOW);
-
-  const row = await score(borrower);
-  assert.equal(row.s, 47);
-  assert.equal(row.l, "Newcomer");
-  const trust = (await notes(id)).find((n) => n.userId === borrower && n.type === "trust_score_changed")!;
-  assert.equal(trust.message, "Cancelled after a deposit -5. Now Newcomer.");
-  assert.ok(trust.message.length <= 54);
-});
-
-test("a -5 that does not cross a threshold leaves the level alone (and 98 -> 93 only affects future deposits)", async () => {
-  const owner = await newUser("owner");
-  const borrower = await newUser("borrower", 98);
-  const { id } = await newRequest(owner, borrower, withHold({ trustDiscountPercentage: 40 }));
-  await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, deps(fakeStripe()), NOW);
-  assert.equal((await score(borrower)).s, 93);
-  assert.equal((await load(id)).trustDiscountPercentage, 40, "the cancelled request keeps the discount it was priced with");
-});
-
-test("the floor: a -5 at score 3 records -3, and at score 0 writes no row and no notification but still cancels", async () => {
-  const owner = await newUser("owner");
-  const nearZero = await newUser("borrower", 3);
-  const atZero = await newUser("borrower", 0);
-  const a = await newRequest(owner, nearZero, withHold());
-  const b = await newRequest(owner, atZero, withHold());
-
-  const resultA = await cancelBorrowRentRequest({ requestId: a.id, actorId: nearZero, acknowledgePenalty: 5 }, deps(fakeStripe()), NOW);
-  const resultB = await cancelBorrowRentRequest({ requestId: b.id, actorId: atZero, acknowledgePenalty: 5 }, deps(fakeStripe()), NOW);
-
-  assert.equal((await activities(nearZero, a.id))[0].points, -3);
-  assert.equal((await score(nearZero)).s, 0);
-  assert.equal((resultA.body.outcome as any).penaltyPoints, 3);
-
-  assert.equal(resultB.status, 200);
-  assert.deepEqual(await activities(atZero, b.id), []);
-  assert.deepEqual((await notes(b.id)).filter((n) => n.type === "trust_score_changed"), []);
-  assert.equal((await load(b.id)).status, "CANCELLED");
-  assert.equal((resultB.body.outcome as any).penaltyApplied, false);
-  assert.doesNotMatch(String(resultB.body.message), /penalty/);
+  for (const startScore of [0, 3, 52, 98]) {
+    const borrower = await newUser("borrower", startScore);
+    const { id } = await newRequest(owner, borrower, withHold({ trustDiscountPercentage: 40 }));
+    const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, deps(fakeStripe()), NOW);
+    assert.equal(result.status, 200);
+    assert.equal((await score(borrower)).s, startScore);
+    assert.deepEqual(await activities(borrower, id), []);
+    assert.deepEqual((await notes(id)).filter((n) => n.type === "trust_score_changed"), []);
+    assert.equal((await load(id)).trustDiscountPercentage, 40, "the cancelled request keeps the discount it was priced with");
+  }
 });
 
 // ── Guards ────────────────────────────────────────────────────────────────────
@@ -627,7 +677,7 @@ test("HANDOFF_CONFIRMED, in-progress, expired and strangers are all refused with
   const stripe = fakeStripe();
 
   const handoff = await newRequest(owner, borrower, withHold({ status: "HANDOFF_CONFIRMED" }));
-  const r1 = await cancelBorrowRentRequest({ requestId: handoff.id, actorId: borrower, acknowledgePenalty: 5 }, deps(stripe), NOW);
+  const r1 = await cancelBorrowRentRequest({ requestId: handoff.id, actorId: borrower }, deps(stripe), NOW);
   assert.equal(r1.status, 409);
   assert.equal(r1.body.code, "HANDOFF_ALREADY_CONFIRMED");
 
@@ -640,7 +690,7 @@ test("HANDOFF_CONFIRMED, in-progress, expired and strangers are all refused with
   }
 
   const open = await newRequest(owner, borrower, withHold());
-  assert.equal((await cancelBorrowRentRequest({ requestId: open.id, actorId: stranger, acknowledgePenalty: 5 }, deps(stripe), NOW)).status, 403);
+  assert.equal((await cancelBorrowRentRequest({ requestId: open.id, actorId: stranger }, deps(stripe), NOW)).status, 403);
   assert.equal((await cancelBorrowRentRequest({ requestId: 2_147_000_000, actorId: borrower }, deps(stripe), NOW)).status, 404);
   assert.equal((await load(open.id)).status, "DEPOSIT_CONFIRMED");
   assert.deepEqual(stripe.calls, noStripeCalls);
@@ -662,7 +712,7 @@ test("a deposit operation already in flight makes the cancel back off with BUSY"
   const borrower = await newUser("borrower");
   const { id } = await newRequest(owner, borrower, withHold({ depositRenewalStatus: "terminal_action", depositOperationToken: "someone-else", depositOperationType: "capture" }));
   const stripe = fakeStripe();
-  const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, deps(stripe), NOW);
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, deps(stripe), NOW);
   assert.equal(result.status, 409);
   assert.equal(result.body.code, "BUSY");
   assert.deepEqual(stripe.calls, noStripeCalls);

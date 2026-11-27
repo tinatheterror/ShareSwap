@@ -5,6 +5,7 @@ import { db, itemRequests, items, messages, notifications, pool, requestLifecycl
 import app from "./app.js";
 import { hashPassword } from "./auth.js";
 import { registerRoutes } from "./routes/routes.js";
+import { enterHandoffCode } from "./handoff-test-helpers.js";
 import { ensureJobSwitchesTable, ensureScheduledJobRunsTable, ensureShareCoinHoldsTable } from "./startup-migrations.js";
 import { processHandoffDeadlines } from "./handoff-deadline-service.js";
 import { resolveHandoffDispute } from "./handoff-dispute-service.js";
@@ -16,15 +17,11 @@ import {
   quoteInputFromRows,
   quoteRequest,
   releaseHoldsOfEndedRequests,
-  settleElapsedAutoConfirmedBorrows,
   reservedBalance,
   settleRequestCoins,
   spendableBalance,
   totalBalance,
 } from "./sharecoin-funds.js";
-
-// The one-sided extras are off by default (handoff-flags.ts). This file tests them, so it switches them on, as an operator would.
-for (const name of ["HANDOFF_AUTO_CONFIRM", "HANDOFF_FLAGGED", "HANDOFF_ONE_SIDED_DENY_WAIT", "HANDOFF_AUTO_CONFIRM_DISPUTE_WINDOW", "HANDOFF_REMINDER_2H", "HANDOFF_REMINDER_12H"]) process.env[name] = "on";
 
 // Phase 2 of docs/sharecoin-funds-design.md: accepting reserves what the payer will owe (a hold), under a lock on the payer's
 // row; every spend checks the balance minus holds; the handoff settles the hold exactly; every other ending releases it.
@@ -316,115 +313,16 @@ test("the handoff settles a swap's hold: exactly the held amount moves, the hold
   assert.equal((await accept(swap.id)).status, 200);
   const ownerBefore = (await ledgerRows(ownerId)).length;
 
-  assert.equal((await owner.post(`/api/requests/${swap.id}/handoff`, { confirmedBy: "owner" })).status, 200);
-  assert.equal((await requester.post(`/api/requests/${swap.id}/handoff`, { confirmedBy: "borrower" })).status, 200);
+  assert.equal((await enterHandoffCode(requester, swap.id)).status, 200);
 
   const [hold] = await holdsOf(swap.id);
-  assert.deepEqual([hold.status, hold.reason], ["SETTLED", "handoff_manual"]);
+  assert.deepEqual([hold.status, hold.reason], ["SETTLED", "handoff_pin"]);
   const paid = (await ledgerRows(ownerId)).filter((t) => t.transactionType === "SWAP_OFFSET_PAID");
   const received = (await ledgerRows(requesterId)).filter((t) => t.transactionType === "SWAP_OFFSET_RECEIVED");
   assert.deepEqual([paid.length, Number(paid[0].amount)], [1, -15]);
   assert.deepEqual([received.length, Number(received[0].amount)], [1, 15]);
   assert.ok((await ledgerRows(ownerId)).length > ownerBefore);
   assert.equal(await reservedBalance(ownerId), 0, "nothing is reserved any more");
-});
-
-/** A borrow accepted through the route (its coins held) and then auto-confirmed `hoursAgo` hours ago, as the sweep leaves it. */
-async function autoConfirmedBorrow(hoursAgo: number) {
-  const borrow = await pendingBorrow();
-  assert.equal((await accept(borrow.id)).status, 200);
-  await db.update(itemRequests).set({
-    status: "IN_PROGRESS", handoffAutoAdvanced: true, handoffConfirmedAt: new Date(Date.now() - hoursAgo * 3_600_000),
-    ownerConfirmedHandoff: true, borrowerConfirmedHandoff: false, depositStatus: "held",
-  } as any).where(eq(itemRequests.id, borrow.id));
-  return borrow;
-}
-const WINDOW_END_SWEEP = () => new Date(Date.now() + 25 * 3_600_000);
-
-test("an auto-confirmed borrow keeps its coins held for the 24-hour dispute window, then settles them in full", async () => {
-  await setCoins(requesterId, 14); // exactly the borrow's price, all of it reserved once accepted
-  await setCoins(ownerId, 0);
-  const borrow = await pendingBorrow();
-  assert.equal((await accept(borrow.id)).status, 200);
-  assert.equal(await spendableBalance(requesterId), 0);
-
-  // One person confirmed and the other stayed silent past the window.
-  await db.update(itemRequests).set({
-    status: "AWAITING_HANDOFF_CONFIRM", ownerConfirmedHandoff: true, borrowerConfirmedHandoff: false,
-    handoffConfirmDeadline: new Date(Date.now() - 3_600_000),
-  } as any).where(eq(itemRequests.id, borrow.id));
-  const result = await processHandoffDeadlines({ onSwapAutoConfirmed: async () => {}, onGiftAutoConfirmed: async () => {} }, { onlyRequestIds: [borrow.id] });
-  assert.equal(result.autoAdvancedCount, 1);
-  assert.equal(await requestStatus(borrow.id), "IN_PROGRESS");
-  assert.deepEqual((await holdsOf(borrow.id)).map((h) => h.status), ["ACTIVE"], "still held: nothing moved yet");
-  assert.equal(await totalBalance(requesterId), 14);
-  assert.equal(await totalBalance(ownerId), 0);
-
-  assert.equal(await settleElapsedAutoConfirmedBorrows({ now: WINDOW_END_SWEEP() }), 1);
-  const [hold] = await holdsOf(borrow.id);
-  assert.deepEqual([hold.status, hold.reason], ["SETTLED", "handoff_auto"]);
-  assert.equal(await totalBalance(requesterId), 0, "charged the whole 14");
-  assert.equal(await totalBalance(ownerId), 14, "the lender got exactly what the borrower paid");
-  assert.equal(Number((await ledgerRows(requesterId)).find((t) => t.transactionType === "BORROW_CHARGE")?.amount), -14);
-  await setCoins(requesterId, 100);
-  await setCoins(ownerId, 100);
-});
-
-test("a dispute opened inside the window keeps the hold; decided for the owner it settles, and the window closing does not settle it first", async () => {
-  await setCoins(requesterId, 40);
-  await setCoins(ownerId, 0);
-  const borrow = await autoConfirmedBorrow(2);
-  const opened = await requester.post(`/api/requests/${borrow.id}/deny-handoff`, { description: "never got it" });
-  assert.equal(opened.status, 200, opened.text.slice(0, 300));
-  assert.equal(await requestStatus(borrow.id), "HANDOFF_DISPUTED");
-
-  assert.equal(await settleElapsedAutoConfirmedBorrows({ now: WINDOW_END_SWEEP() }), 0, "a disputed borrow is not settled by the window closing");
-  assert.deepEqual((await holdsOf(borrow.id)).map((h) => h.status), ["ACTIVE"]);
-  assert.equal(await totalBalance(requesterId), 40);
-
-  const decided = await resolveHandoffDispute({ requestId: borrow.id, decision: "owner", adminId: null, stripe: {} as any });
-  assert.equal(decided.status, 200, JSON.stringify(decided.body));
-  assert.deepEqual((await holdsOf(borrow.id)).map((h) => [h.status, h.reason]), [["SETTLED", "dispute_settled"]]);
-  assert.equal(await totalBalance(requesterId), 26);
-  assert.equal(await totalBalance(ownerId), 14);
-  await setCoins(requesterId, 100);
-  await setCoins(ownerId, 100);
-});
-
-test("a dispute opened inside the window and decided for the borrower releases the hold; no coins move", async () => {
-  await setCoins(requesterId, 40);
-  await setCoins(ownerId, 0);
-  const borrow = await autoConfirmedBorrow(2);
-  assert.equal((await owner.post(`/api/requests/${borrow.id}/deny-handoff`, { description: "borrower says no" })).status, 200);
-  assert.equal(await requestStatus(borrow.id), "HANDOFF_DISPUTED");
-
-  const decided = await resolveHandoffDispute({ requestId: borrow.id, decision: "borrower", adminId: null, stripe: { paymentIntents: {}, refunds: {} } as any });
-  assert.equal(decided.status, 200, JSON.stringify(decided.body));
-  assert.equal(await requestStatus(borrow.id), "CANCELLED");
-  assert.deepEqual((await holdsOf(borrow.id)).map((h) => [h.status, h.reason]), [["RELEASED", "dispute_released"]]);
-  assert.equal(await totalBalance(requesterId), 40);
-  assert.equal(await totalBalance(ownerId), 0);
-  assert.equal(await spendableBalance(requesterId), 40);
-  await setCoins(requesterId, 100);
-  await setCoins(ownerId, 100);
-});
-
-test("a dispute after the 24-hour window is refused with a clear error, and the hold then settles", async () => {
-  await setCoins(requesterId, 40);
-  await setCoins(ownerId, 0);
-  const borrow = await autoConfirmedBorrow(25);
-  for (const who of [requester, owner]) {
-    const refused = await who.post(`/api/requests/${borrow.id}/deny-handoff`, { description: "too late" });
-    assert.equal(refused.status, 409);
-    assert.equal(refused.json.code, "DISPUTE_WINDOW_CLOSED");
-    assert.match(refused.json.error, /24 hours/);
-  }
-  assert.equal(await requestStatus(borrow.id), "IN_PROGRESS");
-  assert.equal(await settleElapsedAutoConfirmedBorrows(), 1);
-  assert.deepEqual((await holdsOf(borrow.id)).map((h) => h.status), ["SETTLED"]);
-  assert.equal(await totalBalance(ownerId), 14);
-  await setCoins(requesterId, 100);
-  await setCoins(ownerId, 100);
 });
 
 test("a request from before holds (nothing held) settles the old way, limited to what the payer can spend without touching other holds", async () => {
@@ -470,7 +368,7 @@ test("the deposit timeout releases the hold of a borrow whose in-app deposit was
   assert.equal((await accept(borrow.id)).status, 200);
   assert.equal(await reservedBalance(requesterId), 14);
   await db.update(itemRequests).set({ acceptedAt: new Date(Date.now() - 3 * 24 * 3_600_000) }).where(eq(itemRequests.id, borrow.id));
-  const result = await processHandoffDeadlines({ onSwapAutoConfirmed: async () => {}, onGiftAutoConfirmed: async () => {} }, { onlyRequestIds: [borrow.id] });
+  const result = await processHandoffDeadlines({ onlyRequestIds: [borrow.id] });
   assert.equal(result.depositExpiredCount, 1);
   assert.equal(await requestStatus(borrow.id), "CANCELLED");
   assert.deepEqual((await holdsOf(borrow.id)).map((h) => [h.status, h.reason]), [["RELEASED", "deposit_timeout"]]);

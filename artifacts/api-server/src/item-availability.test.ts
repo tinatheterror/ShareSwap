@@ -5,11 +5,10 @@ import { db, itemRequests, items, messages, notifications, pool, requestLifecycl
 import app from "./app.js";
 import { hashPassword } from "./auth.js";
 import { registerRoutes } from "./routes/routes.js";
+import { enterHandoffCode } from "./handoff-test-helpers.js";
 import { ensureJobSwitchesTable, ensureScheduledJobRunsTable } from "./startup-migrations.js";
 import { ITEM_NO_LONGER_AVAILABLE_CODE, ITEM_NO_LONGER_AVAILABLE_MESSAGE, declineRequestsForGoneItems, involvedItemIds } from "./item-availability.js";
 
-// The one-sided extras are off by default (handoff-flags.ts). This file tests them, so it switches them on, as an operator would.
-for (const name of ["HANDOFF_AUTO_CONFIRM", "HANDOFF_FLAGGED", "HANDOFF_ONE_SIDED_DENY_WAIT", "HANDOFF_AUTO_CONFIRM_DISPUTE_WINDOW", "HANDOFF_REMINDER_2H", "HANDOFF_REMINDER_12H"]) process.env[name] = "on";
 
 // When a gift or a swap completes, every other pending request for the items involved is declined with "This item is no
 // longer available."; and nothing can be accepted for an item that has been given away or swapped.
@@ -89,14 +88,6 @@ const clearCooldowns = () => pool.query("DELETE FROM swap_cooldowns WHERE user_i
 const notesFor = (userId: number, requestId: number) =>
   db.select().from(notifications).where(and(eq(notifications.userId, userId), eq(notifications.requestId, requestId)));
 
-/** The server's own handoff sweep, with its real rewards and clean-up, run live (it is captured from the app's scheduled-job hook). */
-let handoffSweep: ((mode: "off" | "dry-run" | "live", log: (line: string) => void, scope?: { onlyRequestIds?: number[] }) => Promise<unknown>) | null = null;
-/** Scoped to the request under test, so it never advances another test file's rows. */
-async function runLiveSweep(requestId: number) {
-  assert.ok(handoffSweep, "the app handed over its handoff sweep");
-  await handoffSweep("live", () => {}, { onlyRequestIds: [requestId] });
-}
-
 /** The request goes from pending to ACCEPTED through the route, so its PIN exists. */
 async function accepted(id: number) {
   await clearCooldowns();
@@ -114,7 +105,7 @@ before(async () => {
   ]).returning({ id: users.id });
   [ownerId, aliceId, bobId] = [o.id, a.id, b.id];
   userIds.push(o.id, a.id, b.id);
-  const server = registerRoutes(app, { startBackgroundJobs: false, onScheduledJobs: (jobs: any) => { handoffSweep = jobs.runHandoffSweep; } });
+  const server = registerRoutes(app, { startBackgroundJobs: false });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   assert(address && typeof address !== "string");
@@ -168,8 +159,7 @@ test("a completed gift declines every other pending request for the item, with t
   const elsewhere = await request(other.id, bobId, "GIFT");
   await accepted(winning);
 
-  assert.equal((await owner.post(`/api/requests/${winning}/handoff`, { confirmedBy: "owner" })).status, 200);
-  assert.equal((await alice.post(`/api/requests/${winning}/handoff`, { confirmedBy: "borrower" })).status, 200);
+  assert.equal((await enterHandoffCode(alice, winning)).status, 200);
   assert.equal(await statusOf(winning), "COMPLETED");
 
   assert.equal(await statusOf(asGift), "DECLINED");
@@ -199,14 +189,12 @@ test("a gift confirmed with the code declines the others too", async () => {
   assert.equal((await notesFor(bobId, loser)).find((n) => n.type === "request_declined")?.message, ITEM_NO_LONGER_AVAILABLE_MESSAGE);
 });
 
-test("a gift the sweep confirms for a silent receiver declines the others too", async () => {
+test("a gift the receiver confirms with the code declines the others too", async () => {
   const gift = await newItem(ownerId);
   const winning = await request(gift.id, aliceId, "GIFT");
   const loser = await request(gift.id, bobId, "GIFT");
   await accepted(winning);
-  assert.equal((await owner.post(`/api/requests/${winning}/handoff`, { confirmedBy: "owner" })).status, 200);
-  await db.update(itemRequests).set({ handoffConfirmDeadline: new Date(Date.now() - 3_600_000) }).where(eq(itemRequests.id, winning));
-  await runLiveSweep(winning);
+  assert.equal((await enterHandoffCode(alice, winning)).status, 200);
   assert.equal(await statusOf(winning), "COMPLETED");
   assert.equal(await statusOf(loser), "DECLINED");
 });
@@ -229,8 +217,7 @@ test("a completed swap declines the other requests for the items on BOTH sides, 
   const unrelated = await request((await newItem(ownerId)).id, bobId, "GIFT");
   await accepted(winning);
 
-  assert.equal((await owner.post(`/api/requests/${winning}/handoff`, { confirmedBy: "owner" })).status, 200);
-  assert.equal((await alice.post(`/api/requests/${winning}/handoff`, { confirmedBy: "borrower" })).status, 200);
+  assert.equal((await enterHandoffCode(alice, winning)).status, 200);
   assert.equal(await statusOf(winning), "COMPLETED");
 
   for (const id of [forOwnersItem, forAlicesItem, aliceOffersTheSameItemElsewhere]) assert.equal(await statusOf(id), "DECLINED", `request ${id}`);
@@ -239,22 +226,13 @@ test("a completed swap declines the other requests for the items on BOTH sides, 
   assert.equal((await notesFor(aliceId, aliceOffersTheSameItemElsewhere)).find((n) => n.type === "request_declined")?.message, ITEM_NO_LONGER_AVAILABLE_MESSAGE);
 });
 
-test("a swap confirmed with the code, or by the sweep, declines the others too", async () => {
+test("a swap confirmed with the code declines the others too", async () => {
   const viaPin = await swapPair();
   const pinLoser = await request(viaPin.ownerItem.id, bobId, "BORROW");
   await accepted(viaPin.winning);
   const [row] = await db.select({ pin: itemRequests.handoffPin }).from(itemRequests).where(eq(itemRequests.id, viaPin.winning));
   assert.equal((await alice.post(`/api/requests/${viaPin.winning}/verify-pin`, { pin: row.pin })).status, 200);
   assert.equal(await statusOf(pinLoser), "DECLINED");
-
-  const viaSweep = await swapPair();
-  const sweepLoser = await request(viaSweep.aliceItem.id, bobId, "GIFT");
-  await accepted(viaSweep.winning);
-  assert.equal((await owner.post(`/api/requests/${viaSweep.winning}/handoff`, { confirmedBy: "owner" })).status, 200);
-  await db.update(itemRequests).set({ handoffConfirmDeadline: new Date(Date.now() - 3_600_000) }).where(eq(itemRequests.id, viaSweep.winning));
-  await runLiveSweep(viaSweep.winning);
-  assert.equal(await statusOf(viaSweep.winning), "COMPLETED");
-  assert.equal(await statusOf(sweepLoser), "DECLINED");
 });
 
 test("a swap that has only been accepted declines nothing: the others are declined when it completes, not before", async () => {
@@ -271,8 +249,7 @@ test("a request for an item that has been given away cannot be accepted", async 
   const gift = await newItem(ownerId);
   const winning = await request(gift.id, aliceId, "GIFT");
   await accepted(winning);
-  assert.equal((await owner.post(`/api/requests/${winning}/handoff`, { confirmedBy: "owner" })).status, 200);
-  assert.equal((await alice.post(`/api/requests/${winning}/handoff`, { confirmedBy: "borrower" })).status, 200);
+  assert.equal((await enterHandoffCode(alice, winning)).status, 200);
 
   // A request that got in after it was given away (or one the clean-up above missed).
   const late = await request(gift.id, bobId, "GIFT");
@@ -292,8 +269,7 @@ test("a request for an item that has been given away cannot be accepted", async 
 test("a request for an item that has been swapped cannot be accepted, whichever side's item it is, nor can a swap that offers one", async () => {
   const { ownerItem, aliceItem, winning } = await swapPair();
   await accepted(winning);
-  assert.equal((await owner.post(`/api/requests/${winning}/handoff`, { confirmedBy: "owner" })).status, 200);
-  assert.equal((await alice.post(`/api/requests/${winning}/handoff`, { confirmedBy: "borrower" })).status, 200);
+  assert.equal((await enterHandoffCode(alice, winning)).status, 200);
 
   const onOwnersItem = await request(ownerItem.id, bobId, "BORROW");
   const offersGoneItem = await request((await newItem(ownerId)).id, aliceId, "SWAP", { swapOfferedItemIds: [aliceItem.id] });

@@ -7,8 +7,6 @@ import { hashPassword } from "./auth.js";
 import { registerRoutes } from "./routes/routes.js";
 import { ensureJobSwitchesTable, ensureScheduledJobRunsTable } from "./startup-migrations.js";
 
-// The one-sided extras are off by default (handoff-flags.ts). This file tests them, so it switches them on, as an operator would.
-for (const name of ["HANDOFF_AUTO_CONFIRM", "HANDOFF_FLAGGED", "HANDOFF_ONE_SIDED_DENY_WAIT", "HANDOFF_AUTO_CONFIRM_DISPUTE_WINDOW", "HANDOFF_REMINDER_2H", "HANDOFF_REMINDER_12H"]) process.env[name] = "on";
 
 // POST /api/requests/check-handoff-deadlines reads the same job switch as the server timer
 // ("handoff-deadlines": a job_switches row, else HANDOFF_DEADLINE_SWEEP_MODE, else dry-run) and only
@@ -28,7 +26,7 @@ let accountCount = 0;
 const previousEnv = process.env.HANDOFF_DEADLINE_SWEEP_MODE;
 
 // The seeded requests, by scenario and type.
-const ids = {} as Record<"late" | "silent" | "nudge", Record<"BORROW" | "SWAP", number>>;
+const ids = {} as Record<"late" | "silent" | "nudge" | "unpaid", Record<"BORROW" | "SWAP", number>>;
 
 class Client {
   private cookies = new Map<string, string>();
@@ -105,7 +103,7 @@ async function seedRequest(requestType: "BORROW" | "SWAP", fields: Partial<typeo
 
 async function seedAll() {
   for (const type of ["BORROW", "SWAP"] as const) {
-    // Owner confirmed, borrower silent, deadline an hour ago: the sweep would auto-confirm it.
+    // Owner confirmed, borrower silent, deadline an hour ago: nothing auto-confirms it any more (a handoff is confirmed by the code alone).
     const late = await seedRequest(type, {
       ownerConfirmedHandoff: true, ownerConfirmedHandoffAt: new Date(Date.now() - 30 * HOUR), handoffConfirmDeadline: new Date(Date.now() - HOUR),
     });
@@ -115,6 +113,12 @@ async function seedAll() {
     const nudge = await seedRequest(type, {
       ownerConfirmedHandoff: true, ownerConfirmedHandoffAt: new Date(Date.now() - 15 * 60_000), handoffConfirmDeadline: new Date(Date.now() + 12 * HOUR),
     });
+    // An accepted request whose in-app deposit nobody paid for 49 hours: the deposit timeout cancels it (borrows and rentals only).
+    if (type === "BORROW") {
+      (ids.unpaid ??= {} as any)[type] = await seedRequest(type, {
+        status: "ACCEPTED", depositMethod: "in_app", acceptedAt: new Date(Date.now() - 49 * HOUR), startDate: new Date(Date.now() + 24 * HOUR),
+      });
+    }
     (ids.late ??= {} as any)[type] = late;
     (ids.silent ??= {} as any)[type] = silent;
     (ids.nudge ??= {} as any)[type] = nudge;
@@ -192,8 +196,10 @@ after(async () => {
 test("with no switch row and no environment mode the endpoint is a dry run: it reports, and changes nothing", async () => {
   const body = await callEndpoint();
   assert.equal(body.mode, "dry-run");
-  assert.deepEqual([body.autoAdvancedCount, body.flaggedCount, body.depositExpiredCount, body.bothSilentCount], [0, 0, 0, 0]);
-  assert.ok((body.wouldChangeCount as number) >= 1, "the BORROW past its deadline is reported");
+  assert.equal(body.depositExpiredCount, 0);
+  assert.equal("bothSilentCount" in body, false);
+  assert.ok((body.wouldChangeCount as number) >= 1, "the unpaid BORROW deposit is reported");
+  assert.equal((await state(ids.unpaid.BORROW)).status, "ACCEPTED");
   await untouched("BORROW");
   await untouched("SWAP");
 });
@@ -220,26 +226,26 @@ test("an off switch row (or an off environment mode) makes the endpoint do nothi
   await untouched("BORROW");
 });
 
-test("live: handoffs advance, are cancelled when both are silent and get their reminder; a SWAP is auto-confirmed like a BORROW", async () => {
+test("live: an unpaid deposit is cancelled; nothing nudges, cancels or auto-confirms a request waiting on a confirmation", async () => {
   await setSwitch("live");
   const body = await callEndpoint();
   assert.equal(body.mode, "live");
-  assert.ok((body.autoAdvancedCount as number) >= 1);
-  assert.ok((body.bothSilentCount as number) >= 1);
+  assert.ok((body.depositExpiredCount as number) >= 1);
+  for (const gone of ["bothSilentCount", "autoAdvancedCount", "flaggedCount"]) assert.equal(gone in body, false, gone);
 
-  assert.equal((await state(ids.late.BORROW)).status, "IN_PROGRESS");
-  assert.equal((await state(ids.silent.BORROW)).status, "CANCELLED");
-  assert.deepEqual(await state(ids.nudge.BORROW), { status: "AWAITING_HANDOFF_CONFIRM", level: 1 });
-  assert.equal(await systemMessages(ids.nudge.BORROW), 1);
-
-  assert.equal((await state(ids.late.SWAP)).status, "COMPLETED", "a swap one person confirmed is completed when the other stays silent");
-  assert.equal((await state(ids.silent.SWAP)).status, "CANCELLED", "neither side confirmed and the start passed: cancelled, as for a BORROW");
-  assert.deepEqual(await state(ids.nudge.SWAP), { status: "AWAITING_HANDOFF_CONFIRM", level: 1 });
+  assert.equal((await state(ids.unpaid.BORROW)).status, "CANCELLED");
+  for (const type of ["BORROW", "SWAP"] as const) {
+    assert.deepEqual(await state(ids.late[type]), { status: "AWAITING_HANDOFF_CONFIRM", level: 0 }, `${type}: owner confirmed, borrower silent: left alone`);
+    assert.deepEqual(await state(ids.silent[type]), { status: "AWAITING_HANDOFF_CONFIRM", level: 0 }, `${type}: both silent: left alone, no cancel`);
+    assert.deepEqual(await state(ids.nudge[type]), { status: "AWAITING_HANDOFF_CONFIRM", level: 0 }, `${type}: no reminder is sent`);
+    for (const scenario of ["late", "silent", "nudge"] as const) assert.equal(await systemMessages(ids[scenario][type]), 0, `${type} ${scenario}: no message`);
+  }
 });
 
 test("an environment live mode applies when there is no switch row", async () => {
   process.env.HANDOFF_DEADLINE_SWEEP_MODE = "live";
   assert.equal((await callEndpoint()).mode, "live");
-  assert.equal((await state(ids.late.BORROW)).status, "IN_PROGRESS");
-  assert.equal((await state(ids.late.SWAP)).status, "COMPLETED");
+  assert.equal((await state(ids.unpaid.BORROW)).status, "CANCELLED");
+  assert.equal((await state(ids.late.BORROW)).status, "AWAITING_HANDOFF_CONFIRM");
+  assert.equal((await state(ids.late.SWAP)).status, "AWAITING_HANDOFF_CONFIRM");
 });

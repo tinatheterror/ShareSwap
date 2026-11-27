@@ -8,8 +8,6 @@ import {
   ArrowLeftRight,
   AlertTriangle,
   Flag,
-  Handshake,
-  CheckSquare,
   Shield,
   LogOut,
   Menu,
@@ -23,10 +21,8 @@ const NAV = [
   { href: "/admin/users", label: "Users", icon: Users },
   { href: "/admin/items", label: "Items", icon: Package },
   { href: "/admin/transactions", label: "Transactions", icon: ArrowLeftRight },
-  { href: "/admin/handoff-disputes", label: "Handoff disputes", icon: Handshake },
   { href: "/admin/disputes", label: "Disputes", icon: AlertTriangle },
   { href: "/admin/reports", label: "Reports", icon: Flag },
-  { href: "/admin/verify-items", label: "Verify Items", icon: CheckSquare },
 ];
 
 export function AdminLayout({ children }: { children: React.ReactNode }) {

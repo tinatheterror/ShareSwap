@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { eq, inArray } from "drizzle-orm";
 import { db, itemRequests, items, messages, notifications, pool, reputationActivities, requestRefunds, userBlocks, users } from "@workspace/db";
-import { BLOCKED_CANCEL_REASON, cancelBorrowRentRequest, PENALTY_ACK_REQUIRED_CODE } from "./cancel-service.js";
+import { BLOCKED_CANCEL_REASON, cancelBorrowRentRequest } from "./cancel-service.js";
 import { fakeStripe } from "./test-fixtures/fake-stripe.js";
 
-// After a block either person can cancel before the handoff with everything given back and no penalty. Without a block the
-// same cancel needs the penalty acknowledged. After the handoff the block changes nothing.
+// After a block either person can cancel before the handoff with everything given back, the processing fee included. Without a block
+// only the requester forfeits the fee (and nobody is penalised). After the handoff the block changes nothing.
 
 const NOW = new Date("2026-10-03T19:00:00.000Z");
 const UNIQUE = `block-cancel-${Date.now()}`;
@@ -65,14 +65,37 @@ after(async () => {
   await pool.end();
 });
 
-test("without a block, cancelling over a held deposit needs the penalty acknowledged", async () => {
+test("without a block, cancelling over a held deposit is free of penalty and needs no acknowledgment", async () => {
   const owner = await newUser("owner");
   const borrower = await newUser("borrower");
   const id = await heldRequest(owner, borrower);
+  const scoreBefore = await trust(borrower);
   const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, deps(), NOW);
-  assert.equal(result.status, 409);
-  assert.equal((result.body as { code: string }).code, PENALTY_ACK_REQUIRED_CODE);
-  assert.equal((await load(id)).status, "DEPOSIT_CONFIRMED");
+  assert.equal(result.status, 200);
+  assert.equal((await load(id)).status, "CANCELLED");
+  assert.equal(await trust(borrower), scoreBefore);
+});
+
+test("a refundable charge: the borrower forfeits the processing fee, unless a block lies between them (then the whole payment is refunded)", async () => {
+  const charged = { depositMode: "refundable_charge", depositStatus: "held", depositPaymentIntentId: "pi_refundable" } as const;
+  const intents = { pi_refundable: { amount: 4515, metadata: { depositAmount: "42", processingFee: "3.15" } } };
+  const run = async (blocked: boolean) => {
+    const owner = await newUser("owner");
+    const borrower = await newUser("borrower");
+    const id = await heldRequest(owner, borrower, charged);
+    if (blocked) await block(owner, borrower);
+    const stripe = fakeStripe({ intents });
+    stripe.intentStatus.set("pi_refundable", "succeeded");
+    const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, { stripe: stripe.client as any }, NOW);
+    assert.equal(result.status, 200);
+    return { refunds: stripe.calls.refunds.map((c) => c.params), outcome: result.body.outcome as { processingFeeKept: number | null } };
+  };
+  const free = await run(false);
+  assert.deepEqual(free.refunds, [{ payment_intent: "pi_refundable", amount: 4200 }]);
+  assert.equal(free.outcome.processingFeeKept, 3.15);
+  const blocked = await run(true);
+  assert.deepEqual(blocked.refunds, [{ payment_intent: "pi_refundable" }]);
+  assert.equal(blocked.outcome.processingFeeKept, null);
 });
 
 test("after a block either person cancels over a held deposit with no penalty, whichever of them pressed block", async () => {
@@ -112,12 +135,16 @@ test("a block changes nothing once the item may have changed hands", async () =>
   assert.equal((await load(id)).status, "HANDOFF_CONFIRMED");
 });
 
-test("a block between other people does not exempt this cancel", async () => {
+test("a block between other people changes nothing: the borrower still forfeits the processing fee of a refundable charge", async () => {
   const owner = await newUser("owner");
   const borrower = await newUser("borrower");
   const stranger = await newUser("stranger");
-  const id = await heldRequest(owner, borrower);
+  const id = await heldRequest(owner, borrower, { depositMode: "refundable_charge", depositStatus: "held", depositPaymentIntentId: "pi_refundable" });
   await block(owner, stranger);
-  const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, deps(), NOW);
-  assert.equal(result.status, 409);
+  const stripe = fakeStripe({ intents: { pi_refundable: { amount: 4515, metadata: { depositAmount: "42", processingFee: "3.15" } } } });
+  stripe.intentStatus.set("pi_refundable", "succeeded");
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, { stripe: stripe.client as any }, NOW);
+  assert.equal(result.status, 200);
+  assert.deepEqual(stripe.calls.refunds.map((c) => c.params), [{ payment_intent: "pi_refundable", amount: 4200 }]);
+  assert.notEqual((await load(id)).cancelReason, BLOCKED_CANCEL_REASON);
 });

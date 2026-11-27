@@ -18,7 +18,7 @@ export interface FakeStripeOptions {
   /** Fee (cents) Stripe hands back on a refund, keyed by refund id (re_1, re_2, ...). */
   returnedFees?: Record<string, number>;
   /** A charged payment: what retrieve reports (amount, status via intentStatus, refunded cents, livemode). */
-  intents?: Record<string, { amount: number; refunded?: number; livemode?: boolean }>;
+  intents?: Record<string, { amount: number; refunded?: number; livemode?: boolean; metadata?: Record<string, string> }>;
   /** Make reading the balance transaction fail. */
   failFeeRead?: () => boolean;
   /** Refund ids are `${refundIdPrefix}${n}`. Give each test its own: the ledger keeps refund ids unique. */
@@ -45,6 +45,7 @@ export function fakeStripe(options: FakeStripeOptions = {}) {
           base.amount = known.amount;
           base.amount_received = base.status === "succeeded" ? known.amount : 0;
           base.livemode = known.livemode ?? false;
+          if (known.metadata) base.metadata = known.metadata;
           base.latest_charge = { id: `ch_for_${id}`, amount: known.amount, amount_refunded: known.refunded ?? 0 };
         }
         const charge = options.charges?.[id];
@@ -74,7 +75,8 @@ export function fakeStripe(options: FakeStripeOptions = {}) {
         if (options.failRefund?.()) throw new Error("stripe unavailable");
         calls.refunds.push({ params, options: opts });
         const target = String(params.payment_intent ?? params.charge);
-        return { id: `${options.refundIdPrefix ?? "re_"}${calls.refunds.length}`, amount: options.refundAmounts?.[target] };
+        // A refund that names an amount (a partial one) reports exactly that; otherwise the whole amount the test configured.
+        return { id: `${options.refundIdPrefix ?? "re_"}${calls.refunds.length}`, amount: typeof params.amount === "number" ? params.amount : options.refundAmounts?.[target] };
       },
       retrieve: async (id: string) => ({
         id,

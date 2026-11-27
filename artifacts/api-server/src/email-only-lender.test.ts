@@ -5,6 +5,7 @@ import express from "express";
 import { eq, inArray } from "drizzle-orm";
 import { db, itemRequests, items, pool, users, verifications } from "@workspace/db";
 import { hashPassword } from "./auth.js";
+import { enterHandoffCode } from "./handoff-test-helpers.js";
 import { registerRoutes } from "./routes/routes.js";
 import { ensureCancellationRecord, ensureJobSwitchesTable, ensureScheduledJobRunsTable } from "./startup-migrations.js";
 import { fakeStripe } from "./test-fixtures/fake-stripe.js";
@@ -156,9 +157,9 @@ test("an email-only lender accepts a borrow, confirms the handoff and confirms t
   const accepted = await owner.patch(`/api/requests/${id}`, { status: "ACCEPTED" });
   assert.equal(accepted.status, 200, await accepted.clone().text());
 
-  const ownerHandoff = await owner.post(`/api/requests/${id}/handoff`, { confirmedBy: "owner" });
-  assert.equal(ownerHandoff.status, 200, await ownerHandoff.clone().text());
-  const borrowerHandoff = await borrower.post(`/api/requests/${id}/handoff`, { confirmedBy: "borrower" });
+  // The test dates are fixed in the past; the code lives until the handoff cutoff, so give it time.
+  await db.update(itemRequests).set({ pinExpiresAt: new Date(Date.now() + 24 * 3_600_000) }).where(eq(itemRequests.id, id));
+  const borrowerHandoff = await enterHandoffCode(borrower, id);
   assert.equal(borrowerHandoff.status, 200, await borrowerHandoff.clone().text());
 
   const returned = await borrower.post(`/api/requests/${id}/return`, {});

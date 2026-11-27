@@ -149,7 +149,7 @@ test("the reason defaults to user_requested, and the deposit state is read from 
   assert.equal((await load(inPerson)).cancelledBy, owner);
 });
 
-test("a penalized cancel records the penalty and the deposit state it was read from", async () => {
+test("a cancel over a placed deposit records the deposit state it was read from, and never a penalty", async () => {
   const owner = await newUser("owner");
   const borrower = await newUser("borrower");
   const hold = await newRequest(owner, borrower, withHold());
@@ -157,36 +157,36 @@ test("a penalized cancel records the penalty and the deposit state it was read f
   const stripe = fakeStripe();
   stripe.intentStatus.set("pi_refundable", "succeeded");
 
-  await cancelBorrowRentRequest({ requestId: hold, actorId: borrower, acknowledgePenalty: 5, reason: "changed_plans" }, cancelDeps(stripe), NOW);
-  await cancelBorrowRentRequest({ requestId: refundable, actorId: owner, acknowledgePenalty: 5 }, cancelDeps(stripe), NOW);
+  await cancelBorrowRentRequest({ requestId: hold, actorId: borrower, reason: "changed_plans" }, cancelDeps(stripe), NOW);
+  await cancelBorrowRentRequest({ requestId: refundable, actorId: owner }, cancelDeps(stripe), NOW);
 
   assert.deepEqual(record(await load(hold)), {
     ...emptyRecord, cancelledAt: NOW.toISOString(), cancelledBy: borrower, cancelledFromStatus: "DEPOSIT_CONFIRMED",
-    cancelReason: "changed_plans", cancelledWithPenalty: true, cancelDepositState: "authorized",
+    cancelReason: "changed_plans", cancelledWithPenalty: false, cancelDepositState: "authorized",
   });
   assert.deepEqual(record(await load(refundable)), {
     ...emptyRecord, cancelledAt: NOW.toISOString(), cancelledBy: owner, cancelledFromStatus: "DEPOSIT_CONFIRMED",
-    cancelReason: "user_requested", cancelledWithPenalty: true, cancelDepositState: "charged",
+    cancelReason: "user_requested", cancelledWithPenalty: false, cancelDepositState: "charged",
   });
 });
 
-test("nothing is recorded when the cancel is challenged or the Stripe call fails; the first record is never overwritten", async () => {
+test("nothing is recorded when the Stripe call fails; the first record is never overwritten", async () => {
   const owner = await newUser("owner");
   const borrower = await newUser("borrower");
   const id = await newRequest(owner, borrower, withHold());
   let down = true;
   const stripe = fakeStripe({ failCancel: () => down });
 
-  await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, cancelDeps(stripe), NOW); // 409
-  await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, cancelDeps(stripe), NOW); // 502
+  await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, cancelDeps(stripe), NOW); // 502
+  await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, cancelDeps(stripe), NOW); // 502
   assert.deepEqual(record(await load(id)), emptyRecord);
   assert.deepEqual(await ledger(id), []);
 
   down = false;
   const first = new Date("2026-10-03T20:00:00.000Z");
-  await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, cancelDeps(stripe), first);
+  await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, cancelDeps(stripe), first);
   const later = new Date("2026-10-04T20:00:00.000Z");
-  const again = await cancelBorrowRentRequest({ requestId: id, actorId: owner, acknowledgePenalty: 5, reason: "other" }, cancelDeps(stripe), later);
+  const again = await cancelBorrowRentRequest({ requestId: id, actorId: owner, reason: "other" }, cancelDeps(stripe), later);
 
   const row = record(await load(id));
   assert.equal(row.cancelledAt, first.toISOString());
@@ -249,7 +249,7 @@ test("a cancel records each refund and release; a card refund records the fee St
     charges: { pi_platform_fee: { amount: 350, fee: 40 } },
   });
 
-  await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, cancelDeps(stripe), NOW);
+  await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, cancelDeps(stripe), NOW);
 
   const rows = await ledger(id);
   assert.deepEqual(
@@ -274,7 +274,7 @@ test("every ledger row carries the request's own currency: USD for a request cha
   stripe.intentStatus.set("pi_refundable_usd", "succeeded");
 
   for (const id of [usd, cad, refundable]) {
-    await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, cancelDeps(stripe), NOW);
+    await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, cancelDeps(stripe), NOW);
   }
 
   assert.deepEqual((await ledger(usd)).map((r) => [r.kind, r.currency]), [["platform_fee_refund", "usd"], ["deposit_hold_release", "usd"]]);
@@ -296,7 +296,7 @@ test("the fee is prorated to the refunded share and reduced by any fee Stripe ha
     returnedFees: { [`${prefix}2`]: 10 },
   });
 
-  await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, cancelDeps(stripe), NOW);
+  await cancelBorrowRentRequest({ requestId: id, actorId: owner }, cancelDeps(stripe), NOW);
 
   const byKind = Object.fromEntries((await ledger(id)).map((r) => [r.kind, r]));
   // Half of a $10.00 charge whose fee was $1.20: $0.60 kept.
@@ -312,7 +312,7 @@ test("a refundable-charge deposit is a deposit_refund row with its fee", async (
   const stripe = ledgerStripe({ refundAmounts: { pi_refundable: 4200 }, charges: { pi_refundable: { amount: 4200, fee: 151 } } });
   stripe.intentStatus.set("pi_refundable", "succeeded");
 
-  await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, cancelDeps(stripe), NOW);
+  await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, cancelDeps(stripe), NOW);
 
   const [row] = await ledger(id);
   assert.deepEqual([row.kind, row.amountCents, row.chargeFeeCents, row.absorbedFeeCents, row.stripeRefundId], ["deposit_refund", 4200, 151, 151, `${stripe.prefix}1`]);
@@ -324,7 +324,7 @@ test("if Stripe's fee cannot be read the refund still goes through and the absor
   const id = await newRequest(owner, borrower, withHold({ platformFeeChargeId: "pi_platform_fee" }));
   const stripe = ledgerStripe({ refundAmounts: { pi_platform_fee: 350 }, charges: { pi_platform_fee: { amount: 350, fee: 40 } }, failFeeRead: () => true });
 
-  const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower, acknowledgePenalty: 5 }, cancelDeps(stripe), NOW);
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, cancelDeps(stripe), NOW);
 
   assert.equal(result.status, 200);
   const fee = (await ledger(id)).find((r) => r.kind === "platform_fee_refund")!;
@@ -336,7 +336,7 @@ test("a waived-fee cancel and a free cancel write no card refund rows; a failed 
   const borrower = await newUser("borrower");
   const waived = await newRequest(owner, borrower, withHold({ platformFeeChargeId: null }));
   const free = await newRequest(owner, borrower);
-  await cancelBorrowRentRequest({ requestId: waived, actorId: borrower, acknowledgePenalty: 5 }, cancelDeps(fakeStripe()), NOW);
+  await cancelBorrowRentRequest({ requestId: waived, actorId: borrower }, cancelDeps(fakeStripe()), NOW);
   await cancelBorrowRentRequest({ requestId: free, actorId: borrower }, cancelDeps(fakeStripe()), NOW);
   assert.deepEqual((await ledger(waived)).map((r) => r.kind), ["deposit_hold_release"]);
   assert.deepEqual(await ledger(free), []);
@@ -344,11 +344,11 @@ test("a waived-fee cancel and a free cancel write no card refund rows; a failed 
   const retry = await newRequest(owner, borrower, withHold({ platformFeeChargeId: "pi_platform_fee" }));
   let down = true;
   const stripe = ledgerStripe({ failCancel: () => down, refundAmounts: { pi_platform_fee: 350 } });
-  await cancelBorrowRentRequest({ requestId: retry, actorId: borrower, acknowledgePenalty: 5 }, cancelDeps(stripe), NOW);
+  await cancelBorrowRentRequest({ requestId: retry, actorId: borrower }, cancelDeps(stripe), NOW);
   assert.deepEqual(await ledger(retry), []);
   down = false;
-  await cancelBorrowRentRequest({ requestId: retry, actorId: borrower, acknowledgePenalty: 5 }, cancelDeps(stripe), NOW);
-  await cancelBorrowRentRequest({ requestId: retry, actorId: borrower, acknowledgePenalty: 5 }, cancelDeps(stripe), NOW); // double cancel
+  await cancelBorrowRentRequest({ requestId: retry, actorId: borrower }, cancelDeps(stripe), NOW);
+  await cancelBorrowRentRequest({ requestId: retry, actorId: borrower }, cancelDeps(stripe), NOW); // double cancel
   assert.deepEqual((await ledger(retry)).map((r) => r.kind), ["platform_fee_refund", "deposit_hold_release"]);
 });
 
@@ -377,7 +377,7 @@ test("the monthly query totals the absorbed fee by month and trigger", async () 
   const borrower = await newUser("borrower");
   const id = await newRequest(owner, borrower, withHold({ platformFeeChargeId: "pi_platform_fee" }));
   await cancelBorrowRentRequest(
-    { requestId: id, actorId: borrower, acknowledgePenalty: 5 },
+    { requestId: id, actorId: borrower },
     cancelDeps(ledgerStripe({ refundAmounts: { pi_platform_fee: 350 }, charges: { pi_platform_fee: { amount: 350, fee: 40 } } })),
     NOW,
   );

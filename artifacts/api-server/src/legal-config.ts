@@ -2,7 +2,7 @@
  * Which text people have agreed to. Bump TERMS_VERSION when the Terms of Service or the Community Guidelines change in a
  * way that matters: everyone is then asked to accept again before they continue (see POST /api/account/accept-terms).
  */
-export const TERMS_VERSION = "2026-11-02";
+export const TERMS_VERSION = "2026-11-27";
 
 export const DEFAULT_SUPPORT_EMAIL = "support@shareswap.app";
 

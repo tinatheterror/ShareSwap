@@ -306,7 +306,7 @@ test("a previous hold awaiting cancellation is released too, each with its own k
   assert.equal((await load(id)).depositPreviousPaymentIntentId, null);
 });
 
-test("a refundable-charge deposit is refunded, never captured or cancelled", async () => {
+test("a refundable-charge deposit is refunded in full (the processing fee included: nobody can tell who did not show), never captured or cancelled", async () => {
   const { id } = await newRequest({
     status: "DEPOSIT_CONFIRMED",
     depositPaymentIntentId: "pi_refundable",
@@ -321,7 +321,7 @@ test("a refundable-charge deposit is refunded, never captured or cancelled", asy
   assert.equal(outcome.status, "expired");
   assert.deepEqual(stripe.calls.capture, []);
   assert.deepEqual(stripe.calls.cancel, []);
-  assert.deepEqual(stripe.calls.refunds.map((r) => r.params), [{ payment_intent: "pi_refundable" }]);
+  assert.deepEqual(stripe.calls.refunds.map((r) => r.params), [{ payment_intent: "pi_refundable" }], "no amount: the whole payment, fee included");
   assert.match((await chat(id)).map((m) => m.content).join("\n"), /Deposit refunded\. It may take 5–10 business days/);
 });
 
@@ -373,6 +373,37 @@ test("a rental fee charged up front is refunded in full and the held payout is v
 
   const borrowerNote = (await notes(id, "request_expired")).find((n) => n.userId === borrowerId)!;
   assert.match(borrowerNote.message, /rental fee has been refunded in full/);
+});
+
+test("a RENT whose deposit was charged is one payment of deposit + rental + fee: expiry refunds the whole payment, the fee included, and voids the payout", async () => {
+  await db.update(users).set({ pendingRentalBalance: "9.50" }).where(eq(users.id, ownerId));
+  const { id } = await newRequest({
+    requestType: "RENT",
+    status: "DEPOSIT_CONFIRMED",
+    depositPaymentIntentId: "pi_combined",
+    depositStatus: "authorized",
+    depositMode: "refundable_charge",
+    trustDepositAmount: "30.00",
+    rentalAmount: "10.00",
+    rentalProcessingFee: "1.50",
+  });
+  await db.insert(rentalPayouts).values({
+    userId: ownerId, requestId: id, amount: "10.00", rentalAmount: "10.00", netAmount: "9.50", status: "held", stripePaymentIntentId: "pi_combined",
+  });
+  const stripe = fakeStripe();
+  stripe.intentStatus.set("pi_combined", "succeeded");
+
+  const outcome = await expireRequestIfDue(id, stripe.deps, ONE_SECOND_AFTER);
+  assert.equal(outcome.status, "expired");
+
+  // One payment, one refund of all of it (no amount): the payout's payment is the deposit's payment, so it is not refunded a second time.
+  assert.deepEqual(stripe.calls.refunds.map((r) => r.params), [{ payment_intent: "pi_combined" }]);
+  assert.deepEqual(stripe.calls.cancel, []);
+  assert.deepEqual(stripe.calls.capture, []);
+  const [payout] = await db.select().from(rentalPayouts).where(eq(rentalPayouts.requestId, id));
+  assert.equal(payout.status, "cancelled");
+  const [owner] = await db.select({ pending: users.pendingRentalBalance }).from(users).where(eq(users.id, ownerId));
+  assert.equal(Number(owner.pending), 0);
 });
 
 test("a rental fee that is already refunded counts as done", async () => {
@@ -908,7 +939,7 @@ test("sweep: reminds both people once, a few hours before the cutoff", async () 
   assert.equal(first.remindedCount, 1);
   const reminders = await notes(id, "handoff_deadline_reminder");
   assert.deepEqual(reminders.map((n) => n.userId).sort(), [ownerId, borrowerId].sort());
-  assert.equal(reminders[0].message, "Handed off? Confirm by Oct 4, 11:59 PM or it expires.");
+  assert.equal(reminders[0].message, "Enter the code by Oct 4, 11:59 PM or it expires.");
   assert.match(reminders[0].title, /^Hand off soon: /);
   assert.deepEqual(pushes.sort(), [ownerId, borrowerId].sort());
   assert.equal((await load(id)).status, "DEPOSIT_CONFIRMED", "a reminder changes nothing else");

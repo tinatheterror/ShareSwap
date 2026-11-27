@@ -15,7 +15,6 @@ export const BANDS: PricingBands = {
     { minDays: 28, percent: 20, label: "20% off — monthly rate" },
     { minDays: 14, percent: 10, label: "10% off — multi-week" },
   ],
-  processingFeeRate: 0.03,
   trustDepositLevels: [
     { minScore: 500, name: "ShareSwap Champion", discountPercent: 60 },
     { minScore: 300, name: "Community Pillar", discountPercent: 40 },
@@ -34,4 +33,5 @@ export const BANDS: PricingBands = {
     byTier: { "1": 5, "2": 10, "3": 20, "4": 40 },
   },
   borrowRentCap: 2000,
+  borrowDeposit: { maxHeldDays: 4, stripePercent: 0.029, stripeFixed: 0.3, markup: 1.25, roundUpTo: 0.05 },
 };

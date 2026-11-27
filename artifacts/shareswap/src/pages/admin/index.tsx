@@ -94,7 +94,6 @@ export default function AdminDashboardPage() {
                   { href: "/admin/users", label: "Manage users" },
                   { href: "/admin/items", label: "Review items" },
                   { href: "/admin/transactions", label: "Transaction overrides" },
-                  { href: "/admin/verify-items", label: "Verify item conditions" },
                 ].map(({ href, label, badge }) => (
                   <Link key={href} href={href}>
                     <a className="flex items-center justify-between px-3 py-2 rounded-lg hover:bg-gray-50 text-sm text-gray-700 transition-colors">

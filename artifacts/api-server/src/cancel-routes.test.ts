@@ -194,44 +194,36 @@ test("a free cancel is one call with an outcome message; no confirmation step", 
   assert.equal((await load(id)).status, "CANCELLED");
 });
 
-test("with a hold placed: 409 PENALTY_ACK_REQUIRED, then the same call with acknowledgePenalty goes through; a repeat is harmless", async () => {
+test("with a hold placed the cancel is one call, with no 409 and no penalty; a repeat is harmless", async () => {
   stripe.calls.cancel.length = 0;
   stripe.calls.refunds.length = 0;
   const { id } = await newRequest(hold({ platformFeeChargeId: "pi_platform_fee" }));
   const before = (await score(borrowerId))!;
 
-  const challenged = await borrower.post(`/api/requests/${id}/cancel`, {});
-  assert.equal(challenged.status, 409);
-  const challengeBody: any = await challenged.json();
-  assert.equal(challengeBody.code, "PENALTY_ACK_REQUIRED");
-  assert.equal(challengeBody.error, "Cancelling will result in a −5 Trust Score penalty.");
-  assert.deepEqual(challengeBody.penalty, { points: 5, type: "cancel_after_deposit" });
-  assert.equal((await load(id)).status, "DEPOSIT_CONFIRMED");
-  assert.equal(stripe.calls.cancel.length + stripe.calls.refunds.length, 0);
-
-  const done = await borrower.post(`/api/requests/${id}/cancel`, { acknowledgePenalty: 5, reason: "changed_plans" });
+  const done = await borrower.post(`/api/requests/${id}/cancel`, { reason: "changed_plans" });
   assert.equal(done.status, 200);
   const body: any = await done.json();
   assert.deepEqual(body.outcome, {
-    deposit: "hold_released", depositAmount: 42, platformFeeRefunded: 3.5, rentalRefunded: null,
-    penaltyApplied: true, penaltyPoints: 5, newScore: before - 5,
+    deposit: "hold_released", depositAmount: 42, platformFeeRefunded: 3.5, rentalRefunded: null, processingFeeKept: null,
   });
   assert.match(body.message, /^Request cancelled\. Your \$42 deposit hold was released\. You were not charged\. Your \$3\.50 platform fee was refunded\./);
   assert.equal(stripe.calls.capture.length, 0);
 
+  // An old client that still sends the acknowledgment is simply ignored.
   const again = await borrower.post(`/api/requests/${id}/cancel`, { acknowledgePenalty: 5 });
   assert.equal(again.status, 200);
   assert.equal(((await again.json()) as any).alreadyCancelled, true);
-  assert.equal(await score(borrowerId), before - 5);
+  assert.equal(await score(borrowerId), before, "the score never moves");
 });
 
-test("an owner can cancel a BORROW after acceptance through the API, with the same rule", async () => {
+test("an owner can cancel a BORROW after acceptance through the API, with no penalty either", async () => {
   const { id } = await newRequest(hold());
-  assert.equal((await owner.post(`/api/requests/${id}/cancel`, {})).status, 409);
-  const done = await owner.post(`/api/requests/${id}/cancel`, { acknowledgePenalty: 5 });
+  const scoreBefore = await score(ownerId);
+  const done = await owner.post(`/api/requests/${id}/cancel`, {});
   assert.equal(done.status, 200);
-  assert.equal(((await done.json()) as any).outcome.penaltyPoints, 5);
-  assert.equal((await acts(ownerId, id))[0].activityType, "cancel_after_deposit");
+  assert.equal(((await done.json()) as any).outcome.deposit, "hold_released");
+  assert.deepEqual(await acts(ownerId, id), []);
+  assert.equal(await score(ownerId), scoreBefore);
 });
 
 test("withdrawing a PENDING request records itself too: free, no deposit, reason 'withdrawn'", async () => {
@@ -249,11 +241,11 @@ test("withdrawing a PENDING request records itself too: free, no deposit, reason
 
 test("the cancel route writes the record over HTTP too", async () => {
   const { id } = await newRequest(hold());
-  await owner.post(`/api/requests/${id}/cancel`, { acknowledgePenalty: 5, reason: "item_unavailable" });
+  await owner.post(`/api/requests/${id}/cancel`, { reason: "item_unavailable" });
   const row = await load(id);
   assert.deepEqual(
     [row.cancelledBy, row.cancelledFromStatus, row.cancelReason, row.cancelledWithPenalty, row.cancelDepositState],
-    [ownerId, "DEPOSIT_CONFIRMED", "item_unavailable", true, "authorized"],
+    [ownerId, "DEPOSIT_CONFIRMED", "item_unavailable", false, "authorized"],
   );
 });
 

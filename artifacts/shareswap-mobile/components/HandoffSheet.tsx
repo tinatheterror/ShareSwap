@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -27,23 +26,17 @@ interface HandoffSheetProps {
   itemName: string;
   requestType?: string;
   deliveryMethod?: string | null;
-  otherPartyConfirmed?: boolean;
   pinExpiresAt?: string | null;
   pinUsed?: boolean;
-  /**
-   * "Report a problem" (not for gifts). The chat closes this sheet and opens the report form once the close has finished, so no
-   * modal opens while another is still closing. Without it (or with the report switch off) the old "not received" confirmation shows.
-   */
-  onReportProblem?: () => void;
 }
 
-type BorrowerView = "pin" | "manual" | "wrong_pin" | "expired" | "rate_limited";
+/** Said above every handoff code step, to whoever shows the code and whoever enters it. */
+export const CHECK_ITEM_NOTICE = "Check the item carefully. Once you confirm, you accept it as-is.";
+
+type BorrowerView = "pin" | "wrong_pin" | "expired" | "rate_limited";
 
 /** GET /api/requests/:id/handoff-code-state. Until it loads the screens use the server's defaults (code-only). */
 interface HandoffInfo {
-  hideManualConfirm: boolean;
-  reportProblem: boolean;
-  autoConfirm: boolean;
   otherName: string;
   locked: boolean;
   lockedUntil: string | null;
@@ -59,16 +52,13 @@ export function HandoffSheet({
   itemName,
   requestType = "BORROW",
   deliveryMethod,
-  otherPartyConfirmed = false,
   pinExpiresAt,
   pinUsed,
-  onReportProblem,
 }: HandoffSheetProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
 
-  const [showDenyView, setShowDenyView] = useState(false);
   const [pinDigits, setPinDigits] = useState(["", "", "", ""]);
   const [borrowerView, setBorrowerView] = useState<BorrowerView>("pin");
   const [attemptsRemaining, setAttemptsRemaining] = useState<number | null>(null);
@@ -77,9 +67,6 @@ export function HandoffSheet({
   const [ownerPinError, setOwnerPinError] = useState<string | null>(null);
   const [info, setInfo] = useState<HandoffInfo | null>(null);
   const [lockMinutes, setLockMinutes] = useState<number | null>(null);
-  const hideManualConfirm = info?.hideManualConfirm ?? true;
-  const canReport = info?.reportProblem ?? true;
-  const autoConfirm = info?.autoConfirm ?? false;
   const ownerName = info?.otherName || "the owner";
 
   const ref0 = useRef<TextInput>(null);
@@ -91,23 +78,10 @@ export function HandoffSheet({
   const isPinExpired = pinExpiresAt ? new Date(pinExpiresAt) < new Date() : false;
   const isCourier = deliveryMethod === "courier";
 
-  const isRental = requestType === "RENT";
-  const isGift = requestType === "GIFT";
-  const isSwap = requestType === "SWAP";
-  const otherParty = isRental ? "renter" : isGift ? "receiver" : isSwap ? "partner" : "borrower";
-  const OtherParty = otherParty.charAt(0).toUpperCase() + otherParty.slice(1);
-  // A gift has no dispute flow: problems with a gift go through Report user / block in the chat's menu.
-  const showReportLink = !isGift;
-  const openReport = () => {
-    if (canReport && onReportProblem) onReportProblem();
-    else setShowDenyView(true);
-  };
-
   useEffect(() => {
     if (visible) {
       setPinDigits(["", "", "", ""]);
       setBorrowerView(isPinExpired ? "expired" : "pin");
-      setShowDenyView(false);
       setAttemptsRemaining(null);
     }
   }, [visible]);
@@ -188,48 +162,7 @@ export function HandoffSheet({
     },
   });
 
-  const confirmHandoffMutation = useMutation({
-    mutationFn: () =>
-      apiPost(`/api/requests/${requestId}/handoff`, { confirmedBy: userRole }),
-    onSuccess: (data: any) => {
-      markOwnConfirm();
-      invalidate();
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      if (data?.disputeTriggered) {
-        Alert.alert("Dispute opened", "We've paused this transaction while we review.");
-      } else if (data?.bothConfirmed) {
-        Alert.alert("Handoff complete", "Borrow period has started.");
-      }
-      onSuccess();
-    },
-    onError: (err: any) => {
-      Alert.alert("Handoff failed", err?.message || "Failed to confirm handoff. Please try again.");
-    },
-  });
-
-  const denyHandoffMutation = useMutation({
-    // Only the old "not received" confirmation reaches this (the report switch is off). "Report a problem" opens the report form
-    // through onReportProblem and creates nothing until it is submitted.
-    mutationFn: async () => apiPost(`/api/requests/${requestId}/deny-handoff`, {}),
-    onSuccess: (data: any) => {
-      invalidate();
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      if (data?.disputeTriggered) {
-        Alert.alert("Dispute opened", "We've paused this transaction while both sides are reviewed.");
-      } else {
-        Alert.alert("Reported", "The other party has 24 hours to respond, then this will be flagged for review.");
-      }
-      onSuccess();
-    },
-    onError: (err: any) => {
-      Alert.alert("Error", err?.message || "Failed to report issue");
-    },
-  });
-
-  const isProcessing =
-    verifyPinMutation.isPending ||
-    confirmHandoffMutation.isPending ||
-    denyHandoffMutation.isPending;
+  const isProcessing = verifyPinMutation.isPending;
 
   const handleDigitChange = (i: number, val: string) => {
     const digit = val.replace(/\D/g, "").slice(-1);
@@ -254,64 +187,6 @@ export function HandoffSheet({
     setTimeout(() => ref0.current?.focus(), 50);
   };
 
-  // ── Deny view (shared between owner and borrower) ──────────────────────────
-  if (showDenyView) {
-    const isOwnerDeny = userRole === "owner";
-    return (
-      <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-        <Pressable style={ss.backdrop} onPress={onClose} />
-        <View
-          style={[ss.sheet, { backgroundColor: colors.card, paddingBottom: insets.bottom + 24 }]}
-        >
-          <View style={[ss.handle, { backgroundColor: colors.border }]} />
-          <Text style={[ss.title, { color: "#ef4444" }]}>
-            {canReport ? "Report a problem" : isOwnerDeny ? "Item not handed off?" : "Item not received?"}
-          </Text>
-          <Text style={[ss.sub, { color: colors.mutedForeground }]}>
-            {canReport
-              ? "Reporting this will open a dispute."
-              : isOwnerDeny
-              ? otherPartyConfirmed
-                ? `The ${otherParty} already confirmed. Reporting this will open a dispute.`
-                : `The ${otherParty} will have 24 hours to respond.`
-              : otherPartyConfirmed
-              ? "The owner already confirmed. Reporting this will open a dispute."
-              : "The owner will have 24 hours to respond."}
-          </Text>
-          <View style={[ss.warnBox, { backgroundColor: "#fef2f2", borderColor: "#fecaca" }]}>
-            <Text style={{ color: "#991b1b", fontSize: 13 }}>
-              {canReport || otherPartyConfirmed
-                ? "⚠️ This will open a dispute. Both parties must submit proof within 24 hours."
-                : isOwnerDeny
-                ? `We'll notify the ${otherParty} and wait for their response.`
-                : "We'll notify the owner and wait for their response before taking action."}
-            </Text>
-          </View>
-          <View style={ss.btnRow}>
-            <Pressable
-              style={[ss.btn, { flex: 1, borderColor: colors.border }]}
-              onPress={() => setShowDenyView(false)}
-              disabled={isProcessing}
-            >
-              <Text style={[ss.btnTxt, { color: colors.foreground }]}>Go back</Text>
-            </Pressable>
-            <Pressable
-              style={[ss.btn, { flex: 1, backgroundColor: "#ef4444", borderColor: "#ef4444" }]}
-              onPress={() => denyHandoffMutation.mutate()}
-              disabled={isProcessing}
-            >
-              {denyHandoffMutation.isPending ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
-                <Text style={[ss.btnTxt, { color: "#fff" }]}>Report a problem</Text>
-              )}
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
-    );
-  }
-
   // ── OWNER view ─────────────────────────────────────────────────────────────
   if (userRole === "owner") {
     return (
@@ -324,6 +199,9 @@ export function HandoffSheet({
           <View style={ss.titleRow}>
             <Text style={ss.keyIcon}>🔑</Text>
             <Text style={[ss.title, { color: colors.foreground }]}>Handoff code</Text>
+          </View>
+          <View testID="handoff-check-item-notice" style={[ss.warnBox, { backgroundColor: "#fffbeb", borderColor: "#fde68a" }]}>
+            <Text style={{ color: "#92400e", fontSize: 13, textAlign: "center", fontFamily: "Inter_500Medium" }}>{CHECK_ITEM_NOTICE}</Text>
           </View>
           <View style={[ss.ownerCodeBox, { backgroundColor: "#eef2ff", borderColor: "#c7d2fe" }]}>
             {ownerPinLoading ? (
@@ -353,72 +231,6 @@ export function HandoffSheet({
           >
             <Text style={[ss.btnTxt, { color: colors.foreground }]}>Done</Text>
           </Pressable>
-          {showReportLink && (
-            <Pressable onPress={openReport} style={{ marginTop: 8 }}>
-              <Text style={ss.redLink}>{canReport ? "Report a problem" : "Item was not handed off?"}</Text>
-            </Pressable>
-          )}
-        </View>
-      </Modal>
-    );
-  }
-
-  // ── BORROWER manual confirm view ───────────────────────────────────────────
-  if (borrowerView === "manual" && !hideManualConfirm) {
-    return (
-      <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-        <Pressable style={ss.backdrop} onPress={onClose} />
-        <View
-          style={[ss.sheet, { backgroundColor: colors.card, paddingBottom: insets.bottom + 24 }]}
-        >
-          <View style={[ss.handle, { backgroundColor: colors.border }]} />
-          <Text style={[ss.title, { color: colors.foreground }]}>Confirm Item Received</Text>
-          <Text style={[ss.sub, { color: colors.mutedForeground }]}>
-            Confirm you've received {itemName}.
-          </Text>
-          {otherPartyConfirmed && (
-            <View style={ss.coConfirmRow}>
-              <Text style={ss.coConfirmTick}>✓</Text>
-              <Text style={ss.coConfirmText}>
-                Owner has already confirmed. Your confirmation will complete the handoff.
-              </Text>
-            </View>
-          )}
-          <View style={[ss.warnBox, { backgroundColor: "#fffbeb", borderColor: "#fde68a" }]}>
-            <Text style={{ color: "#92400e", fontSize: 13 }}>
-              ⚠ Only confirm once you've physically received the item.
-            </Text>
-          </View>
-          <View style={ss.btnRow}>
-            <Pressable
-              style={[ss.btn, { flex: 1, borderColor: colors.border }]}
-              onPress={() => setBorrowerView("pin")}
-              disabled={isProcessing}
-            >
-              <Text style={[ss.btnTxt, { color: colors.foreground }]}>Back</Text>
-            </Pressable>
-            <Pressable
-              style={[ss.btn, { flex: 1, backgroundColor: "#0d9488", borderColor: "#0d9488" }]}
-              onPress={() => confirmHandoffMutation.mutate()}
-              disabled={isProcessing}
-            >
-              {confirmHandoffMutation.isPending ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
-                <Text style={[ss.btnTxt, { color: "#fff" }]}>Confirm received</Text>
-              )}
-            </Pressable>
-          </View>
-          {showReportLink && (
-            <Pressable onPress={openReport} style={{ marginTop: 8 }}>
-              <Text style={ss.redLink}>Item was not received?</Text>
-            </Pressable>
-          )}
-          {autoConfirm && (
-            <Text style={[ss.footNote, { color: colors.mutedForeground }]}>
-              If only one person confirms, we'll complete this automatically in 24 hours.
-            </Text>
-          )}
         </View>
       </Modal>
     );
@@ -441,6 +253,10 @@ export function HandoffSheet({
         <View style={ss.titleRow}>
           <Text style={ss.keyIcon}>🔑</Text>
           <Text style={[ss.title, { color: colors.foreground }]}>{`Ask ${ownerName} for the handoff code`}</Text>
+        </View>
+
+        <View testID="handoff-check-item-notice" style={[ss.warnBox, { backgroundColor: "#fffbeb", borderColor: "#fde68a" }]}>
+          <Text style={{ color: "#92400e", fontSize: 13, textAlign: "center", fontFamily: "Inter_500Medium" }}>{CHECK_ITEM_NOTICE}</Text>
         </View>
 
         {/* PIN boxes — hidden when expired or rate-limited */}
@@ -512,7 +328,7 @@ export function HandoffSheet({
               This code has expired
             </Text>
             <Text style={{ color: "#b45309", fontSize: 12, textAlign: "center", marginTop: 2 }}>
-              {hideManualConfirm ? "Report a problem below if the item was not handed over." : "Ask the owner to confirm manually, or confirm below."}
+              You can cancel this request from the chat.
             </Text>
           </View>
         )}
@@ -536,18 +352,6 @@ export function HandoffSheet({
               disabled={isProcessing}
             >
               <Text style={[ss.btnTxt, { color: colors.foreground }]}>Cancel</Text>
-            </Pressable>
-          )}
-          {!hideManualConfirm && (
-            <Pressable onPress={() => setBorrowerView("manual")} disabled={isProcessing}>
-              <Text style={{ color: colors.mutedForeground, fontSize: 12, textAlign: "center" }}>
-                Didn't get a code? Confirm without code →
-              </Text>
-            </Pressable>
-          )}
-          {showReportLink && (
-            <Pressable onPress={openReport} disabled={isProcessing}>
-              <Text style={ss.redLink}>{canReport ? "Report a problem" : "Item was not received?"}</Text>
             </Pressable>
           )}
         </View>
@@ -582,23 +386,6 @@ const ss = StyleSheet.create({
   title: { fontSize: 17, fontFamily: "Inter_600SemiBold" },
   sub: { fontSize: 13, lineHeight: 18 },
   warnBox: { borderRadius: 10, padding: 12, borderWidth: 1, gap: 2 },
-  coConfirmRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 6,
-  },
-  coConfirmTick: {
-    color: "#15803d",
-    fontSize: 14,
-    fontFamily: "Inter_600SemiBold",
-    marginTop: 1,
-  },
-  coConfirmText: {
-    color: "#15803d",
-    fontSize: 13,
-    flex: 1,
-    lineHeight: 18,
-  },
   ownerCodeBox: {
     minHeight: 118,
     borderRadius: 12,
@@ -631,7 +418,6 @@ const ss = StyleSheet.create({
     justifyContent: "center",
   },
   btnTxt: { fontSize: 14, fontFamily: "Inter_500Medium" },
-  redLink: { color: "#ef4444", fontSize: 12, textAlign: "center" },
   footNote: { fontSize: 11, textAlign: "center", marginTop: -4 },
   pinRow: {
     flexDirection: "row",

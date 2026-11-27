@@ -27,11 +27,13 @@
  */
 
 import { test, before, after, beforeEach } from "node:test";
+import { processingFeeFor } from "./deposit-bands.js";
+import { formatMoney } from "./deposit-copy.js";
 import assert from "node:assert/strict";
 import { pool, db } from "@workspace/db";
 import { users, items, itemRequests, rentalPayouts, messages } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { createRentalPaymentHold, confirmRentalDeposit } from "./routes/routes.js";
+import { createRentalPaymentHold, confirmRentalDeposit, confirmRefundableDeposit } from "./routes/routes.js";
 
 // ── Fake Stripe client ──────────────────────────────────────────────────────────
 //
@@ -242,7 +244,8 @@ before(async () => {
   // Fixed pricing so every test can assert on exact dollar amounts:
   //   deposit = securityDeposit override = $50
   //   weekly rate override = $70 -> two days -> rentalAmount = $20
-  //   processingFee = round((20 + 50) * 0.03, 2) = $2.10
+  //   processingFee with the deposit HELD = processingFeeFor(20) (the rental is all that is charged); with the deposit CHARGED = processingFeeFor(20 + 50) = $3.00
+  //   (Stripe cost + 25%, rounded up to 5 cents)
   const [item] = await db
     .insert(items)
     .values({
@@ -308,7 +311,8 @@ test("createRentalPaymentHold creates a manual-capture PaymentIntent for the dep
     // combined "amount charged" figure that could be mistaken for an immediate charge.
     assert.equal(result.body.depositAmount, 50);
     assert.equal(result.body.rentalAmount, 20);
-    assert.equal(result.body.totalHoldAmount, 72.1);
+    assert.equal(result.body.totalHoldAmount, 20 + 50 + processingFeeFor(20), "rental + deposit + the one processing fee, on the rental alone because the deposit is only held");
+    assert.equal(params.metadata.processingFee, String(processingFeeFor(20)), "the hold carries the hold-mode fee to the rental payment");
 
     // The PI Stripe actually created must itself be an uncaptured hold, not a charge.
     const createdPI = fakeStripe.store.get(result.body.paymentIntentId)!;
@@ -456,7 +460,7 @@ test("confirmRentalDeposit charges rentalAmount + processingFee as a SEPARATE au
 
     assert.notEqual(rentalChargeCall.capture_method, "manual", "rental+fee charge must NOT be a manual hold");
     assert.equal(rentalChargeCall.confirm, true, "rental+fee charge must be confirmed immediately (charged, not held)");
-    assert.equal(rentalChargeCall.amount, 2210, "rental+fee charge amount must equal rentalAmount ($20) + processingFee ($2.10) = $22.10, in cents");
+    assert.equal(rentalChargeCall.amount, Math.round((20 + processingFeeFor(20)) * 100), "rental+fee charge amount must equal rentalAmount ($20) + the fee on the rental alone (the deposit is held), in cents");
     assert.equal(rentalChargeCall.metadata.type, "rental_payment");
     assert.equal(rentalChargeCall.metadata.depositPaymentIntentId, depositPaymentIntentId);
 
@@ -575,6 +579,76 @@ test("after confirmRentalDeposit succeeds, the deposit hold is still an uncaptur
     // succeed against this same hold.
     const canceled = await fakeStripe.paymentIntents.cancel(depositPaymentIntentId);
     assert.equal(canceled.status, "canceled");
+  } finally {
+    await cleanupRequest(requestId, renterId);
+  }
+});
+
+// ── 3. The processing fee is on what is actually charged ──────────────────────────
+
+test("a held deposit: the fee is on the rental alone, charged once with the rental, and nothing is added to the hold", async () => {
+  const { requestId, renterId } = await makeAcceptedRequest();
+  try {
+    const fakeStripe = createFakeStripe();
+    const hold = await createRentalPaymentHold({ requestId, userId: renterId, confirmIfSaved: true, stripeClient: fakeStripe as any });
+    assert.equal(hold.status, 200);
+    const holdParams = fakeStripe.calls.paymentIntentsCreate[0].params;
+    assert.equal(holdParams.amount, 5000, "the hold is the deposit only");
+    assert.equal(holdParams.metadata.processingFee, String(processingFeeFor(20)));
+    assert.ok(processingFeeFor(20) < processingFeeFor(20 + 50), "a deposit that is not charged adds nothing to the fee");
+
+    const confirmed = await confirmRentalDeposit({ requestId, userId: renterId, paymentIntentId: hold.body.paymentIntentId, stripeClient: fakeStripe as any });
+    assert.equal(confirmed.status, 200);
+    assert.equal(fakeStripe.calls.paymentIntentsCreate.length, 2);
+    assert.equal(fakeStripe.calls.paymentIntentsCreate[1].params.amount, Math.round((20 + processingFeeFor(20)) * 100));
+    const [stored] = await db.select().from(itemRequests).where(eq(itemRequests.id, requestId));
+    assert.equal(Number(stored.rentalProcessingFee), processingFeeFor(20), "the request records the fee that was charged");
+  } finally {
+    await cleanupRequest(requestId, renterId);
+  }
+});
+
+test("a deposit that must be charged: the consent states the fee on rental + deposit, and rental + deposit + one fee are ONE card payment", async () => {
+  const { requestId, renterId } = await makeAcceptedRequest();
+  try {
+    // A long rental needs the refundable charge. 9 inclusive days at $70 a week is $90.
+    await db.update(itemRequests).set({ endDate: new Date(Date.now() + 8 * 24 * 60 * 60 * 1000) }).where(eq(itemRequests.id, requestId));
+    const fakeStripe = createFakeStripe();
+    const consent = await createRentalPaymentHold({ requestId, userId: renterId, confirmIfSaved: true, stripeClient: fakeStripe as any });
+    assert.equal(consent.status, 409);
+    const rental = 90;
+    const deposit = 50;
+    const chargedFee = processingFeeFor(rental + deposit);
+    assert.ok(chargedFee > processingFeeFor(rental));
+    assert.equal(consent.body.depositAmount, deposit);
+    assert.equal(consent.body.processingFee, chargedFee, "the body carries the fee for the case that is about to be charged");
+    assert.ok(consent.body.consentMessage.includes(`processing fee of ${formatMoney(chargedFee)} are charged in the same payment`), consent.body.consentMessage);
+    assert.ok(consent.body.consentMessage.endsWith("The processing fee isn't refundable if you cancel."));
+    assert.deepEqual(fakeStripe.calls.paymentIntentsCreate, [], "nothing is charged before the consent is confirmed");
+
+    const confirmed = await confirmRefundableDeposit({ requestId, userId: renterId, stripeClient: fakeStripe as any });
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+    const created = fakeStripe.calls.paymentIntentsCreate.map((c: any) => c.params);
+    assert.equal(created.length, 1, "exactly one PaymentIntent: deposit + rental + fee is one card payment");
+    assert.equal(created[0].amount, Math.round((deposit + rental + chargedFee) * 100), "the card is charged deposit + rental + one fee, never two");
+    assert.equal(created[0].metadata.type, "refundable_security_deposit");
+    assert.equal(created[0].metadata.depositAmount, String(deposit));
+    assert.equal(created[0].metadata.rentalAmount, String(rental));
+    assert.equal(created[0].metadata.rentalAmountCharged, String(rental), "the rental is in this payment");
+    assert.equal(created[0].metadata.processingFee, String(chargedFee));
+    const [stored] = await db.select().from(itemRequests).where(eq(itemRequests.id, requestId));
+    assert.equal(Number(stored.rentalProcessingFee), chargedFee);
+    assert.equal(Number(stored.rentalAmount), rental);
+    assert.equal(stored.status, "DEPOSIT_CONFIRMED");
+    // The owner's held payout points at the same payment, for the rental amount only.
+    const payouts = await db.select().from(rentalPayouts).where(eq(rentalPayouts.requestId, requestId));
+    assert.equal(payouts.length, 1);
+    assert.equal(payouts[0].stripePaymentIntentId, stored.depositPaymentIntentId);
+    assert.equal(Number(payouts[0].rentalAmount), rental);
+    assert.equal(Number(payouts[0].amount), rental, "the owner's payout is the rental only: never the deposit or the fee");
+    assert.equal(Number(payouts[0].netAmount), rental, "free-commission period: the owner receives the whole rental");
+    assert.equal(payouts[0].status, "held");
+    assert.equal(stored.depositMode, "refundable_charge");
   } finally {
     await cleanupRequest(requestId, renterId);
   }

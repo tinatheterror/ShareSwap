@@ -1,15 +1,11 @@
 import {
-  CANCEL_PENALTY_POINTS,
   KEEP_BOOKING,
-  PENALTY_MODAL_TEXT,
-  PROCEED_TO_CANCEL,
   cancelAction,
+  cancelDialog,
   cancelToast,
   interpretCancelError,
   interpretCancelSuccess,
   isServerDecidedCancel,
-  legacyCancelDialog,
-  penaltyDialog,
   submitCancel,
   type CancelRole,
 } from "@workspace/api-client-react/cancel-flow";
@@ -19,10 +15,10 @@ const STATUSES = ["PENDING", "ACCEPTED", "DEPOSIT_CONFIRMED", "IN_PROGRESS", "CO
 const ROLES: CancelRole[] = ["requester", "owner"];
 
 describe("cancel flow: who sees a Cancel button, and what it does", () => {
-  it("BORROW and RENT cancel straight away for the requester (pending, accepted, deposit in place)", () => {
+  it("BORROW and RENT ask first for the requester (pending, accepted, deposit in place)", () => {
     for (const requestType of ["BORROW", "RENT"]) {
       for (const status of ["PENDING", "ACCEPTED", "DEPOSIT_CONFIRMED"]) {
-        expect(cancelAction({ requestType, status, role: "requester" })).toBe("direct");
+        expect(cancelAction({ requestType, status, role: "requester" })).toBe("confirm");
       }
       for (const status of ["IN_PROGRESS", "COMPLETED", "CANCELLED", "EXPIRED"]) {
         expect(cancelAction({ requestType, status, role: "requester" })).toBe("none");
@@ -32,8 +28,8 @@ describe("cancel flow: who sees a Cancel button, and what it does", () => {
 
   it("owners can cancel an accepted BORROW or RENT (option a), never a pending one (they decline it)", () => {
     for (const requestType of ["BORROW", "RENT"]) {
-      expect(cancelAction({ requestType, status: "ACCEPTED", role: "owner" })).toBe("direct");
-      expect(cancelAction({ requestType, status: "DEPOSIT_CONFIRMED", role: "owner" })).toBe("direct");
+      expect(cancelAction({ requestType, status: "ACCEPTED", role: "owner" })).toBe("confirm");
+      expect(cancelAction({ requestType, status: "DEPOSIT_CONFIRMED", role: "owner" })).toBe("confirm");
       expect(cancelAction({ requestType, status: "PENDING", role: "owner" })).toBe("none");
       expect(cancelAction({ requestType, status: "IN_PROGRESS", role: "owner" })).toBe("none");
     }
@@ -61,7 +57,7 @@ describe("cancel flow: who sees a Cancel button, and what it does", () => {
       expect(cancelAction({ requestType, status: "PENDING", role: "requester", handoffConfirmed: true })).toBe("direct");
     }
     // BORROW and RENT are not affected by the flag.
-    expect(cancelAction({ requestType: "BORROW", status: "ACCEPTED", role: "owner", handoffConfirmed: true })).toBe("direct");
+    expect(cancelAction({ requestType: "BORROW", status: "ACCEPTED", role: "owner", handoffConfirmed: true })).toBe("confirm");
   });
 
   it("only BORROW and RENT are decided by the server", () => {
@@ -70,14 +66,28 @@ describe("cancel flow: who sees a Cancel button, and what it does", () => {
 });
 
 describe("cancel flow: dialogs", () => {
-  it("BORROW and RENT never get a confirmation dialog, on either platform", () => {
+  it("BORROW and RENT get a confirmation that says what is refunded, never a penalty", () => {
     for (const requestType of ["BORROW", "RENT"]) {
-      for (const status of STATUSES) {
-        for (const role of ROLES) {
-          for (const platform of ["web", "mobile"] as const) {
-            expect(legacyCancelDialog({ requestType, status, role }, platform)).toBeNull();
-          }
-        }
+      for (const platform of ["web", "mobile"] as const) {
+        const requester = cancelDialog({ requestType, status: "DEPOSIT_CONFIRMED", role: "requester" }, platform)!;
+        expect(requester.title).toBe("Cancel this booking?");
+        expect(requester.message).toContain("Any deposit hold is released and everything you paid is refunded, except the processing fee");
+        expect(requester.message).toContain("The processing fee isn't refundable if you cancel.");
+        expect(requester.keepLabel).toBe(KEEP_BOOKING);
+        expect(requester.confirmLabel).toBe("Cancel");
+        expect(requester.primary).toBe("confirm");
+        expect(JSON.stringify(requester)).not.toMatch(/penalt|Trust Score/i);
+
+        const owner = cancelDialog({ requestType, status: "ACCEPTED", role: "owner" }, platform)!;
+        expect(owner.title).toBe("Cancel this request?");
+        expect(owner.message).toBe("The borrower is refunded everything they paid, including any processing fee.");
+
+        const pending = cancelDialog({ requestType, status: "PENDING", role: "requester" }, platform)!;
+        expect(pending.message).toBe("Nothing has been charged.");
+      }
+      // Nothing to confirm when there is no Cancel button.
+      for (const status of ["IN_PROGRESS", "COMPLETED", "CANCELLED", "EXPIRED"]) {
+        expect(cancelDialog({ requestType, status, role: "requester" }, "web")).toBeNull();
       }
     }
   });
@@ -88,7 +98,7 @@ describe("cancel flow: dialogs", () => {
       for (const status of STATUSES) {
         for (const role of ROLES) {
           for (const platform of ["web", "mobile"] as const) {
-            const spec = legacyCancelDialog({ requestType, status, role }, platform);
+            const spec = cancelDialog({ requestType, status, role }, platform);
             if (spec?.title === "Cancel this gift?") hits.push(`${requestType}/${status}/${role}/${platform}`);
           }
         }
@@ -99,7 +109,7 @@ describe("cancel flow: dialogs", () => {
 
   it("an owner cancelling an accepted SWAP is asked first, with no penalty warning", () => {
     for (const platform of ["mobile", "web"] as const) {
-      expect(legacyCancelDialog({ requestType: "SWAP", status: "ACCEPTED", role: "owner" }, platform)).toMatchObject({
+      expect(cancelDialog({ requestType: "SWAP", status: "ACCEPTED", role: "owner" }, platform)).toMatchObject({
         title: "Cancel this swap?",
         message: "",
         keepLabel: "Keep swap",
@@ -109,53 +119,30 @@ describe("cancel flow: dialogs", () => {
   });
 
   it("keeps each app's existing SWAP/GIFT wording", () => {
-    expect(legacyCancelDialog({ requestType: "SWAP", status: "ACCEPTED", role: "requester" }, "mobile")).toMatchObject({
+    expect(cancelDialog({ requestType: "SWAP", status: "ACCEPTED", role: "requester" }, "mobile")).toMatchObject({
       title: "Cancel request?", message: "The owner has already accepted your request.", keepLabel: "Keep booking", confirmLabel: "Cancel", primary: "confirm",
     });
-    expect(legacyCancelDialog({ requestType: "SWAP", status: "ACCEPTED", role: "requester" }, "web")?.title).toBe("Cancel this booking?");
-    expect(legacyCancelDialog({ requestType: "GIFT", status: "DEPOSIT_CONFIRMED", role: "requester" }, "web")?.message).toBe(
+    expect(cancelDialog({ requestType: "SWAP", status: "ACCEPTED", role: "requester" }, "web")?.title).toBe("Cancel this booking?");
+    expect(cancelDialog({ requestType: "GIFT", status: "DEPOSIT_CONFIRMED", role: "requester" }, "web")?.message).toBe(
       "Your deposit hold will be released automatically — you will not be charged.",
     );
-    expect(legacyCancelDialog({ requestType: "GIFT", status: "ACCEPTED", role: "owner" }, "mobile")).toMatchObject({
+    expect(cancelDialog({ requestType: "GIFT", status: "ACCEPTED", role: "owner" }, "mobile")).toMatchObject({
       title: "Cancel this gift?", message: "The requester will be notified.", keepLabel: "Keep it",
     });
-  });
-
-  it("the penalty modal says what the server says, labels both buttons, and makes Continue the default", () => {
-    const spec = penaltyDialog({ role: "requester", otherPartyName: "Sam", serverError: PENALTY_MODAL_TEXT });
-    expect(spec.title).toBe("Cancel this booking?");
-    expect(spec.message).toBe("Cancelling will result in a −5 Trust Score penalty.");
-    expect(spec.hint).toBe("If you still want to proceed, you can cancel below.");
-    expect(spec.keepLabel).toBe(KEEP_BOOKING);
-    expect(spec.confirmLabel).toBe(PROCEED_TO_CANCEL);
-    expect([spec.keepLabel, spec.confirmLabel]).toEqual(["Keep booking", "Proceed to cancel"]);
-    expect(spec.primary).toBe("keep");
-  });
-
-  it("the owner's modal says 'request', falls back to the standard sentence and to a neutral name", () => {
-    const spec = penaltyDialog({ role: "owner" });
-    expect(spec.title).toBe("Cancel this request?");
-    expect(spec.message).toBe(PENALTY_MODAL_TEXT);
-    expect(spec.hint).toBe("If you still want to proceed, you can cancel below.");
   });
 });
 
 describe("cancel flow: talking to the server", () => {
-  it("the first send has no acknowledgment; the second carries exactly the amount the server announced", async () => {
+  it("a cancel sends only the reason: there is nothing to acknowledge", async () => {
     const sent: unknown[] = [];
     await submitCancel(async (body) => { sent.push(body); return { message: "Request cancelled." }; });
-    await submitCancel(async (body) => { sent.push(body); return { message: "Request cancelled." }; }, { acknowledged: true, reason: "changed_plans" });
-    expect(sent).toEqual([{}, { reason: "changed_plans", acknowledgePenalty: CANCEL_PENALTY_POINTS }]);
-    expect(CANCEL_PENALTY_POINTS).toBe(5);
+    await submitCancel(async (body) => { sent.push(body); return { message: "Request cancelled." }; }, { reason: "changed_plans" });
+    expect(sent).toEqual([{}, { reason: "changed_plans" }]);
   });
 
-  it("a PENALTY_ACK_REQUIRED error is a prompt, not a failure", async () => {
-    const error = Object.assign(new Error("Cancelling will result in a −5 Trust Score penalty."), {
-      status: 409, code: "PENALTY_ACK_REQUIRED", error: "Cancelling will result in a −5 Trust Score penalty.", penalty: { points: 5 },
-    });
-    expect(await submitCancel(async () => { throw error; })).toEqual({
-      kind: "ack_required", error: "Cancelling will result in a −5 Trust Score penalty.", points: 5,
-    });
+  it("an old server's 409 PENALTY_ACK_REQUIRED is just a failure with its own wording", async () => {
+    const error = Object.assign(new Error("Cancelling will result in a penalty."), { status: 409, code: "PENALTY_ACK_REQUIRED" });
+    expect(await submitCancel(async () => { throw error; })).toMatchObject({ kind: "failed", code: "PENALTY_ACK_REQUIRED" });
   });
 
   it("other errors are failures with the server's wording, and say whether a retry is safe", () => {
@@ -166,17 +153,17 @@ describe("cancel flow: talking to the server", () => {
   });
 
   it("success carries the server's sentence and whether it was already cancelled", () => {
-    expect(interpretCancelSuccess({ message: "Request cancelled. Nothing was charged.", outcome: { penaltyApplied: false } })).toEqual({
-      kind: "done", alreadyCancelled: false, message: "Request cancelled. Nothing was charged.", penaltyApplied: false,
+    expect(interpretCancelSuccess({ message: "Request cancelled. Nothing was charged." })).toEqual({
+      kind: "done", alreadyCancelled: false, message: "Request cancelled. Nothing was charged.",
     });
     expect(interpretCancelSuccess({ alreadyCancelled: true, message: "This request was already cancelled." })).toMatchObject({ alreadyCancelled: true });
     expect(interpretCancelSuccess({ success: true })).toMatchObject({ message: "Request cancelled." });
   });
 
   it("the toast leads with 'Request cancelled' and then what was released or refunded", () => {
-    expect(cancelToast({ alreadyCancelled: false, message: "Request cancelled. Your $42 deposit hold was released. You were not charged. A trust score penalty of -5 was applied." })).toEqual({
+    expect(cancelToast({ alreadyCancelled: false, message: "Request cancelled. Your $42 deposit hold was released. You were not charged. The $2.75 processing fee is not refunded." })).toEqual({
       title: "Request cancelled",
-      description: "Your $42 deposit hold was released. You were not charged. A trust score penalty of -5 was applied.",
+      description: "Your $42 deposit hold was released. You were not charged. The $2.75 processing fee is not refunded.",
     });
     expect(cancelToast({ alreadyCancelled: false, message: "Request cancelled." })).toEqual({ title: "Request cancelled", description: undefined });
     // A swap or a gift shows only its own sentence: no "Request cancelled" title.

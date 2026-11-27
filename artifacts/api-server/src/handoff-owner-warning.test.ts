@@ -10,7 +10,7 @@ import { formatHandoffCutoff } from "./request-dates.js";
 import { ensureJobSwitchesTable, ensureScheduledJobRunsTable } from "./startup-migrations.js";
 
 // The owner-only warning, 24 hours before the handoff cutoff, for a borrow or rental whose code has not been entered:
-// "[name] hasn't entered the handoff code. If you've handed it over, report a problem before [date, time]."
+// "[name] hasn't entered the handoff code. If you've handed it over, ask them to enter it before [date, time], or the request will expire."
 // Behind HANDOFF_OWNER_WARNING (on unless off), separate from the expiry reminders switch.
 
 const UNIQUE = `handoff-owner-warning-${Date.now()}`;
@@ -76,7 +76,6 @@ async function seed(fields: Partial<typeof itemRequests.$inferInsert> = {}) {
   return request.id;
 }
 const load = async (id: number) => (await db.select().from(itemRequests).where(eq(itemRequests.id, id)))[0];
-const deps = { onSwapAutoConfirmed: async () => {}, onGiftAutoConfirmed: async () => {} };
 
 async function withEnv<T>(vars: Record<string, string | undefined>, run: () => Promise<T>): Promise<T> {
   const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
@@ -160,7 +159,7 @@ test("24 hours before the cutoff the owner, and only the owner, is warned once, 
   const sent = await warnings(id);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].userId, ownerId);
-  assert.equal(sent[0].message, `Remy Requester hasn't entered the handoff code. If you've handed it over, report a problem before ${formatHandoffCutoff(cutoff)}.`);
+  assert.equal(sent[0].message, `Remy Requester hasn't entered the handoff code. If you've handed it over, ask them to enter it before ${formatHandoffCutoff(cutoff)}, or the request will expire.`);
   assert.ok(pushes.some((p) => p.userId === ownerId && p.body === sent[0].message));
   assert.ok(!pushes.some((p) => p.userId === requesterId), "the requester gets nothing");
 

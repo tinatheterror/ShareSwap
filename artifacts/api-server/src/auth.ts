@@ -134,6 +134,16 @@ export class PostgresRateLimitStore implements Store {
     this._prefix = storePrefix;
   }
 
+  /**
+   * The row key. Test runs execute many test files at once, each in its own process, all from 127.0.0.1 and all against one
+   * database, so they would otherwise count each other's attempts and trip the 5-attempt limit by accident. The test script sets
+   * RATE_LIMIT_ISOLATE_BY_PROCESS=on so each process counts on its own; nothing sets it in production, where the key stays
+   * exactly `prefix:key` and the limits are unchanged.
+   */
+  private fullKey(key: string): string {
+    return process.env.RATE_LIMIT_ISOLATE_BY_PROCESS === "on" ? `${this._prefix}:p${process.pid}:${key}` : `${this._prefix}:${key}`;
+  }
+
   // Called by express-rate-limit when the middleware is set up.
   async init(_options: Options): Promise<void> {
     await ensureRateLimitTable();
@@ -141,7 +151,7 @@ export class PostgresRateLimitStore implements Store {
 
   async increment(key: string): Promise<ClientRateLimitInfo> {
     await ensureRateLimitTable();
-    const fullKey = `${this._prefix}:${key}`;
+    const fullKey = this.fullKey(key);
     const resetTime = new Date(Date.now() + this.windowMs);
 
     // Atomic upsert:
@@ -174,7 +184,7 @@ export class PostgresRateLimitStore implements Store {
 
   async decrement(key: string): Promise<void> {
     await ensureRateLimitTable();
-    const fullKey = `${this._prefix}:${key}`;
+    const fullKey = this.fullKey(key);
     await pool.query(
       `UPDATE rate_limit_store
           SET hits = GREATEST(0, hits - 1)
@@ -185,7 +195,7 @@ export class PostgresRateLimitStore implements Store {
 
   async resetKey(key: string): Promise<void> {
     await ensureRateLimitTable();
-    const fullKey = `${this._prefix}:${key}`;
+    const fullKey = this.fullKey(key);
     await pool.query(`DELETE FROM rate_limit_store WHERE key = $1`, [fullKey]);
   }
 
@@ -199,7 +209,7 @@ export class PostgresRateLimitStore implements Store {
 
   async get(key: string): Promise<ClientRateLimitInfo | undefined> {
     await ensureRateLimitTable();
-    const fullKey = `${this._prefix}:${key}`;
+    const fullKey = this.fullKey(key);
     const result = await pool.query<{ hits: number; reset_time: Date }>(
       `SELECT hits, reset_time FROM rate_limit_store WHERE key = $1`,
       [fullKey],

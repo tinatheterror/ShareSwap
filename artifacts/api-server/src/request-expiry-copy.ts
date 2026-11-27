@@ -69,11 +69,11 @@ export const HANDOFF_CODE_WARNING_NOTIFICATION_TYPE = "handoff_code_warning";
 /** The owner is warned this long before the handoff cutoff, when the code has not been entered. */
 export const HANDOFF_CODE_WARNING_LEAD_MS = 24 * 3_600_000;
 
-/** To the owner only: "[name] hasn't entered the handoff code. If you've handed it over, report a problem before [date, time]." */
+/** To the owner only: "[name] hasn't entered the handoff code. Ask them to enter it before [date, time], or the request will expire." */
 export function handoffCodeWarning(requesterName: string, cutoff: Date) {
   return {
     title: "Handoff code not entered",
-    message: `${requesterName} hasn't entered the handoff code. If you've handed it over, report a problem before ${formatHandoffCutoff(cutoff)}.`,
+    message: `${requesterName} hasn't entered the handoff code. If you've handed it over, ask them to enter it before ${formatHandoffCutoff(cutoff)}, or the request will expire.`,
   };
 }
 
@@ -81,7 +81,7 @@ export function handoffCodeWarning(requesterName: string, cutoff: Date) {
 export function handoffReminder(itemName: string, cutoff: Date) {
   return {
     title: `Hand off soon: ${reminderItemName(itemName)}`,
-    message: `Handed off? Confirm by ${formatHandoffCutoff(cutoff)} or it expires.`,
+    message: `Enter the code by ${formatHandoffCutoff(cutoff)} or it expires.`,
   };
 }
 

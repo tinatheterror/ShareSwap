@@ -17,8 +17,6 @@ import { hashPassword } from "./auth.js";
 import { registerRoutes } from "./routes/routes.js";
 import { ensureJobSwitchesTable, ensureScheduledJobRunsTable } from "./startup-migrations.js";
 
-// The one-sided extras are off by default (handoff-flags.ts). This file tests them, so it switches them on, as an operator would.
-for (const name of ["HANDOFF_AUTO_CONFIRM", "HANDOFF_FLAGGED", "HANDOFF_ONE_SIDED_DENY_WAIT", "HANDOFF_AUTO_CONFIRM_DISPUTE_WINDOW", "HANDOFF_REMINDER_2H", "HANDOFF_REMINDER_12H"]) process.env[name] = "on";
 
 // The platform zone is America/Vancouver (PDT, UTC-7 in October 2026). A BORROW
 // request for Oct 2–5 must be handed off by Oct 4 at 11:59 PM = 2026-10-05T06:59:59Z.
@@ -224,25 +222,6 @@ test("a handoff on the last day (Oct 4) works and the agreed dates and ShareCoin
   assert.equal(await coins(ownerId), 3 + 1, "3 SC lend reward plus the existing first-time-lend bonus");
 });
 
-test("a manual handoff confirmation also works right up to the last second", async () => {
-  clock = OCT_4_LAST_SECOND_PDT;
-  const { id } = await newRequest();
-  const response = await borrower.post(`/api/requests/${id}/handoff`, { confirmedBy: "borrower" });
-  assert.equal(response.status, 200);
-  assert.equal((await load(id)).status, "AWAITING_HANDOFF_CONFIRM");
-});
-
-test("once one person confirmed, the other can still confirm after the cutoff", async () => {
-  clock = OCT_4_LAST_SECOND_PDT;
-  const { id } = await newRequest();
-  assert.equal((await borrower.post(`/api/requests/${id}/handoff`, { confirmedBy: "borrower" })).status, 200);
-
-  clock = new Date(OCT_5_FIRST_SECOND_PDT.getTime() + 3_600_000);
-  const response = await owner.post(`/api/requests/${id}/handoff`, { confirmedBy: "owner" });
-  assert.equal(response.status, 200, "the request is not expired once someone confirmed");
-  assert.equal((await load(id)).status, "IN_PROGRESS");
-});
-
 // ── After the cutoff ──────────────────────────────────────────────────────────
 
 test("redeeming the code after the cutoff says the request expired, not 'invalid code'", async () => {
@@ -271,18 +250,17 @@ test("even a wrong code on an expired request gets the expiry message", async ()
   assert.equal(((await response.json()) as { error: string }).error, EXPIRED_MESSAGE);
 });
 
-test("the manual handoff, a denial and the owner's code view are all closed after the cutoff", async () => {
+test("the owner's code view is closed after the cutoff, and the removed confirm routes stay closed", async () => {
   clock = OCT_5_FIRST_SECOND_PDT;
   const { id } = await newRequest();
 
-  const handoff = await owner.post(`/api/requests/${id}/handoff`, { confirmedBy: "owner" });
-  assert.equal(handoff.status, 410);
-  assert.equal(((await handoff.json()) as { error: string }).error, EXPIRED_MESSAGE);
-  assert.equal((await load(id)).status, "EXPIRED");
-
-  assert.equal((await borrower.post(`/api/requests/${id}/deny-handoff`)).status, 410);
   const pinView = await owner.request(`/api/requests/${id}/handoff-pin`);
   assert.equal(pinView.status, 410);
+  assert.equal((await load(id)).status, "EXPIRED");
+
+  // Confirming without the code is no longer possible at all; a denial and a problem report do not exist.
+  assert.equal((await owner.post(`/api/requests/${id}/handoff`, { confirmedBy: "owner" })).status, 403);
+  assert.equal((await borrower.post(`/api/requests/${id}/deny-handoff`)).status, 404);
 });
 
 test("payment steps are closed too, so an expired request cannot be paid into", async () => {
@@ -349,15 +327,6 @@ test("a handoff made on the last second is not undone by the request expiring ju
   assert.equal(request.status, "IN_PROGRESS");
   assert.equal(request.expiredAt, null);
   assert.equal(await coins(borrowerId), 47);
-});
-
-test("a manual first confirmation on the last second also survives the deadline passing", async () => {
-  clock = OCT_4_LAST_SECOND_PDT;
-  const { id } = await newRequest();
-  assert.equal((await owner.post(`/api/requests/${id}/handoff`, { confirmedBy: "owner" })).status, 200);
-  clock = OCT_5_FIRST_SECOND_PDT;
-  await borrower.request("/api/requests");
-  assert.equal((await load(id)).status, "AWAITING_HANDOFF_CONFIRM");
 });
 
 test("a redemption that arrives while the request is being expired is refused, and nothing is charged", async () => {

@@ -11,7 +11,6 @@ export type PricingBands = {
   defaultRentalRate: number;
   floors: { borrowDeposit: number; rentalDeposit: number; weeklyRate: number };
   rentalDiscounts: { minDays: number; percent: number; label: string }[];
-  processingFeeRate: number;
   trustDepositLevels: { minScore: number; name: string; discountPercent: number }[];
   shareCoins: {
     ranges: { label: string; tier: number }[];
@@ -19,6 +18,8 @@ export type PricingBands = {
     byTier: Record<string, number>;
   };
   borrowRentCap: number;
+  /** The borrow deposit rule and fee rates: held up to maxHeldDays, charged beyond; a charge carries a fee (Stripe cost x markup). */
+  borrowDeposit: { maxHeldDays: number; stripePercent: number; stripeFixed: number; markup: number; roundUpTo: number };
 };
 
 let current: PricingBands | null = null;
@@ -60,4 +61,41 @@ export function originalValueRanges(bands: PricingBands | null = current): strin
 export function shareCoinsForTierFromBands(tier: number | null, bands: PricingBands | null = current): number | null {
   if (!bands || tier === null) return null;
   return bands.shareCoins.byTier[String(tier)] ?? null;
+}
+
+export type DepositMode = "authorization" | "refundable_charge";
+
+/** The days a borrow runs, counting both ends: the server's count, which decides whether the deposit is held or charged. */
+export function borrowRuleDays(start: Date | string | null | undefined, end: Date | string | null | undefined, now: Date = new Date()): number {
+  if (!end) return 1;
+  const from = start ? new Date(start).getTime() : now.getTime();
+  const days = Math.ceil((new Date(end).getTime() - from) / (24 * 3_600_000)) + 1;
+  return Math.max(1, Number.isFinite(days) ? days : 1);
+}
+
+/** How a borrow's deposit is taken: held for 1 to maxHeldDays days, charged (and refunded) beyond that. Null until the numbers have loaded. */
+export function borrowDepositMode(bands: PricingBands | null, days: number): DepositMode | null {
+  if (!bands) return null;
+  return days <= bands.borrowDeposit.maxHeldDays ? "authorization" : "refundable_charge";
+}
+
+/**
+ * THE processing fee, in dollars, on a payment of `totalCharged` (borrows and rentals share it): Stripe's fee on the one payment (the fee
+ * included) times the markup, rounded up. The same rule the server charges by (processingFeeFor in deposit-bands.ts), shown before anything
+ * is charged. Null until the numbers have loaded.
+ */
+export function processingFeeFor(bands: PricingBands | null, totalCharged: number): number | null {
+  if (!bands) return null;
+  if (!(totalCharged > 0)) return 0;
+  const { stripePercent, stripeFixed, markup, roundUpTo } = bands.borrowDeposit;
+  const cost = (stripePercent * totalCharged + stripeFixed) / (1 - stripePercent);
+  return Math.round(Math.ceil((cost * markup) / roundUpTo - 1e-9) * roundUpTo * 100) / 100;
+}
+
+/** The processing fee on a borrow deposit: none for a hold; for a charge, processingFeeFor(deposit). Null until loaded. */
+export function borrowDepositFee(bands: PricingBands | null, deposit: number, days: number): number | null {
+  const mode = borrowDepositMode(bands, days);
+  if (!bands || !mode) return null;
+  if (mode === "authorization") return 0;
+  return processingFeeFor(bands, deposit);
 }

@@ -4,7 +4,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { apiRequest } from "@/lib/queryClient";
-import { conditionPhotosUrl } from "@/lib/problem-report";
+import { conditionPhotosUrl } from "@/lib/condition-photos";
 import { PhotoStrip, usePhotoAttachments, type AttachedPhoto } from "./photo-attachments";
 
 interface Listing {

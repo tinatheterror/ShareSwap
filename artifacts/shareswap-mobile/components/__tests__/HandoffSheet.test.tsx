@@ -4,7 +4,7 @@ import renderer from "react-test-renderer";
 import { HandoffSheet } from "../HandoffSheet";
 import { apiGet } from "@/lib/api";
 
-// Code-only handoff screens: the requester enters the code or reports a problem; the owner sees the same code or reports a problem.
+// Code-only handoff screens: the requester enters the code; the owner shows it. No manual confirm, no report a problem, no denial.
 
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock("expo-haptics", () => ({ notificationAsync: jest.fn(), NotificationFeedbackType: { Success: "s", Warning: "w" } }));
@@ -19,7 +19,7 @@ jest.mock("@tanstack/react-query", () => ({
 }));
 
 const state = (over: Record<string, unknown> = {}) => ({
-  hideManualConfirm: true, reportProblem: true, oneCode: true, autoConfirm: false,
+  oneCode: true,
   role: "requester", otherName: "Olive", locked: false, lockedUntil: null, minutesRemaining: 0, ...over,
 });
 
@@ -42,20 +42,17 @@ const texts = (tree: renderer.ReactTestRenderer) => JSON.stringify(tree.toJSON()
 
 beforeEach(() => jest.clearAllMocks());
 
-test("requester: asks the owner by name for the code, one helper line, report a problem, no manual confirm", async () => {
+test("requester: asks the owner by name for the code, says to check the item first, and offers no manual confirm or report", async () => {
   mockApi(state());
-  const out = texts(await render("borrower"));
+  const tree = await render("borrower");
+  const out = texts(tree);
   expect(out).toContain("Ask Olive for the handoff code");
   expect(out).toContain("Only enter the code once you have the item.");
-  expect(out).toContain("Report a problem");
+  expect(out).toContain("Check the item carefully. Once you confirm, you accept it as-is.");
+  expect(tree.root.findAllByProps({ testID: "handoff-check-item-notice" }).length).toBeGreaterThan(0);
   expect(out).not.toContain("Confirm without code");
-});
-
-test("requester: with HANDOFF_HIDE_MANUAL_CONFIRM off, 'Confirm without code' comes back", async () => {
-  mockApi(state({ hideManualConfirm: false, reportProblem: false }));
-  const out = texts(await render("borrower"));
-  expect(out).toContain("Confirm without code");
-  expect(out).toContain("Item was not received?");
+  expect(out).not.toContain("Report a problem");
+  expect(out).not.toContain("not received");
 });
 
 test("requester: during a lockout it says how long, and offers no entry boxes", async () => {
@@ -65,11 +62,14 @@ test("requester: during a lockout it says how long, and offers no entry boxes", 
   expect(tree.root.findAllByProps({ keyboardType: "number-pad" })).toHaveLength(0);
 });
 
-test("owner: always shows the code with the in-person or chat line, and can report a problem", async () => {
+test("owner: shows the code with the check-the-item line and the in-person or chat line, and no way to report a problem", async () => {
   mockApi(state({ role: "owner", otherName: "Remy" }));
-  const out = texts(await render("owner"));
+  const tree = await render("owner");
+  const out = texts(tree);
   expect(out).toContain("4821");
+  expect(out).toContain("Check the item carefully. Once you confirm, you accept it as-is.");
+  expect(tree.root.findAllByProps({ testID: "handoff-check-item-notice" }).length).toBeGreaterThan(0);
   expect(out).toContain("You can show this in person or send it in chat once you've handed the item over.");
-  expect(out).toContain("Report a problem");
+  expect(out).not.toContain("Report a problem");
   expect(out).not.toContain("automatically in 24 hours");
 });

@@ -21,7 +21,7 @@ import { AlertTriangle, CheckCircle, Star, Package, User, DollarSign, Clock } fr
 import { format } from "date-fns";
 import { useState } from "react";
 import { CardDisputes } from "@/components/admin/card-disputes";
-import { ProblemReportsAdmin } from "@/components/admin/problem-reports-admin";
+import { ConditionPhotosEvidence } from "@/components/borrow/condition-photos-evidence";
 
 interface Dispute {
   id: number;
@@ -43,7 +43,7 @@ interface Dispute {
   requesterId: number;
 }
 interface SecurityClaim {
-  id: number; requestId: number; claimType: string; reason: string; evidence: string[];
+  id: number; requestId: number; claimType: string; reason: string; evidence: string[]; borrowerResponse?: string | null; borrowerEvidence?: string[];
   requestedAmount: string; approvedAmount: string | null; status: string; settlementStatus: string | null;
   decisionReason: string | null; responseDeadlineAt: string | null; depositAmount: string | null;
   depositStatus: string | null;
@@ -134,7 +134,10 @@ export default function AdminDisputesPage() {
             return <Card key={claim.id} data-testid={`claim-review-${claim.id}`} className="border-amber-200"><CardContent className="p-5 space-y-3">
               <div className="flex justify-between gap-2"><div><p className="font-semibold">Claim #{claim.id} · {claim.claimType.replaceAll("_", " ")}</p><p className="text-sm text-muted-foreground">Request #{claim.requestId}</p></div><Badge>{claim.status.replaceAll("_", " ")}</Badge></div>
               <p className="text-sm">{claim.reason}</p>
-              {claim.evidence?.length > 0 && <p className="text-xs text-muted-foreground">Evidence: {claim.evidence.join(", ")}</p>}
+              {claim.evidence?.length > 0 && <p className="text-xs text-muted-foreground">Owner's evidence: {claim.evidence.join(", ")}</p>}
+              {claim.borrowerResponse && <p className="text-xs text-muted-foreground" data-testid={`claim-borrower-response-${claim.id}`}>Borrower's response: {claim.borrowerResponse}</p>}
+              <ConditionPhotosEvidence requestId={claim.requestId} admin testId={`claim-condition-photos-${claim.id}`} />
+              {(claim.borrowerEvidence?.length ?? 0) > 0 && <p className="text-xs text-muted-foreground" data-testid={`claim-borrower-photos-${claim.id}`}>Borrower's photos: {claim.borrowerEvidence!.map((url, index) => <a key={url} className="mr-2 underline" href={url} target="_blank" rel="noreferrer">Photo {index + 1}</a>)}</p>}
               <div className="text-sm">Requested: <b>${Number(claim.requestedAmount).toFixed(2)}</b> · Security deposit: ${deposit.toFixed(2)} · Deposit state: {claim.depositStatus === "captured" ? "Charged (claim opened)" : claim.depositStatus === "authorized" || claim.depositStatus === "held" ? "Temporary hold" : claim.depositStatus === "released" ? "Hold released" : claim.depositStatus === "settled" ? "Claim resolved" : (claim.depositStatus || "unknown")}</div>
               {(claim.chargedAmount != null || claim.refundedAmount != null || claim.retainedAmount != null) && <p className="text-xs" data-testid={`claim-amounts-${claim.id}`}>Charged: <b>{formatMoney(claim.chargedAmount ?? (claim.depositStatus === "captured" ? deposit : 0))}</b> · Refunded: <b>{formatMoney(claim.refundedAmount ?? 0)}</b> · Retained: <b>{formatMoney(claim.retainedAmount ?? 0)}</b></p>}
               {claim.responseDeadlineAt && <p className="text-xs text-muted-foreground">Borrower response deadline: {format(new Date(claim.responseDeadlineAt), "MMM d, yyyy p")}</p>}
@@ -255,8 +258,6 @@ export default function AdminDisputesPage() {
                     </div>
                   )}
                 </div>
-
-                <ProblemReportsAdmin requestId={d.id} />
 
                 {d.returnConditionNotes && d.returnConditionNotes !== d.returnDisputeReason && (
                   <div className="rounded-lg border border-gray-100 bg-gray-50 px-4 py-3 space-y-1">

@@ -73,7 +73,6 @@ async function seed(fields: Partial<typeof itemRequests.$inferInsert> = {}) {
   return request.id;
 }
 const load = async (id: number) => (await db.select().from(itemRequests).where(eq(itemRequests.id, id)))[0];
-const deps = { onSwapAutoConfirmed: async () => {}, onGiftAutoConfirmed: async () => {} };
 
 async function withEnv<T>(vars: Record<string, string | undefined>, run: () => Promise<T>): Promise<T> {
   const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
@@ -116,6 +115,7 @@ after(async () => {
     }
     if (userIds.length) {
       await pool.query("DELETE FROM user_achievements WHERE user_id = ANY($1)", [userIds]);
+      await pool.query("DELETE FROM share_coins_transactions WHERE user_id = ANY($1)", [userIds]);
       await db.delete(notifications).where(inArray(notifications.userId, userIds));
     }
     if (requestIds.length) await db.delete(itemRequests).where(inArray(itemRequests.id, requestIds));

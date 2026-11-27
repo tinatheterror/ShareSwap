@@ -1,4 +1,5 @@
 import { LEGACY_PAYMENT_CURRENCY, PLATFORM_CURRENCY } from "@workspace/db/currency";
+import { MAX_HELD_BORROW_DAYS } from "./deposit-bands";
 
 /**
  * Single source of truth for every server-generated sentence about a security
@@ -315,11 +316,24 @@ export function stripeRefundableChargeDescription(requestId: number) {
 
 // ── Consent copy ───────────────────────────────────────────────────────────
 
-export function refundableConsentMessage(amount: number, kind: "rental" | "borrow") {
+export function refundableConsentMessage(amount: number, kind: "rental" | "borrow", options: { processingFee?: number | null; longBorrow?: boolean } = {}) {
   const what = kind === "borrow" ? "trust deposit" : "security deposit";
   const reason = kind === "borrow" ? "borrow" : "rental";
-  return `A deposit hold isn’t available for this ${reason}. Your ${what} will be charged now and refunded after return.`;
+  const lead = options.longBorrow
+    ? `Borrows of ${MAX_HELD_BORROW_DAYS + 1} days or more use a refundable charge instead of a deposit hold.`
+    : `A deposit hold isn’t available for this ${reason}.`;
+  // A borrow's fee is in the same payment as its deposit; a rental whose deposit is charged is ONE payment of deposit + rental + fee.
+  const fee = options.processingFee && options.processingFee > 0
+    ? (kind === "borrow"
+      ? ` The same payment includes a processing fee of ${formatMoney(options.processingFee)} that covers the card fees on the charge and refund; only the ${what} is refunded after return.`
+      : ` Your rental payment and a processing fee of ${formatMoney(options.processingFee)} are charged in the same payment, which covers the card fees on the charge and refund; only the ${what} is refunded after return.`)
+    : "";
+  // One processing fee for borrows and rentals, and the same promise at both checkouts: it is not refunded if the requester cancels.
+  return `${lead} Your ${what} will be charged now and refunded after return.${fee}${kind === "rental" || fee ? ` ${PROCESSING_FEE_NOT_REFUNDABLE}` : ""}`;
 }
+
+/** The line at the end of every checkout consent where a processing fee applies (borrow and rental, web and mobile say the same). */
+export const PROCESSING_FEE_NOT_REFUNDABLE = "The processing fee isn't refundable if you cancel.";
 
 // ── Lifecycle deposit view ────────────────────────────────────────────────
 

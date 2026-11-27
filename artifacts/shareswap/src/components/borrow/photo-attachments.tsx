@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, Loader2, RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { compressImage } from "@/lib/problem-report";
+import { compressImage } from "@/lib/condition-photos";
 import { uploadFileWithProgress } from "@/lib/queryClient";
 
 /** One photo in the strip: a local preview at once, then "done" once the server has it (remoteId is what the server calls it). */

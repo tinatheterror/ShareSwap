@@ -5,6 +5,7 @@ import express from "express";
 import { eq, inArray } from "drizzle-orm";
 import { db, itemRequests, items, pool, rentalPayouts, users } from "@workspace/db";
 import { hashPassword } from "./auth.js";
+import { enterHandoffCode } from "./handoff-test-helpers.js";
 import { registerRoutes } from "./routes/routes.js";
 import { releaseHeldRentalPayout } from "./rental-payout-service.js";
 import { ensureCancellationRecord, ensureJobSwitchesTable, ensureScheduledJobRunsTable } from "./startup-migrations.js";
@@ -62,10 +63,10 @@ async function rentalAwaitingBorrower(opts: { held: boolean }) {
   }).returning({ id: items.id });
   itemIds.push(item.id);
   const [request] = await db.insert(itemRequests).values({
-    itemId: item.id, requesterId: borrowerId, requestType: "RENT", status: "AWAITING_HANDOFF_CONFIRM",
+    itemId: item.id, requesterId: borrowerId, requestType: "RENT", status: "DEPOSIT_CONFIRMED", handoffPin: "4321", pinExpiresAt: new Date("2030-01-01T00:00:00.000Z"),
     startDate: new Date("2026-10-03T00:00:00.000Z"), endDate: new Date("2026-10-06T00:00:00.000Z"),
     depositMethod: "in_app", depositPaymentIntentId: "pi_deposit_hold", depositStatus: "authorized", depositMode: "authorization",
-    trustDepositAmount: "10.00", rentalAmount: "100.00", paymentCurrency: "cad", ownerConfirmedHandoff: true, ownerConfirmedHandoffAt: CLOCK,
+    trustDepositAmount: "10.00", rentalAmount: "100.00", paymentCurrency: "cad",
   } as any).returning({ id: itemRequests.id });
   if (opts.held) {
     await db.insert(rentalPayouts).values({
@@ -142,7 +143,7 @@ after(async () => {
 test("concurrent confirmations of a rental handoff credit the owner exactly once", async () => {
   const { requestId } = await rentalAwaitingBorrower({ held: true });
 
-  const responses = await Promise.all(Array.from({ length: 5 }, () => borrower.post(`/api/requests/${requestId}/handoff`, { confirmedBy: "borrower" })));
+  const responses = await Promise.all(Array.from({ length: 5 }, () => enterHandoffCode(borrower, requestId)));
   const statuses = responses.map((r) => r.status);
 
   assert.equal(statuses.filter((s) => s === 200).length, 1, `exactly one confirmation completes the handoff (${statuses})`);
@@ -155,14 +156,14 @@ test("concurrent confirmations of a rental handoff credit the owner exactly once
   assert.equal(request.status, "IN_PROGRESS");
 
   // A later repeat does nothing either.
-  const again = await borrower.post(`/api/requests/${requestId}/handoff`, { confirmedBy: "borrower" });
+  const again = await enterHandoffCode(borrower, requestId);
   assert.notEqual(again.status, 200);
   assert.deepEqual(await ownerWallet(), { available: "95.00", pending: "0.00" });
 });
 
 test("a rental with no held payout completes the handoff but credits nothing", async () => {
   const { requestId } = await rentalAwaitingBorrower({ held: false });
-  const response = await borrower.post(`/api/requests/${requestId}/handoff`, { confirmedBy: "borrower" });
+  const response = await enterHandoffCode(borrower, requestId);
   assert.equal(response.status, 200, await response.clone().text());
   assert.deepEqual(await ownerWallet(), { available: "0.00", pending: "0.00" });
   assert.equal((await payoutsFor(requestId)).length, 0, "no fallback payout row is invented");

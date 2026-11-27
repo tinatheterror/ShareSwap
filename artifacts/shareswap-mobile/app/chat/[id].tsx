@@ -31,17 +31,18 @@ import { PayDepositSheet } from "@/components/PayDepositSheet";
 import { PayRentalSheet } from "@/components/PayRentalSheet";
 import { HandoffSheet } from "@/components/HandoffSheet";
 import { ReturnConfirmationSheet } from "@/components/ReturnConfirmationSheet";
-import { ProblemReportSheet } from "@/components/ProblemReportSheet";
 import { ConditionPhotosSheet } from "@/components/ConditionPhotosSheet";
-import { problemReportKey, type ProblemReportState } from "@/lib/problemReports";
+import { conditionPhotosKey } from "@/lib/conditionPhotos";
 import { PostReturnReviewSheet } from "@/components/PostReturnReviewSheet";
 import CounterProposalSheet, { type CounterPayload } from "@/components/CounterProposalSheet";
 import ExtensionSheet from "@/components/ExtensionSheet";
 import { ClaimSheet } from "@/components/ClaimSheet";
+import { ConditionPhotosRow, type ConditionPhotoItem } from "@/components/ConditionPhotosRow";
+import { ClaimResponseSheet } from "@/components/ClaimResponseSheet";
 import { CancelDialog } from "@/components/CancelDialog";
 import { CancelOutcomeBanner } from "@/components/CancelOutcomeBanner";
 import { useCancelRequest } from "@/hooks/useCancelRequest";
-import { cancelAction, cancelToast, legacyCancelDialog, type CancelRole } from "@workspace/api-client-react/cancel-flow";
+import { cancelAction, cancelDialog, cancelToast, type CancelRole } from "@workspace/api-client-react/cancel-flow";
 import { useModeration } from "@/components/ModerationActions";
 import { moderationErrorMessage } from "@/lib/moderation";
 import {
@@ -163,6 +164,8 @@ interface SecurityClaim {
   settlementStatus: string | null;
   responseDeadlineAt: string | null;
   borrowerResponse: string | null;
+  /** The photos the borrower attached to their response (private claim-evidence links). */
+  borrowerEvidence?: string[] | null;
   decisionReason: string | null;
   decidedAt: string | null;
   createdAt: string;
@@ -319,10 +322,6 @@ export default function ChatScreen() {
   const [showReviewSheet, setShowReviewSheet] = useState(false);
   // Report a problem / add your side. The form opens only after the sheet that asked for it has finished closing (iOS drops a
   // modal presented while another is dismissing), and the "Dispute opened" notice shows only after the form has closed.
-  const [showReportSheet, setShowReportSheet] = useState(false);
-  const [reportMode, setReportMode] = useState<"report" | "respond">("report");
-  const [reportWanted, setReportWanted] = useState<"report" | "respond" | null>(null);
-  const [reportDoneNotice, setReportDoneNotice] = useState<{ joined: boolean } | null>(null);
   const [showConditionSheet, setShowConditionSheet] = useState(false);
   // The review is wanted as soon as the request completes, but it is shown only once the handoff sheet that completed it has finished
   // closing: iOS silently drops a modal presented while another is still dismissing, and nothing would present it again.
@@ -334,7 +333,7 @@ export default function ChatScreen() {
   // Extension sheet
   const [showExtensionSheet, setShowExtensionSheet] = useState(false);
   const [showClaimSheet, setShowClaimSheet] = useState(false);
-  const [claimResponse, setClaimResponse] = useState("");
+  const [showClaimResponse, setShowClaimResponse] = useState(false);
 
 
   // ── Queries ──────────────────────────────────────────────────────────────────
@@ -393,12 +392,22 @@ export default function ChatScreen() {
     refetchInterval: user ? 8000 : false,
   });
 
-  // The report-a-problem state: which reasons apply now, whether a dispute is open, and whether this person has answered it.
-  const { data: problemReport } = useQuery<ProblemReportState>({
-    queryKey: [...problemReportKey(request?.id ?? 0), request?.status ?? ""],
-    queryFn: () => apiGet<ProblemReportState>(`/api/requests/${requestId}/problem-report`),
-    enabled: !!user && !!requestId && !!request && request.requestType !== "GIFT",
-    refetchInterval: user ? 10000 : false,
+  // Optional pickup condition photos (borrow and rental, until the item is back): kept as evidence for a later claim.
+  const conditionPhotosEligible = !!request
+    && (request.requestType === "BORROW" || request.requestType === "RENT")
+    && ["ACCEPTED", "DEPOSIT_CONFIRMED", "IN_PROGRESS"].includes(request.status);
+  const { data: conditionPhotos } = useQuery<{ canAdd: boolean; max: number }>({
+    queryKey: [...conditionPhotosKey(request?.id ?? 0), request?.status ?? ""],
+    queryFn: () => apiGet<{ canAdd: boolean; max: number }>(`/api/requests/${requestId}/condition-photos`),
+    enabled: !!user && !!requestId && conditionPhotosEligible,
+  });
+
+  // The stored pickup condition photos, shown beside a claim's evidence (to the owner and the borrower).
+  const hasClaim = !!lifecycle?.claims?.length;
+  const { data: claimConditionPhotos } = useQuery<{ photos: ConditionPhotoItem[] }>({
+    queryKey: ["claim-condition-photos", requestId],
+    queryFn: () => apiGet<{ photos: ConditionPhotoItem[] }>(`/api/requests/${requestId}/condition-photos`),
+    enabled: !!user && !!requestId && hasClaim,
   });
 
   // Extension queries — only active during an in-progress borrow
@@ -472,31 +481,6 @@ export default function ChatScreen() {
     return () => clearTimeout(timer);
   }, [reviewWanted, showHandoffSheetOwner, showHandoffSheetBorrower]);
 
-  // Open the report form once nothing else is closing (the handoff and return sheets), then clear the request.
-  useEffect(() => {
-    if (!reportWanted || showHandoffSheetOwner || showHandoffSheetBorrower || showReturnSheet || showConfirmReturnSheet || showConditionSheet) return;
-    const timer = setTimeout(() => {
-      setReportMode(reportWanted);
-      setShowReportSheet(true);
-      setReportWanted(null);
-    }, 600);
-    return () => clearTimeout(timer);
-  }, [reportWanted, showHandoffSheetOwner, showHandoffSheetBorrower, showReturnSheet, showConfirmReturnSheet, showConditionSheet]);
-
-  // "Dispute opened" (the existing notice) only after the report form has finished closing.
-  useEffect(() => {
-    if (!reportDoneNotice || showReportSheet) return;
-    const timer = setTimeout(() => {
-      const joined = reportDoneNotice.joined;
-      setReportDoneNotice(null);
-      Alert.alert(
-        joined ? "Your response was submitted" : "Dispute opened",
-        joined ? "Both sides will be reviewed." : "We've paused this transaction while both sides are reviewed.",
-      );
-    }, 600);
-    return () => clearTimeout(timer);
-  }, [reportDoneNotice, showReportSheet]);
-
   const isOwner =
     lifecycle?.lifecycle.role === "owner" ||
     !!(request && request.item?.ownerId === user?.id);
@@ -563,8 +547,8 @@ export default function ChatScreen() {
     onError: (e: Error) => Alert.alert("Error", e.message),
   });
 
-  // Cancelling. BORROW/RENT send the cancel straight away; if a deposit is in place the server answers
-  // 409 and the penalty dialog opens. SWAP/GIFT keep their confirmation, drawn with the same dialog.
+  // Cancelling. Every cancel asks first, drawn with the shared cancel dialog: a borrow or rental says what is refunded, a swap or gift
+  // keeps its own wording. There is no penalty.
   const [legacyCancelRole, setLegacyCancelRole] = useState<CancelRole | null>(null);
   const [cancelNotice, setCancelNotice] = useState<{ title: string; message?: string; tone: "success" | "error" } | null>(null);
   const cancelFlow = useCancelRequest({
@@ -728,8 +712,8 @@ export default function ChatScreen() {
     onError: (e: Error) => Alert.alert("Could not open claim", e.message),
   });
   const respondClaimMutation = useMutation({
-    mutationFn: ({ claimId, response }: { claimId: number; response: string }) => apiPost(`/api/claims/${claimId}/respond`, { response }),
-    onSuccess: () => { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); invalidateAll(); },
+    mutationFn: ({ claimId, response, evidence }: { claimId: number; response: string; evidence: string[] }) => apiPost(`/api/claims/${claimId}/respond`, { response, evidence }),
+    onSuccess: () => { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); setShowClaimResponse(false); invalidateAll(); },
     onError: (e: Error) => Alert.alert("Could not submit response", e.message),
   });
 
@@ -764,10 +748,18 @@ export default function ChatScreen() {
       OVERDUE_GRACE: { title: "Overdue grace", borrower: "Please arrange return or request an eligible extension.", owner: "The item has not yet been returned. Contact the borrower to arrange return, or open a non-return claim.", color: "#b45309", bg: "#fffbeb" },
       OVERDUE: { title: "Overdue", borrower: "Please arrange return. You may request an eligible extension.", owner: "The item remains overdue. Request return or arrange a handoff.", color: "#c2410c", bg: "#fff7ed" },
       SERIOUSLY_OVERDUE: { title: "Final return warning", borrower: "Return the item now. The owner may open a non-return claim if it is not returned.", owner: "The item is seriously overdue. You may report an issue for review.", color: "#b91c1c", bg: "#fef2f2" },
-      NON_RETURN_REVIEW: { title: "Non-return review", borrower: depositPhase === "charged" || depositPhase === "resolved" ? "Return the item or respond to the claim. Your deposit was charged because a claim was opened." : "You have not been charged. Return the item or respond if a claim is opened.", owner: "The return is under review. You may report an issue / open a claim.", color: "#b91c1c", bg: "#fef2f2" },
+      NON_RETURN_REVIEW: { title: "Not returned", borrower: depositPhase === "charged" || depositPhase === "resolved" ? "Return the item or respond to the claim. Your deposit was charged because a claim was opened." : "You have not been charged. Return the item or respond if a claim is opened.", owner: "The return is under review. You may report an issue / open a claim.", color: "#b91c1c", bg: "#fef2f2" },
       RETURNED_PENDING_REVIEW: { title: "Returned — pending review", borrower: "The return is awaiting owner review. Lateness alone never charges your deposit.", owner: "Review the returned item. Report an issue if there is damage or loss.", color: "#0369a1", bg: "#eff6ff" },
     };
     const stageInfo = lifecycleCopy[overdueStage];
+    // Once the item is past its grace period the banner says plainly what has happened and what each side can do.
+    const overdueClaimStage = ["OVERDUE", "SERIOUSLY_OVERDUE", "NON_RETURN_REVIEW"].includes(overdueStage);
+    const overdueBannerTitle = isBorrower
+      ? (lateBy ? `Return overdue: ${lateBy}` : "Return overdue")
+      : (lateBy ? `Not returned: ${lateBy} overdue` : "Not returned");
+    const overdueBannerText = isBorrower
+      ? "Please return the item as soon as possible. The owner can open a claim against you."
+      : "You can open a claim to be compensated.";
 
     const depositAmt = request.trustDepositAmount;
     const depositBase = request.trustDepositBaseAmount;
@@ -965,7 +957,16 @@ export default function ChatScreen() {
 
         {lifecycleLoading && <View style={card.lifecycleLoading}><ActivityIndicator size="small" color={colors.primary} /></View>}
         {lifecycleError && <Text style={[card.lifecycleError, { color: colors.mutedForeground }]}>Return details are temporarily unavailable.</Text>}
-        {stageInfo && (
+        {stageInfo && overdueClaimStage && (
+          <View style={[card.lifecycle, { backgroundColor: stageInfo.bg, borderColor: stageInfo.color + "55" }]}>
+            <View style={card.lifecycleTitleRow}>
+              <Feather name="alert-circle" size={15} color={stageInfo.color} style={{ marginTop: 0.5 }} />
+              <Text style={[card.lifecycleTitle, { color: stageInfo.color, flex: 1, textTransform: "none" }]}>{overdueBannerTitle}</Text>
+            </View>
+            <Text style={[card.lifecycleText, { color: stageInfo.color, paddingLeft: 21 }]}>{overdueBannerText}</Text>
+          </View>
+        )}
+        {stageInfo && !overdueClaimStage && (
           <View style={[card.lifecycle, { backgroundColor: stageInfo.bg, borderColor: stageInfo.color + "55" }]}>
             <View style={card.lifecycleTitleRow}>
               <Feather name={overdueStage === "RETURNED_PENDING_REVIEW" ? "check-circle" : "alert-circle"} size={15} color={stageInfo.color} style={{ marginTop: 0.5 }} />
@@ -1020,28 +1021,21 @@ export default function ChatScreen() {
             {claim.responseDeadlineAt && claim.status === "CUSTOMER_RESPONSE_PENDING" && <Text style={[card.lifecycleText, { color: "#4338ca" }]}>Respond by {fmtDate(claim.responseDeadlineAt)}</Text>}
             {claim.decisionReason && <Text style={[card.lifecycleText, { color: "#4338ca" }]}>Decision note: {claim.decisionReason}</Text>}
             {claim.settlementStatus && <Text style={[card.lifecycleText, { color: "#4338ca" }]}>Claim status: {claim.settlementStatus.replace(/_/g, " ")}</Text>}
+            {!!claim.borrowerResponse && <Text testID="claim-borrower-response" style={[card.lifecycleText, { color: "#4338ca" }]}>{isBorrower ? "Your response" : "Borrower's response"}: {claim.borrowerResponse}</Text>}
+            <ConditionPhotosRow photos={claimConditionPhotos?.photos} testID="claim-condition-photos" />
+            {!!claim.borrowerEvidence?.length && <Text testID="claim-borrower-photos" style={[card.lifecycleText, { color: "#4338ca" }]}>{isBorrower ? "Your photos" : "Borrower's photos"}: {claim.borrowerEvidence.length}</Text>}
             {mayRespondToClaim && claim.status === "CUSTOMER_RESPONSE_PENDING" && (
-              <View style={{ gap: 7, marginTop: 3 }}>
-                <TextInput testID="claim-response" value={claimResponse} onChangeText={setClaimResponse} multiline placeholder="Add your response…" placeholderTextColor="#6366f1"
-                  style={[card.claimInput, { color: colors.foreground, borderColor: "#c7d2fe", backgroundColor: colors.card }]} />
-                <Pressable testID="submit-claim-response" disabled={!claimResponse.trim() || respondClaimMutation.isPending} onPress={() => respondClaimMutation.mutate({ claimId: claim.id, response: claimResponse.trim() })}
-                  style={[card.btn, { backgroundColor: "#4f46e5", borderColor: "#4f46e5", opacity: claimResponse.trim() ? 1 : .55 }]}>
-                  {respondClaimMutation.isPending ? <ActivityIndicator color="#fff" /> : <Text style={[card.btnLabel, { color: "#fff" }]}>Submit claim response</Text>}
-                </Pressable>
-              </View>
+              <Pressable testID="respond-to-claim" onPress={() => setShowClaimResponse(true)}
+                style={[card.btn, { backgroundColor: "#4f46e5", borderColor: "#4f46e5", marginTop: 3 }]}>
+                <Text style={[card.btnLabel, { color: "#fff" }]}>Respond to claim</Text>
+              </Pressable>
             )}
           </View>
         )}
 
-        {/* ── Report a problem: banner for the other person, "Under review", and the report button ── */}
-        {problemReport?.supported && (
-          <ProblemReportBlock
-            state={problemReport}
-            colors={colors}
-            onAddSide={() => { setReportMode("respond"); setShowReportSheet(true); }}
-            onReport={() => { setReportMode("report"); setShowReportSheet(true); }}
-            onConditionPhotos={() => setShowConditionSheet(true)}
-          />
+        {/* ── Optional pickup condition photos ── */}
+        {conditionPhotos?.canAdd && (
+          <ConditionPhotosLink colors={colors} onPress={() => setShowConditionSheet(true)} />
         )}
 
         {/* ── Actions ── */}
@@ -1063,12 +1057,15 @@ export default function ChatScreen() {
                     </View>
                   </View>
                 )}
+                {mayOpenClaim && <Pressable testID="open-claim" style={[card.btn, card.btnCompact, { backgroundColor: "#dc2626", borderColor: "#dc2626" }]} onPress={() => setShowClaimSheet(true)}>
+                  <Feather name="flag" size={12} color="#fff" /><Text style={[card.btnLabel, card.btnLabelCompact, { color: "#fff" }]}>Report an issue / Open a claim</Text>
+                </Pressable>}
                 <Pressable testID="arrange-return" style={[card.btn, card.btnCompact, { borderColor: colors.border }]} onPress={() => setText(isBorrower ? "I'd like to arrange the return. What time works for handoff?" : "Please arrange return of the item. What time can you hand it back?")}>
-                  <Feather name="message-circle" size={12} color={colors.foreground} /><Text style={[card.btnLabel, card.btnLabelCompact, { color: colors.foreground }]}>{isBorrower ? "Contact owner / arrange return" : "Contact borrower / request return"}</Text>
+                  <Feather name="message-circle" size={12} color={colors.foreground} /><Text style={[card.btnLabel, card.btnLabelCompact, { color: colors.foreground }]}>{isBorrower ? "Contact owner" : "Contact borrower"}</Text>
                 </Pressable>
                 {isBorrower && overdueStage !== "RETURNED_PENDING_REVIEW" && (
-                  <Pressable testID="overdue-return" style={[card.btn, { backgroundColor: "#2563eb", borderColor: "#2563eb" }]} onPress={() => setShowReturnSheet(true)}>
-                    <Feather name="rotate-ccw" size={14} color="#fff" /><Text style={[card.btnLabel, { color: "#fff" }]}>Confirm / request return</Text>
+                  <Pressable testID="overdue-return" style={[card.btn, card.btnCompact, { backgroundColor: "#2563eb", borderColor: "#2563eb" }]} onPress={() => setShowReturnSheet(true)}>
+                    <Feather name="rotate-ccw" size={12} color="#fff" /><Text style={[card.btnLabel, card.btnLabelCompact, { color: "#fff" }]}>Confirm / request return</Text>
                   </Pressable>
                 )}
                 {isBorrower && ["RETURN_DUE", "OVERDUE_GRACE", "OVERDUE", "SERIOUSLY_OVERDUE"].includes(overdueStage) && !hasPendingExtension && !hasAcceptedExtension && (
@@ -1076,9 +1073,6 @@ export default function ChatScreen() {
                     <Feather name="clock" size={14} color={colors.foreground} /><Text style={[card.btnLabel, { color: colors.foreground }]}>Request eligible extension</Text>
                   </Pressable>
                 )}
-                {mayOpenClaim && <Pressable testID="open-claim" style={[card.btn, card.btnCompact, { backgroundColor: "#dc2626", borderColor: "#dc2626" }]} onPress={() => setShowClaimSheet(true)}>
-                  <Feather name="flag" size={12} color="#fff" /><Text style={[card.btnLabel, card.btnLabelCompact, { color: "#fff" }]}>Report an issue / Open a claim</Text>
-                </Pressable>}
               </View>
             )}
 
@@ -1356,9 +1350,10 @@ export default function ChatScreen() {
                     After approval, its revised date becomes the due date. */}
                 {allowsPreDueExtension && (
                   <>
-                    <Pressable
+                    {!hasPendingExtension && !hasAcceptedExtension && <Pressable
                       style={[
                         card.btn,
+                        card.btnCompact,
                         {
                           borderColor: colors.border,
                           backgroundColor: hasPendingExtension || hasAcceptedExtension ? colors.muted : "transparent",
@@ -1368,9 +1363,9 @@ export default function ChatScreen() {
                       disabled={hasPendingExtension || hasAcceptedExtension || requestExtensionMutation.isPending}
                       onPress={() => setShowExtensionSheet(true)}
                     >
-                      <Feather name="clock" size={14} color={colors.foreground} />
-                      <Text style={[card.btnLabel, { color: colors.foreground }]}>Need more time?</Text>
-                    </Pressable>
+                      <Feather name="clock" size={12} color={colors.foreground} />
+                      <Text style={[card.btnLabel, card.btnLabelCompact, { color: colors.foreground }]}>Need more time?</Text>
+                    </Pressable>}
                     {hasPendingExtension && (
                       <Text style={[{ fontSize: 12, fontFamily: "Inter_400Regular", textAlign: "center" as const }, { color: "#92400e" }]}>
                         Extension pending owner approval
@@ -1417,23 +1412,6 @@ export default function ChatScreen() {
                     )}
                   </>
                 )}
-              </View>
-            )}
-
-            {/* A return in progress, including an early return, locks return-date
-                actions until the owner confirms receipt. */}
-            {status === "RETURN_REQUESTED" && isBorrower && (
-              <View style={{ gap: 8 }}>
-                <Pressable
-                  style={[card.btn, { borderColor: colors.border, backgroundColor: colors.muted, opacity: 0.55 }]}
-                  disabled
-                >
-                  <Feather name="clock" size={14} color={colors.mutedForeground} />
-                  <Text style={[card.btnLabel, { color: colors.mutedForeground }]}>Need more time?</Text>
-                </Pressable>
-                <Text style={[{ fontSize: 12, fontFamily: "Inter_400Regular", textAlign: "center" as const }, { color: colors.mutedForeground }]}>
-                  Return is awaiting owner confirmation, so these actions are unavailable.
-                </Text>
               </View>
             )}
 
@@ -1904,9 +1882,6 @@ export default function ChatScreen() {
           itemName={request.item?.name ?? "Item"}
           requestType={request.requestType}
           deliveryMethod={request.deliveryMethod}
-          // Borrower has confirmed on their side — owner sees "borrower confirmed" state
-          otherPartyConfirmed={request.borrowerConfirmedHandoff ?? false}
-          onReportProblem={() => { setShowHandoffSheetOwner(false); setReportWanted("report"); }}
         />
       )}
 
@@ -1921,27 +1896,6 @@ export default function ChatScreen() {
           itemName={request.item?.name ?? "Item"}
           requestType={request.requestType}
           deliveryMethod={request.deliveryMethod}
-          // Owner has confirmed on their side — borrower sees "owner confirmed" state
-          otherPartyConfirmed={request.ownerConfirmedHandoff ?? false}
-          onReportProblem={() => { setShowHandoffSheetBorrower(false); setReportWanted("report"); }}
-        />
-      )}
-
-      {/* Report a problem / add your side: one shared form, the reasons come from the server for this type and stage */}
-      {request && problemReport?.supported && (
-        <ProblemReportSheet
-          visible={showReportSheet}
-          onClose={() => setShowReportSheet(false)}
-          onSubmitted={(result) => {
-            setShowReportSheet(false);
-            setReportDoneNotice(result);
-            invalidateAll();
-            qc.invalidateQueries({ queryKey: problemReportKey(request.id) });
-          }}
-          requestId={request.id}
-          reasons={problemReport.reasons}
-          noun={problemReport.noun ?? "transaction"}
-          mode={reportMode}
         />
       )}
 
@@ -1984,11 +1938,11 @@ export default function ChatScreen() {
         </View>
       )}
 
-      {/* SWAP / GIFT: the old confirmation, drawn with the shared cancel dialog */}
+      {/* Every cancel asks first. A borrow or rental says what is refunded; there is no penalty. */}
       <CancelDialog
         spec={
           request && legacyCancelRole
-            ? legacyCancelDialog({ requestType: request.requestType ?? "", status: request.status, role: legacyCancelRole }, "mobile")
+            ? cancelDialog({ requestType: request.requestType ?? "", status: request.status, role: legacyCancelRole }, "mobile")
             : null
         }
         pending={cancelFlow.pending}
@@ -1998,13 +1952,6 @@ export default function ChatScreen() {
           void cancelFlow.cancel({ requestId: cancelRequestId, role: legacyCancelRole });
         }}
         onKeep={() => setLegacyCancelRole(null)}
-      />
-      {/* BORROW / RENT: the server said a deposit is in place, so cancelling costs trust points */}
-      <CancelDialog
-        spec={cancelFlow.prompt?.spec ?? null}
-        pending={cancelFlow.pending}
-        onConfirm={() => void cancelFlow.proceed()}
-        onKeep={cancelFlow.dismiss}
       />
 
       {/* Return sheet — borrower initiates return */}
@@ -2071,7 +2018,20 @@ export default function ChatScreen() {
           depositAmount={lifecycle?.lifecycle.deposit.amount != null ? Number(lifecycle.lifecycle.deposit.amount) : request.trustDepositAmount}
         />
       )}
-
+      {request && (() => {
+        const pendingClaim = lifecycle?.claims?.[0] ?? null;
+        return (
+      <ClaimResponseSheet
+        visible={showClaimResponse && !!pendingClaim && pendingClaim.status === "CUSTOMER_RESPONSE_PENDING"}
+        onClose={() => setShowClaimResponse(false)}
+        claim={pendingClaim ? { id: pendingClaim.id, claimType: pendingClaim.claimType, reason: pendingClaim.reason, requestedAmount: pendingClaim.requestedAmount, evidence: pendingClaim.evidence, responseDeadlineAt: pendingClaim.responseDeadlineAt } : null}
+        conditionPhotos={claimConditionPhotos?.photos}
+        currency={lifecycle?.lifecycle.deposit.currency}
+        isPending={respondClaimMutation.isPending}
+        onSubmit={({ response, evidence }) => pendingClaim && respondClaimMutation.mutate({ claimId: pendingClaim.id, response, evidence })}
+      />
+        );
+      })()}
 
       {/* BORROW in_app deposit payment sheet */}
       {request && (
@@ -2123,56 +2083,13 @@ export default function ChatScreen() {
 
 
 // ── Card styles ───────────────────────────────────────────────────────────────
-/**
- * Under the request card: "Under review" while a dispute is open; for the person who has not answered, the banner "A problem was
- * reported. Add your side." (tap opens the same form); once answered, "Your response was submitted". Before any report, the
- * "Report a problem" link at the return stage (the handoff/pickup one lives in the handoff sheet) and the optional pickup photos.
- */
-function ProblemReportBlock({ state, colors, onAddSide, onReport, onConditionPhotos }: {
-  state: ProblemReportState;
-  colors: ReturnType<typeof useColors>;
-  onAddSide: () => void;
-  onReport: () => void;
-  onConditionPhotos: () => void;
-}) {
-  const dispute = state.dispute;
-  if (dispute) {
-    return (
-      <View style={{ paddingHorizontal: 12, paddingBottom: 12, gap: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Feather name="alert-triangle" size={14} color="#c2410c" />
-          <Text style={{ color: "#c2410c", fontSize: 13, fontFamily: "Inter_600SemiBold" }}>Under review</Text>
-        </View>
-        {dispute.canRespond ? (
-          <Pressable
-            testID="add-your-side"
-            onPress={onAddSide}
-            style={{ backgroundColor: "#fff7ed", borderColor: "#fdba74", borderWidth: 1, borderRadius: 10, padding: 12, flexDirection: "row", alignItems: "center", gap: 8 }}
-          >
-            <Text style={{ color: "#9a3412", fontSize: 13, flex: 1 }}>A problem was reported. Add your side.</Text>
-            <Feather name="chevron-right" size={16} color="#9a3412" />
-          </Pressable>
-        ) : (
-          <Text style={{ color: colors.mutedForeground, fontSize: 13 }}>Your response was submitted</Text>
-        )}
-      </View>
-    );
-  }
-  const showReport = state.canReport && state.stage === "return";
-  const showPhotos = !!state.conditionPhotos?.canAdd;
-  if (!showReport && !showPhotos) return null;
+/** Under the request card of a borrow or rental, until the item is back: the optional pickup photos, kept as evidence for a later claim. */
+function ConditionPhotosLink({ colors, onPress }: { colors: ReturnType<typeof useColors>; onPress: () => void }) {
   return (
     <View style={{ paddingHorizontal: 12, paddingBottom: 12, gap: 6, alignItems: "center" }}>
-      {showPhotos && (
-        <Pressable onPress={onConditionPhotos} hitSlop={6}>
-          <Text style={{ color: colors.primary, fontSize: 12 }}>Add condition photos (optional)</Text>
-        </Pressable>
-      )}
-      {showReport && (
-        <Pressable testID="report-problem" onPress={onReport} hitSlop={6}>
-          <Text style={{ color: "#ef4444", fontSize: 12 }}>Report a problem</Text>
-        </Pressable>
-      )}
+      <Pressable testID="add-condition-photos" onPress={onPress} hitSlop={6}>
+        <Text style={{ color: colors.primary, fontSize: 12 }}>Add condition photos (optional)</Text>
+      </Pressable>
     </View>
   );
 }

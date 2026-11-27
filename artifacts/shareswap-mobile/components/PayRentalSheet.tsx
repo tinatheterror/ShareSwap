@@ -15,8 +15,7 @@
  */
 
 import React, { useState, useCallback } from "react";
-import { PRICES_IN_CAD_NOTE } from "@/lib/money";
-import { holdTitle, holdPendingNote, holdReleaseExplainer, holdPlacedMessage, HOLD_COVERAGE_NOTE, NOT_CHARGED_UNLESS_CLAIM, DEPOSIT_HOLD_FAILURE_NOTE } from "@/lib/depositCopy";
+import { holdTitle, holdPendingNote, holdReleaseExplainer, holdPlacedMessage, HOLD_COVERAGE_NOTE, PROCESSING_FEE_NOT_REFUNDABLE, NOT_CHARGED_UNLESS_CLAIM, DEPOSIT_HOLD_FAILURE_NOTE } from "@/lib/depositCopy";
 import {
   ActivityIndicator,
   Modal,
@@ -53,6 +52,8 @@ type PaymentApiError = Error & {
   consentMessage?: string;
   consentEndpoint?: string;
   depositAmount?: number;
+  /** On a refundable-charge consent: the server's fee (rental plus deposit), charged in the same single payment as the deposit and the rental. */
+  processingFee?: number;
   requiresAction?: boolean;
 };
 
@@ -111,6 +112,7 @@ export function PayRentalSheet({
     message: string;
     endpoint: string;
     amount: number;
+    processingFee: number;
   } | null>(null);
 
   // ── Rental pricing ────────────────────────────────────────────────────────────
@@ -136,7 +138,9 @@ export function PayRentalSheet({
   const discountPct = pricing.discountPct;
   const discountAmount = pricing.discountAmount;
   const depositAmount = depositBase ?? 0;
-  const processingFee = processingFeeFor(bands, rentalPrice, depositAmount) ?? 0;
+  // The fee on what is actually charged: with the deposit held, the rental alone. If the deposit has to be charged instead, the refundable-payment
+  // screen shows the server's higher fee (rental plus deposit) before anything is charged.
+  const processingFee = processingFeeFor(bands, rentalPrice) ?? 0;
   const dailyRate = days > 0 ? rentalSubtotal / days : 0;
   // The security deposit is a temporary hold (not a charge), so it is not part of what is charged today.
   const totalDueToday = rentalPrice + processingFee;
@@ -189,6 +193,7 @@ export function PayRentalSheet({
           message: paymentError.consentMessage || "This deposit needs to be collected as a refundable payment.",
           endpoint: paymentError.consentEndpoint,
           amount: Number(paymentError.depositAmount ?? depositAmount),
+          processingFee: Number(paymentError.processingFee ?? 0),
         });
       } else if (paymentError.selectionState === "payment_pending" || paymentError.requiresAction) {
         setError(paymentError.requiresAction
@@ -290,6 +295,20 @@ export function PayRentalSheet({
               <Text style={[s.nextStepText, { color: colors.foreground, textAlign: "center", fontFamily: "Inter_700Bold" }]}>
                 Security Deposit Charge{"\n"}${refundableConsent.amount.toFixed(2)}
               </Text>
+              <View style={{ alignSelf: "stretch", gap: 4 }}>
+                <View style={s.breakdownRow}>
+                  <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>Rental</Text>
+                  <Text testID="refundable-rental" style={[s.breakdownValue, { color: colors.foreground }]}>${rentalPrice.toFixed(2)}</Text>
+                </View>
+                <View style={s.breakdownRow}>
+                  <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>Processing fee</Text>
+                  <Text testID="refundable-processing-fee" style={[s.breakdownValue, { color: colors.foreground }]}>${refundableConsent.processingFee.toFixed(2)}</Text>
+                </View>
+                <View style={s.breakdownRow}>
+                  <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>Charged now</Text>
+                  <Text testID="refundable-total" style={[s.breakdownValue, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>${(refundableConsent.amount + rentalPrice + refundableConsent.processingFee).toFixed(2)}</Text>
+                </View>
+              </View>
               <Text style={[s.nextStepText, { color: colors.mutedForeground, textAlign: "center" }]}>
                 {refundableConsent.message}
               </Text>
@@ -375,12 +394,15 @@ export function PayRentalSheet({
                 {/* Platform fee */}
                 <View style={s.breakdownRow}>
                   <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>
-                    Platform fee (3%)
+                    Processing fee
                   </Text>
-                  <Text style={[s.breakdownValue, { color: colors.mutedForeground }]}>
+                  <Text testID="rental-processing-fee" style={[s.breakdownValue, { color: colors.mutedForeground }]}>
                     ${processingFee.toFixed(2)}
                   </Text>
                 </View>
+                <Text testID="rental-processing-fee-note" style={[s.breakdownNote, { color: colors.mutedForeground }]}>
+                  {PROCESSING_FEE_NOT_REFUNDABLE}
+                </Text>
 
                 {/* Security deposit */}
                 <View style={[s.depositBlock]}>
@@ -409,7 +431,6 @@ export function PayRentalSheet({
                     ${totalDueToday.toFixed(2)}
                   </Text>
                 </View>
-                <Text testID="text-prices-in-cad" style={[s.breakdownNote, { color: colors.mutedForeground }]}>{PRICES_IN_CAD_NOTE}</Text>
               </View>
 
               {/* Hold clarification */}

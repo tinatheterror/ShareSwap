@@ -1,4 +1,3 @@
-import type { IncomingHttpHeaders } from "node:http";
 import { db, itemRequests, items, messages, notifications, rentalPayouts, users } from "@workspace/db";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import {
@@ -11,27 +10,27 @@ import {
 import * as depositCopy from "./deposit-copy";
 import {
   composeCancelMessage,
-  penaltyAckRequiredError,
   REQUEST_ALREADY_CANCELLED_MESSAGE,
   type CancelDepositState,
 } from "./cancel-copy";
-import { classifyDepositState, cancelPenaltyApplies } from "./deposit-state";
-import { legacyCancelPenaltyExempt, LEGACY_CANCEL_ACK_UNTIL_ENV } from "./legacy-cancel-exemption";
+import { classifyDepositState } from "./deposit-state";
 import { buildRefundLedgerRows, insertRefundLedger, refundUpfrontCharges, type UpfrontRefund } from "./request-refunds";
-import { applyCancellationAfterDepositPenalty, trustLevelForScore } from "./trust-score-service";
 import { usersAreBlocked } from "./content-visibility";
 import { releaseHold } from "./sharecoin-funds";
 
 // Cancelling a BORROW or RENT request (POST /api/requests/:id/cancel).
 //
-//   - Free unless a deposit was authorized or paid: then the person cancelling loses CANCEL_PENALTY_POINTS
-//     trust points, after they acknowledged it. The server decides from the request row it holds locked,
-//     so a deposit placed between the tap and the request still triggers PENALTY_ACK_REQUIRED.
-//   - Everything that was charged is given back: platform fee and rental payment are refunded, the
-//     deposit hold is released or the refundable deposit refunded. Nothing is ever captured.
-//   - Stripe goes first (fees, then the deposit). If any call fails, the request, the penalty and the
+//   - Cancelling is free: no trust-score penalty, no acknowledgement step. (Members who cancel after acceptance
+//     three or more times in 30 days are flagged for admins; see cancellation-flags.ts. Nothing happens automatically.)
+//   - What is refunded depends on who cancelled (the processing fee is the one thing that can stay):
+//       the requester (borrower / renter) cancels   -> everything except the processing fee: the platform fee, the
+//                                                      rental payment (rental only; its fee stays), a held deposit
+//                                                      released, a refundable deposit refunded (deposit only; its fee stays)
+//       the owner cancels, or a block lies between  -> everything, the processing fee included
+//     A hold has no fee: it is simply released. Nothing is ever captured.
+//   - Stripe goes first (fees, then the deposit). If any call fails, the request and the
 //     notifications are untouched and the caller can simply retry: every call has a deterministic key.
-//     Then the status change, penalty, notifications and chat land in one transaction.
+//     Then the status change, notifications and chat land in one transaction.
 //   - Cancelling twice does nothing the second time.
 //
 // SWAP and GIFT do not come through here; they keep the original handler in routes.ts.
@@ -48,8 +47,6 @@ export function requestCancelledNotice(requestType: string | null | undefined, i
   return `"${itemName}" — ${cancelledByLabel.toLowerCase()} cancelled the request.`;
 }
 
-export const CANCEL_PENALTY_POINTS = 5;
-export const PENALTY_ACK_REQUIRED_CODE = "PENALTY_ACK_REQUIRED";
 export const CANCEL_REASONS = ["user_requested", "changed_plans", "item_unavailable", "other"] as const;
 export type CancelReason = (typeof CANCEL_REASONS)[number];
 export const DEFAULT_CANCEL_REASON: CancelReason = "user_requested";
@@ -78,11 +75,6 @@ export interface CancelInput {
   actorId: number;
   /** From the request body; unknown values are rejected, absent means the default. */
   reason?: unknown;
-  /** From the request body; must equal the penalty the server announced. */
-  acknowledgePenalty?: unknown;
-  /** The request headers. A request with no x-app-version, while LEGACY_CANCEL_ACK_UNTIL is in the future,
-   *  cancels without the 409 and without the penalty (legacy-cancel-exemption.ts). Absent means no exemption. */
-  headers?: IncomingHttpHeaders;
 }
 
 export interface CancelResult {
@@ -90,17 +82,13 @@ export interface CancelResult {
   body: Record<string, unknown>;
 }
 
-// ── Deposit state and the penalty rule (deposit-state.ts) ─────────────────────
+// ── Deposit state (deposit-state.ts) ───────────────────────────────────────────
 
-export { classifyDepositState, cancelPenaltyApplies } from "./deposit-state";
+export { classifyDepositState } from "./deposit-state";
 
 function parseReason(raw: unknown): CancelReason | null {
   if (raw === undefined || raw === null || raw === "") return DEFAULT_CANCEL_REASON;
   return typeof raw === "string" && (CANCEL_REASONS as readonly string[]).includes(raw) ? (raw as CancelReason) : null;
-}
-
-function isAcknowledged(raw: unknown): boolean {
-  return raw === CANCEL_PENALTY_POINTS || raw === String(CANCEL_PENALTY_POINTS);
 }
 
 function statusRejection(status: string): CancelResult | null {
@@ -192,39 +180,20 @@ export async function cancelBorrowRentRequest(
   }
 
   const depositState = classifyDepositState(request);
-  // After a block either person may cancel before the handoff with everything given back and no penalty: they did not
-  // choose to walk away from a deposit, and neither side can be made to keep dealing with the other.
+  // After a block either person may cancel before the handoff with everything given back, the processing fee included: neither side can be
+  // made to keep dealing with the other. The same goes for an owner who cancels. Only a requester who walks away from a charged
+  // borrow or a rental forfeits the processing fee (Stripe keeps its cost of the charge either way).
   const blocked = await usersAreBlocked(item.ownerId!, request.requesterId!);
-  const penalty = cancelPenaltyApplies(depositState) && !blocked;
-  // Old builds cannot show the penalty modal: for a limited period they cancel without the penalty
-  // instead of getting a 409 they cannot answer.
-  const legacyExempt = penalty && legacyCancelPenaltyExempt(input.headers ?? {});
-  if (legacyExempt) {
-    console.log(
-      `[cancel] legacy cancel of request ${requestId} by user ${actorId}: penalty skipped (${LEGACY_CANCEL_ACK_UNTIL_ENV} is in the future)`,
-    );
-  }
-  if (penalty && !legacyExempt && !isAcknowledged(input.acknowledgePenalty)) {
-    await releaseDepositTerminalClaim(claim);
-    return {
-      status: 409,
-      body: {
-        code: PENALTY_ACK_REQUIRED_CODE,
-        error: penaltyAckRequiredError(CANCEL_PENALTY_POINTS),
-        penalty: { points: CANCEL_PENALTY_POINTS, type: "cancel_after_deposit" },
-        depositState,
-        requestStatus: request.status,
-      },
-    };
-  }
+  const keepProcessingFee = isRequester && !blocked;
 
   // ── Stripe first. Fees, then the deposit: if the last step fails the deposit is still in place. ──
   let upfront: UpfrontRefund[];
   let releases: DepositRelease[];
   try {
-    upfront = await refundUpfrontCharges(request, deps.stripe, { keyPrefix: "cancel" });
+    upfront = await refundUpfrontCharges(request, deps.stripe, { keyPrefix: "cancel", keepProcessingFee });
     releases = await resolveClaimedDepositIntents(claim, deps.stripe, "cancel", {
       cancelIdempotencyKey: (paymentIntentId) => `cancel-${requestId}-${paymentIntentId}`,
+      keepProcessingFee,
     });
   } catch (error) {
     await releaseDepositTerminalClaim(claim).catch(() => {});
@@ -251,10 +220,7 @@ export async function cancelBorrowRentRequest(
   const cancelNotice = requestCancelledNotice(request.requestType, item.name, cancelledByLabel);
   const depositAmount = request.trustDepositAmount === null ? null : Number(request.trustDepositAmount);
 
-  let finalized: {
-    penaltyPoints: number;
-    newScore: number | null;
-  } | null;
+  let finalized: boolean;
   try {
     finalized = await db.transaction(async (tx) => {
       const [updated] = await tx
@@ -274,7 +240,8 @@ export async function cancelBorrowRentRequest(
           cancelledBy: actorId,
           cancelledFromStatus: request.status,
           cancelReason: blocked ? BLOCKED_CANCEL_REASON : reason,
-          cancelledWithPenalty: penalty && !legacyExempt,
+          // The record keeps its old penalty column, always false now (older rows may say true).
+          cancelledWithPenalty: false,
           cancelDepositState: depositState,
         })
         .where(
@@ -288,7 +255,7 @@ export async function cancelBorrowRentRequest(
           ),
         )
         .returning({ id: itemRequests.id });
-      if (!updated) return null;
+      if (!updated) return false;
 
       await insertRefundLedger(tx, requestId, "cancel", ledger);
       // Whoever cancelled, the coins reserved for this borrow are free again.
@@ -344,29 +311,7 @@ export async function cancelBorrowRentRequest(
         isRead: false,
       });
 
-      let penaltyPoints = 0;
-      let newScore: number | null = null;
-      if (penalty && !legacyExempt) {
-        const result = await applyCancellationAfterDepositPenalty(actorId, requestId, item.id, tx);
-        penaltyPoints = result.pointsDeducted;
-        newScore = result.newScore;
-        if (penaltyPoints > 0) {
-          const levelAfter = trustLevelForScore(result.newScore);
-          const levelChanged = levelAfter !== trustLevelForScore(result.previousScore);
-          await tx.insert(notifications).values({
-            userId: actorId,
-            type: "trust_score_changed",
-            title: `Trust Score -${penaltyPoints}`,
-            message: levelChanged
-              ? `Cancelled after a deposit -${penaltyPoints}. Now ${levelAfter}.`
-              : `Cancelled after a deposit -${penaltyPoints}`,
-            itemId: item.id,
-            requestId,
-            isRead: false,
-          });
-        }
-      }
-      return { penaltyPoints, newScore };
+      return true;
     });
   } catch (error) {
     await releaseDepositTerminalClaim(claim).catch(() => {});
@@ -397,13 +342,20 @@ export async function cancelBorrowRentRequest(
   const platformFee = upfront.find((r) => r.kind === "platform_fee_refund");
   const rental = upfront.find((r) => r.kind === "rental_refund");
   const platformFeeRefunded = dollars(platformFee?.amountCents);
-  const rentalRefunded = dollars(rental?.amountCents);
+  // A rental whose deposit was charged is one payment: its rental comes back with the deposit release, not as a separate refund.
+  const combinedRentalCents = releases.reduce((sum, r) => sum + (r.rentalRefundedCents ?? 0), 0);
+  const rentalRefunded = dollars(rental?.amountCents) ?? (combinedRentalCents > 0 ? combinedRentalCents / 100 : null);
   const deposit =
     depositState === "authorized" ? "hold_released"
     : depositState === "charged" ? "charge_refunded"
     : depositState === "in_person" ? "in_person"
     : "none";
   const shownDepositAmount = depositState === "authorized" || depositState === "charged" ? depositAmount : null;
+  // The processing fee a requester forfeited: left on a refundable deposit charge, or on the rental payment (the request records its fee).
+  const keptCents =
+    (releases.find((r) => r.retainedFeeCents)?.retainedFeeCents ?? 0) +
+    (keepProcessingFee && rental?.refundId ? Math.round(Number(request.rentalProcessingFee ?? 0) * 100) : 0);
+  const processingFeeKept = keptCents > 0 ? keptCents / 100 : null;
 
   return {
     status: 200,
@@ -422,9 +374,7 @@ export async function cancelBorrowRentRequest(
         depositAmount: shownDepositAmount,
         platformFeeRefunded,
         rentalRefunded,
-        penaltyApplied: finalized.penaltyPoints > 0,
-        penaltyPoints: finalized.penaltyPoints,
-        newScore: finalized.newScore,
+        processingFeeKept,
       },
       message: composeCancelMessage({
         role: isOwner ? "owner" : "requester",
@@ -434,7 +384,7 @@ export async function cancelBorrowRentRequest(
         rentalRefunded,
         platformFeeRefundedUnknownAmount: Boolean(platformFee && platformFee.amountCents === null && platformFee.refundId),
         rentalRefundedUnknownAmount: Boolean(rental && rental.amountCents === null && rental.refundId),
-        penaltyPoints: finalized.penaltyPoints,
+        processingFeeKept,
       }),
     },
   };

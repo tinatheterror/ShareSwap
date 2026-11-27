@@ -3,7 +3,7 @@ import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from "rea
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { apiDelete, apiGet } from "@/lib/api";
-import { uploadLocalPhoto } from "@/lib/problemReports";
+import { uploadLocalPhoto } from "@/lib/conditionPhotos";
 import { AttachedPhoto, PhotoStrip, usePhotoAttachments } from "@/components/PhotoAttachments";
 
 interface Props {

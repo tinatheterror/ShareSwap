@@ -1,7 +1,7 @@
 // Rental rate and security deposit, from the numbers the server publishes (lib/pricing-bands.ts). The server's rental-pricing.ts
 // is what actually charges; this only shows the same figures first. Nothing here is a table of its own, and every function returns
 // null until the server's numbers have loaded.
-import type { PricingBands } from "./pricing-bands-core";
+import { processingFeeFor, type PricingBands } from "./pricing-bands-core";
 import { depositBandFor } from "./deposit-calculator";
 
 export interface RentalPriceResult {
@@ -53,8 +53,18 @@ export function calculateRentalPrice(bands: PricingBands | null, weeklyRate: num
   return { days, weeklyRate, dailyRate, subtotal, discountPct, discountAmount, total };
 }
 
-/** The processing fee on a rental charge plus its deposit. */
-export function processingFee(bands: PricingBands | null, rentalTotal: number, deposit: number): number | null {
-  if (!bands) return null;
-  return Math.round((rentalTotal + deposit) * bands.processingFeeRate * 100) / 100;
+/**
+ * The processing fee on a rental whose deposit is HELD: the one fee (pricing-bands-core processingFeeFor) on what is actually charged, which is the
+ * rental alone. Mirrors computeAuthoritativeRentalPricing's processingFee.
+ */
+export function processingFee(bands: PricingBands | null, rentalTotal: number): number | null {
+  return processingFeeFor(bands, rentalTotal);
+}
+
+/**
+ * The fee when the deposit has to be CHARGED instead (a refundable charge): the rental and the deposit are both charged, so the fee is on both.
+ * Mirrors the server's processingFeeCharged. The checkout shows the server's own number on the refundable-payment screen.
+ */
+export function processingFeeIfDepositCharged(bands: PricingBands | null, rentalTotal: number, deposit: number): number | null {
+  return processingFeeFor(bands, rentalTotal + deposit);
 }

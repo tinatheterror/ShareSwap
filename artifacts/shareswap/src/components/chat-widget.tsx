@@ -4,7 +4,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useWebSocket } from "@/hooks/use-websocket";
 import { queryClient } from "@/lib/queryClient";
-import { cancelAction, cancelToast, legacyCancelDialog, type CancelRole } from "@workspace/api-client-react/cancel-flow";
+import { cancelAction, cancelDialog, cancelToast, type CancelRole } from "@workspace/api-client-react/cancel-flow";
 import { useCancelRequest } from "@/hooks/use-cancel-request";
 import { CancelDialog } from "@/components/cancel-dialog";
 import { apiRequest } from "@/lib/queryClient";
@@ -54,7 +54,7 @@ import { TrustDepositModal } from "@/components/borrow/trust-deposit-modal";
 import { RentalDepositModal } from "@/components/rental/rental-deposit-modal";
 import { HandoffConfirmationModal } from "@/components/borrow/handoff-confirmation-modal";
 import { ReturnConfirmationModal } from "@/components/borrow/return-confirmation-modal";
-import { LegacyDisputeFallback, ProblemReportPanel } from "@/components/borrow/problem-report-panel";
+import { ConditionPhotosLink } from "@/components/borrow/condition-photos-link";
 import { OwnerReturnRequestedCta } from "@/components/borrow/owner-return-requested-cta";
 import { PostReturnReviewModal } from "@/components/borrow/post-return-review-modal";
 import { CelebrationAnimation } from "@/components/celebration-animation";
@@ -403,22 +403,15 @@ export function ChatWidget() {
   const [showCourierHandoffModal, setShowCourierHandoffModal] = useState(false);
   const [showHandoffModal, setShowHandoffModal] = useState(false);
   const [showReturnModal, setShowReturnModal] = useState(false);
-  // The handoff dialog asked for the report form; the panel under the request card opens it once that dialog has closed.
-  const [reportFormRequested, setReportFormRequested] = useState(false);
   const [showReviewPrompt, setShowReviewPrompt] = useState(false);
   const [reviewForRequest, setReviewForRequest] = useState<ItemRequest | null>(null);
   const [showSwapInventoryPrompt, setShowSwapInventoryPrompt] = useState(false);
   const [swapOwnerReceivedItems, setSwapOwnerReceivedItems] = useState<{ id: number; name: string; photos: string[]; tier?: number | null; description?: string; originalValue?: string; condition?: string }[]>([]);
-  const [showProofInput, setShowProofInput] = useState(false);
-  const [proofText, setProofText] = useState("");
-  const [showAutoReport, setShowAutoReport] = useState(false);
-  const [autoReportText, setAutoReportText] = useState("");
   const [selectedRequest, setSelectedRequest] = useState<ItemRequest | null>(
     null,
   );
 
-  // Cancel request state: the old SWAP/GIFT confirmation. BORROW/RENT cancel without asking first;
-  // a penalty to acknowledge opens the cancelFlow prompt instead.
+  // Cancel request state: every cancel asks first (a borrow or rental says what is refunded; there is no penalty).
   const [cancelConfirmRequest, setCancelConfirmRequest] = useState<{ request: ItemRequest; role: CancelRole } | null>(null);
 
   // Counter-proposal state (for inline chat actions)
@@ -838,7 +831,6 @@ export function ChatWidget() {
     },
   });
 
-  /** Cancel tapped: SWAP/GIFT ask first, BORROW/RENT send it and let the server say if there is a penalty. */
   /** Either person has confirmed the handoff of a swap or gift: it can no longer be cancelled. */
   const handoffUnderway = (request: ItemRequest) =>
     (request.requestType === "SWAP" || request.requestType === "GIFT") &&
@@ -856,41 +848,6 @@ export function ChatWidget() {
       otherPartyName: formatDisplayName(other?.displayName || other?.username),
     });
   };
-
-  const reportAutoHandoffMutation = useMutation({
-    mutationFn: async ({ requestId, description }: { requestId: number; description: string }) => {
-      const res = await apiRequest("POST", `/api/requests/${requestId}/deny-handoff`, { description });
-      return res.json();
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["/api/requests"] });
-      qc.invalidateQueries({ queryKey: ["/api/inbox"] });
-      qc.invalidateQueries({ queryKey: ["/api/messages", selectedConversation, activeConversationRequestId] });
-      setShowAutoReport(false);
-      setAutoReportText("");
-      toast({ title: "Issue reported", description: "We've opened a dispute. Both parties have 24 hours to submit evidence.", variant: "destructive" });
-    },
-    onError: (error: any) => {
-      toast({ title: "Error", description: error.message || "Failed to report issue", variant: "destructive" });
-    },
-  });
-
-  const submitProofMutation = useMutation({
-    mutationFn: async ({ requestId, proofText }: { requestId: number; proofText: string }) => {
-      const res = await apiRequest("POST", `/api/requests/${requestId}/handoff-dispute-proof`, { proofText });
-      return res.json();
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["/api/requests"] });
-      qc.invalidateQueries({ queryKey: ["/api/messages", selectedConversation, activeConversationRequestId] });
-      setShowProofInput(false);
-      setProofText("");
-      toast({ title: "Proof submitted", description: "We'll review both sides and get back to you shortly." });
-    },
-    onError: (error: any) => {
-      toast({ title: "Error", description: error.message || "Failed to submit proof", variant: "destructive" });
-    },
-  });
 
   const chatCounterMutation = useMutation({
     mutationFn: async ({ requestId, deliveryMethod, depositMethod, startDate, endDate, isResponse }: {
@@ -2034,11 +1991,7 @@ export function ChatWidget() {
                     return (
                       <div className="mb-3">
                         {renderRequestCard(partnerRequest)}
-                        <ProblemReportPanel
-                          request={partnerRequest}
-                          openRequested={reportFormRequested}
-                          onOpenHandled={() => setReportFormRequested(false)}
-                        />
+                        <ConditionPhotosLink request={partnerRequest} />
                         {partnerRequest.item.ownerId === user?.id && (
                           <OwnerReturnRequestedCta
                             requestId={partnerRequest.id}
@@ -2437,7 +2390,6 @@ export function ChatWidget() {
 
                   if (
                     pr.status === "DEPOSIT_CONFIRMED" ||
-                    (pr.status === "AWAITING_HANDOFF_CONFIRM" && !pr.borrowerConfirmedHandoff) ||
                     (pr.status === "ACCEPTED" && pr.requestType === "SWAP") ||
                     // Legacy: BORROW + in_person deposit stuck at ACCEPTED before auto-advance existed
                     (pr.status === "ACCEPTED" && pr.requestType === "BORROW" && pr.depositMethod === "in_person")
@@ -2522,7 +2474,6 @@ export function ChatWidget() {
                   }
 
                   if (pr.status === "IN_PROGRESS") {
-                    const wasAutoAdvanced = (pr as any).handoffAutoAdvanced;
                     const isEarlyReturn = !!pr.isEarlyReturn;
                     return (
                       <div className="px-3 py-2 border-t border-blue-100 bg-blue-50 space-y-1">
@@ -2531,38 +2482,6 @@ export function ChatWidget() {
                           <RotateCcw className="h-4 w-4 mr-2" />
                           {isEarlyReturn ? "Early Return" : "Return item"}
                         </Button>
-                        {wasAutoAdvanced && !showAutoReport && (
-                          <button
-                            onClick={() => setShowAutoReport(true)}
-                            className="text-xs text-muted-foreground hover:text-red-500 w-full text-center py-0.5 transition-colors"
-                          >
-                            Didn't receive this item?
-                          </button>
-                        )}
-                        {wasAutoAdvanced && showAutoReport && (
-                          <div className="pt-1 space-y-1.5">
-                            <textarea
-                              className="w-full text-sm border border-red-200 rounded-lg p-2 resize-none bg-white focus:outline-none focus:ring-1 focus:ring-red-400"
-                              rows={2}
-                              placeholder="Briefly describe what happened…"
-                              value={autoReportText}
-                              onChange={(e) => setAutoReportText(e.target.value)}
-                            />
-                            <div className="flex gap-2">
-                              <Button size="sm" variant="outline" className="flex-1 text-xs h-8" onClick={() => { setShowAutoReport(false); setAutoReportText(""); }}>
-                                Cancel
-                              </Button>
-                              <Button
-                                size="sm"
-                                className="flex-1 text-xs h-8 bg-red-600 hover:bg-red-700 text-white"
-                                disabled={!autoReportText.trim() || reportAutoHandoffMutation.isPending}
-                                onClick={() => reportAutoHandoffMutation.mutate({ requestId: pr.id, description: autoReportText })}
-                              >
-                                {reportAutoHandoffMutation.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : "Report issue"}
-                              </Button>
-                            </div>
-                          </div>
-                        )}
                       </div>
                     );
                   }
@@ -2586,7 +2505,6 @@ export function ChatWidget() {
 
                   if (
                     pr.status === "DEPOSIT_CONFIRMED" ||
-                    (pr.status === "AWAITING_HANDOFF_CONFIRM" && !pr.ownerConfirmedHandoff) ||
                     (pr.status === "ACCEPTED" && pr.requestType === "SWAP") ||
                     // Legacy: BORROW + in_person deposit stuck at ACCEPTED before auto-advance existed
                     (pr.status === "ACCEPTED" && pr.requestType === "BORROW" && pr.depositMethod === "in_person")
@@ -2627,114 +2545,6 @@ export function ChatWidget() {
                     );
                   }
 
-                  if (pr.status === "IN_PROGRESS" && (pr as any).handoffAutoAdvanced) {
-                    return (
-                      <div className="px-3 py-2 border-t border-gray-100 bg-gray-50 space-y-1">
-                        {!showAutoReport && (
-                          <button
-                            onClick={() => setShowAutoReport(true)}
-                            className="text-xs text-muted-foreground hover:text-red-500 w-full text-center py-0.5 transition-colors"
-                          >
-                            Item was not collected?
-                          </button>
-                        )}
-                        {showAutoReport && (
-                          <div className="space-y-1.5">
-                            <textarea
-                              className="w-full text-sm border border-red-200 rounded-lg p-2 resize-none bg-white focus:outline-none focus:ring-1 focus:ring-red-400"
-                              rows={2}
-                              placeholder="Briefly describe what happened…"
-                              value={autoReportText}
-                              onChange={(e) => setAutoReportText(e.target.value)}
-                            />
-                            <div className="flex gap-2">
-                              <Button size="sm" variant="outline" className="flex-1 text-xs h-8" onClick={() => { setShowAutoReport(false); setAutoReportText(""); }}>
-                                Cancel
-                              </Button>
-                              <Button
-                                size="sm"
-                                className="flex-1 text-xs h-8 bg-red-600 hover:bg-red-700 text-white"
-                                disabled={!autoReportText.trim() || reportAutoHandoffMutation.isPending}
-                                onClick={() => reportAutoHandoffMutation.mutate({ requestId: pr.id, description: autoReportText })}
-                              >
-                                {reportAutoHandoffMutation.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : "Report issue"}
-                              </Button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  }
-
-                }
-
-                // --- DISPUTED CTA (both parties) ---
-                if (pr.status === "HANDOFF_DISPUTED") {
-                  // A dispute opened with the report form is shown by the panel under the card; this is the old proof box for the rest.
-                  const legacyProofCta = (() => {
-                  const hasSubmittedProof = isOwner
-                    ? (pr as any).handoffProofOwner
-                    : (pr as any).handoffProofBorrower;
-                  if (hasSubmittedProof) {
-                    return (
-                      <div className="px-3 py-2 border-t border-red-100 bg-red-50">
-                        <p className="text-xs text-red-700 text-center font-medium py-1.5">
-                          ✓ Proof submitted — we're reviewing both sides.
-                        </p>
-                      </div>
-                    );
-                  }
-                  return (
-                    <div className="px-3 py-2 border-t border-red-100 bg-red-50 space-y-2">
-                      <p className="text-xs text-red-700 font-medium">
-                        There's a disagreement about this handoff. Please describe what happened.
-                      </p>
-                      {showProofInput ? (
-                        <>
-                          <textarea
-                            className="w-full text-sm border border-red-200 rounded-lg p-2 resize-none bg-white focus:outline-none focus:ring-1 focus:ring-red-400"
-                            rows={3}
-                            placeholder="Describe the situation, any evidence, or provide a link to photos/screenshots…"
-                            value={proofText}
-                            onChange={(e) => setProofText(e.target.value)}
-                          />
-                          <div className="flex gap-2">
-                            <Button size="sm" variant="outline" className="flex-1 text-xs" onClick={() => { setShowProofInput(false); setProofText(""); }}>
-                              Cancel
-                            </Button>
-                            <Button
-                              size="sm"
-                              className="flex-1 text-xs bg-red-600 hover:bg-red-700 text-white"
-                              disabled={!proofText.trim() || submitProofMutation.isPending}
-                              onClick={() => submitProofMutation.mutate({ requestId: pr.id, proofText })}
-                            >
-                              {submitProofMutation.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : "Submit"}
-                            </Button>
-                          </div>
-                        </>
-                      ) : (
-                        <Button
-                          className="w-full h-9 bg-red-600 hover:bg-red-700 text-white text-sm font-medium rounded-xl"
-                          onClick={() => setShowProofInput(true)}
-                        >
-                          Submit your side
-                        </Button>
-                      )}
-                    </div>
-                  );
-                  })();
-                  return <LegacyDisputeFallback request={pr}>{legacyProofCta}</LegacyDisputeFallback>;
-                }
-
-                // --- FLAGGED CTA (informational) ---
-                if (pr.status === "HANDOFF_FLAGGED") {
-                  return (
-                    <div className="px-3 py-2 border-t border-orange-100 bg-orange-50">
-                      <p className="text-xs text-orange-800 text-center font-medium py-1.5">
-                        🚩 This exchange has been flagged for admin review. We'll be in touch shortly.
-                      </p>
-                    </div>
-                  );
                 }
 
                 return null;
@@ -2904,18 +2714,8 @@ export function ChatWidget() {
           deliveryMethod={
             (selectedRequest.deliveryMethod as "in_person" | "courier") || "in_person"
           }
-          otherPartyConfirmed={
-            selectedRequest.requesterId === user?.id
-              ? selectedRequest.ownerConfirmedHandoff
-              : selectedRequest.borrowerConfirmedHandoff
-          }
           pinExpiresAt={(selectedRequest as any).pinExpiresAt}
           pinUsed={(selectedRequest as any).pinUsed}
-          onReportProblem={() => {
-            setShowHandoffModal(false);
-            setSelectedRequest(null);
-            setReportFormRequested(true);
-          }}
           onSuccess={() => {
             setShowHandoffModal(false);
             setSelectedRequest(null);
@@ -3159,22 +2959,15 @@ export function ChatWidget() {
         </DialogContent>
       </Dialog>
 
-      {/* SWAP / GIFT: the old confirmation, drawn with the shared cancel dialog */}
+      {/* Every cancel asks first. A borrow or rental says what is refunded; there is no penalty. */}
       <CancelDialog
-        spec={cancelConfirmRequest ? legacyCancelDialog({ requestType: cancelConfirmRequest.request.requestType, status: cancelConfirmRequest.request.status, role: cancelConfirmRequest.role }, "web") : null}
+        spec={cancelConfirmRequest ? cancelDialog({ requestType: cancelConfirmRequest.request.requestType, status: cancelConfirmRequest.request.status, role: cancelConfirmRequest.role }, "web") : null}
         pending={cancelFlow.pending}
         onConfirm={() => {
           if (!cancelConfirmRequest) return;
           void cancelFlow.cancel({ requestId: cancelConfirmRequest.request.id, role: cancelConfirmRequest.role });
         }}
         onKeep={() => setCancelConfirmRequest(null)}
-      />
-      {/* BORROW / RENT: the server said a deposit is in place, so cancelling costs trust points */}
-      <CancelDialog
-        spec={cancelFlow.prompt?.spec ?? null}
-        pending={cancelFlow.pending}
-        onConfirm={() => void cancelFlow.proceed()}
-        onKeep={cancelFlow.dismiss}
       />
     </div>
   );

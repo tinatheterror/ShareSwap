@@ -17,16 +17,12 @@ export interface CancelMessageInput {
   /** True when a refund of that kind happened even though the amount is not known. */
   platformFeeRefundedUnknownAmount?: boolean;
   rentalRefundedUnknownAmount?: boolean;
-  /** Points actually taken off the score; 0 or undefined when none. */
-  penaltyPoints: number;
+  /** The processing fee the requester forfeited (it stays with the charge); null or undefined when everything was refunded. */
+  processingFeeKept?: number | null;
 }
 
 export const REQUEST_ALREADY_CANCELLED_MESSAGE = "This request was already cancelled.";
 export const CANCEL_REFUND_TIMING = "Refunds can take 5–10 days to appear on your statement.";
-
-export function penaltyAckRequiredError(points: number) {
-  return `Cancelling will result in a −${points} Trust Score penalty.`;
-}
 
 export function composeCancelMessage(input: CancelMessageInput): string {
   const owner = input.role === "owner";
@@ -68,6 +64,8 @@ export function composeCancelMessage(input: CancelMessageInput): string {
     cardRefund = true;
   }
   if (cardRefund && !owner) parts.push(CANCEL_REFUND_TIMING);
-  if (input.penaltyPoints > 0) parts.push(`A trust score penalty of -${input.penaltyPoints} was applied.`);
+  if (input.processingFeeKept && input.processingFeeKept > 0) {
+    parts.push(`The ${formatMoney(input.processingFeeKept)} processing fee is not refunded.`);
+  }
   return parts.join(" ");
 }

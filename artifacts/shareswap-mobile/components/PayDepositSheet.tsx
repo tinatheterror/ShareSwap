@@ -10,7 +10,6 @@
  */
 
 import React, { useState, useCallback } from "react";
-import { PRICES_IN_CAD_NOTE } from "@/lib/money";
 import {
   ActivityIndicator,
   Modal,
@@ -21,11 +20,11 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { Shield, Lock, Coins, CheckCircle } from "lucide-react-native";
 import { useColors } from "@/hooks/useColors";
-import { apiPost, apiGet } from "@/lib/api";
+import { apiPost } from "@/lib/api";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
 import { usePricingBands } from "@/lib/pricing-bands";
 import { paymentErrorMessage } from "@/lib/payment-error";
@@ -40,6 +39,8 @@ type PaymentApiError = Error & {
   consentMessage?: string;
   consentEndpoint?: string;
   depositAmount?: number;
+  /** What a refundable charge adds to the deposit (0 when waived): the server's number, shown, never worked out here. */
+  processingFee?: number;
   requiresAction?: boolean;
   stripeStatus?: string;
 };
@@ -107,7 +108,10 @@ export function PayDepositSheet({
     message: string;
     endpoint: string;
     amount: number;
+    /** The processing fee charged in the same payment as the deposit (0 or absent: none). */
+    processingFee: number;
   } | null>(null);
+  const [succeededFee, setSucceededFee] = useState(0);
 
   // ── Calculations ─────────────────────────────────────────────────────────────
 
@@ -118,29 +122,6 @@ export function PayDepositSheet({
   const depositCalc = quoted ?? { baseDeposit: 0, trustDiscount: 0, discountPercentage: 0, finalDeposit: 0, trustScore };
   const depositAmount = depositCalc.finalDeposit;
   const shareCoins = computeShareCoins(startDate, endDate, item.shareCoinPrice ?? 5);
-
-  // Fee waiver check
-  const { data: feeWaiver } = useQuery<{
-    feeWaived: boolean;
-    completedCount: number;
-    remainingFree: number;
-    totalFree: number;
-  }>({
-    queryKey: ["/api/user/fee-waiver-status"],
-    queryFn: () => apiGet("/api/user/fee-waiver-status"),
-    enabled: visible,
-  });
-
-  const STRIPE_MIN_CHARGE = 0.50;
-  const rawFee = Math.round(depositAmount * (bands?.processingFeeRate ?? 0) * 100) / 100;
-  const atMinimum = rawFee < STRIPE_MIN_CHARGE;
-  const platformFeeDisplay = Math.max(STRIPE_MIN_CHARGE, rawFee);
-  const platformFeeLabel = atMinimum ? "Platform fee (min. $0.50)" : "Platform fee (3%)";
-  const feeWaived = feeWaiver?.feeWaived ?? true; // optimistic: show $0 while loading
-  const platformFee = feeWaived ? 0 : platformFeeDisplay;
-  const feeWaiverLabel = feeWaiver
-    ? `Transaction ${feeWaiver.completedCount + 1} of ${feeWaiver.totalFree} free`
-    : "Loading…";
 
   // ── Pay handler ──────────────────────────────────────────────────────────────
 
@@ -155,31 +136,21 @@ export function PayDepositSheet({
         { depositAmount, requestId },
       );
 
-      // Charge the platform fee only after the chosen deposit mode is prepared.
-      let chargeId: string | null = null;
-      if (platformFee > 0) {
-        const feeData = await apiPost<{ chargeId: string | null; waived?: boolean }>(
-          "/api/stripe/charge-platform-fee",
-          { platformFeeAmount: platformFee, requestId },
-        );
-        chargeId = feeData.chargeId;
-      }
-
+      // A held deposit has no processing fee. (A refundable charge, for 5 days or more, carries its fee in the same payment: see the
+      // consent step below. The fee is the server's, never sent from here.)
       // Record the authorization hold and advance to DEPOSIT_CONFIRMED.
       await apiPost(`/api/requests/${requestId}/pay-deposit`, {
         depositAmount,
-        processingFee: platformFee,
-        totalAmount: depositAmount + platformFee,
         baseDepositAmount: depositCalc.baseDeposit,
         discountPercentage: depositCalc.discountPercentage,
         trustScore,
         paymentIntentId: holdData.paymentIntentId,
-        platformFeeChargeId: chargeId,
         shareCoinAmount: shareCoins,
       });
 
       qc.invalidateQueries({ queryKey: ["/api/requests"] });
       setSucceededRefundable(false);
+      setSucceededFee(0);
       setSucceeded(true);
       onSuccess();
     } catch (e: unknown) {
@@ -194,6 +165,7 @@ export function PayDepositSheet({
             `Your trust deposit requires a refundable payment of $${Number(paymentError.depositAmount ?? depositAmount).toFixed(2)} because your card’s authorization window doesn’t provide enough coverage for this borrow.`,
           endpoint: paymentError.consentEndpoint,
           amount: Number(paymentError.depositAmount ?? depositAmount),
+          processingFee: Number(paymentError.processingFee ?? 0),
         });
         return;
       }
@@ -209,7 +181,7 @@ export function PayDepositSheet({
     } finally {
       setProcessing(false);
     }
-  }, [platformFee, depositAmount, requestId, depositCalc, trustScore, shareCoins, qc, onSuccess]);
+  }, [depositAmount, requestId, depositCalc, trustScore, shareCoins, qc, onSuccess]);
 
   const handleConfirmRefundablePayment = useCallback(async () => {
     if (!refundableConsent) return;
@@ -229,6 +201,7 @@ export function PayDepositSheet({
         return;
       }
       qc.invalidateQueries({ queryKey: ["/api/requests"] });
+      setSucceededFee(refundableConsent.processingFee);
       setRefundableConsent(null);
       setSucceededRefundable(true);
       setSucceeded(true);
@@ -286,19 +259,20 @@ export function PayDepositSheet({
                 <Text style={{ fontFamily: "Inter_600SemiBold" }}>{item.name}</Text>
                 {" "}is confirmed.{" "}
                 {succeededRefundable
-                  ? `Your ${"$" + depositAmount.toFixed(2)} refundable deposit was charged to your card.`
+                  ? `Your ${"$" + depositAmount.toFixed(2)} refundable deposit${succeededFee > 0 ? ` and ${"$" + succeededFee.toFixed(2)} processing fee were` : " was"} charged to your card.`
                   : holdPlacedMessage(depositAmount.toFixed(2))}
               </Text>
 
               <View style={[s.breakdownBox, { backgroundColor: colors.muted, borderColor: colors.border }]}>
-                <View style={s.breakdownRow}>
-                  <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>{platformFeeLabel}</Text>
-                  {feeWaived
-                    ? <Text style={[s.breakdownValue, { color: "#16a34a" }]}>{feeWaiverLabel} — $0.00</Text>
-                    : <Text style={[s.breakdownValue, { color: colors.foreground }]}>${platformFee.toFixed(2)} charged</Text>
-                  }
-                </View>
-                <View style={[s.divider, { backgroundColor: colors.border }]} />
+                {succeededRefundable && succeededFee > 0 && (
+                  <>
+                    <View style={s.breakdownRow}>
+                      <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>Processing fee</Text>
+                      <Text style={[s.breakdownValue, { color: colors.foreground }]}>${succeededFee.toFixed(2)} charged</Text>
+                    </View>
+                    <View style={[s.divider, { backgroundColor: colors.border }]} />
+                  </>
+                )}
                 <View style={s.breakdownRow}>
                    <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>{succeededRefundable ? "Refundable deposit" : "Trust deposit"}</Text>
                   <Text style={[s.breakdownValue, { color: "#2563eb" }]}>{succeededRefundable ? `${depositAmount.toFixed(2)} charged` : `${depositAmount.toFixed(2)} temporary hold`}</Text>
@@ -333,6 +307,19 @@ export function PayDepositSheet({
                     ${refundableConsent.amount.toFixed(2)}
                   </Text>
                 </View>
+                {refundableConsent.processingFee > 0 && (
+                  <>
+                    <View style={s.breakdownRow}>
+                      <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_500Medium" }]}>Processing fee</Text>
+                      <Text testID="refundable-processing-fee" style={[s.breakdownValue, { color: colors.foreground }]}>${refundableConsent.processingFee.toFixed(2)}</Text>
+                    </View>
+                    <View style={[s.divider, { backgroundColor: colors.border }]} />
+                    <View style={s.breakdownRow}>
+                      <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>Charged now</Text>
+                      <Text testID="refundable-total" style={[s.breakdownValue, { color: colors.foreground }]}>${(refundableConsent.amount + refundableConsent.processingFee).toFixed(2)}</Text>
+                    </View>
+                  </>
+                )}
                 <Text style={[s.breakdownNote, { color: colors.mutedForeground }]}>
                   {refundableConsent.message}
                 </Text>
@@ -365,21 +352,6 @@ export function PayDepositSheet({
                 <View style={s.breakdownRow}>
                   <View style={{ flex: 1 }}>
                     <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_500Medium" }]}>
-                      {platformFeeLabel}
-                    </Text>
-                    {feeWaived
-                      ? <Text style={[s.breakdownNote, { color: "#16a34a", marginTop: 2 }]}>{feeWaiverLabel} 🎉</Text>
-                      : <Text style={[s.breakdownNote, { color: "#16a34a", marginTop: 2 }]}>Charged now</Text>
-                    }
-                  </View>
-                  <Text style={[s.breakdownValue, { color: feeWaived ? "#16a34a" : colors.foreground }]}>
-                    {feeWaived ? "$0.00" : `$${platformFeeDisplay.toFixed(2)}`}
-                  </Text>
-                </View>
-                <View style={[s.divider, { backgroundColor: colors.border }]} />
-                <View style={s.breakdownRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_500Medium" }]}>
                        Trust deposit
                     </Text>
                     <Text style={[s.breakdownNote, { color: "#2563eb", marginTop: 2 }]}>
@@ -393,7 +365,6 @@ export function PayDepositSheet({
                 <Text style={[s.breakdownNote, { color: colors.mutedForeground }]}>
                   {holdReleaseExplainer(depositAmount.toFixed(2))} {HOLD_COVERAGE_NOTE}
                 </Text>
-                <Text testID="text-prices-in-cad" style={[s.breakdownNote, { color: colors.mutedForeground }]}>{PRICES_IN_CAD_NOTE}</Text>
               </View>
 
               {/* ShareCoins note */}
@@ -424,9 +395,7 @@ export function PayDepositSheet({
                   <>
                     <Lock size={16} color="#fff" strokeWidth={2} style={{ marginRight: 6 }} />
                     <Text style={s.primaryBtnText}>
-                      {feeWaived
-                        ? `Place ${holdTitle(depositAmount.toFixed(2))} — ${feeWaiverLabel.toLowerCase()}`
-                        : `Pay ${platformFee.toFixed(2)} + place temporary hold`}
+                      {`Place ${holdTitle(depositAmount.toFixed(2))}`}
                     </Text>
                   </>
                 )}

@@ -2,15 +2,10 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { eq, inArray } from "drizzle-orm";
 import { db, itemRequests, items, messages, notifications, pool, rentalPayouts, shareCoinsTransactions, users, walletTransactions } from "@workspace/db";
-import { processHandoffDeadlines, type HandoffDeadlineDeps } from "./handoff-deadline-service.js";
 import { findStrandedHeldPayouts, releaseHeldRentalPayout, releaseStrandedRentalPayouts } from "./rental-payout-service.js";
 
-// The one-sided extras are off by default (handoff-flags.ts). This file tests them, so it switches them on, as an operator would.
-for (const name of ["HANDOFF_AUTO_CONFIRM", "HANDOFF_FLAGGED", "HANDOFF_ONE_SIDED_DENY_WAIT", "HANDOFF_AUTO_CONFIRM_DISPUTE_WINDOW", "HANDOFF_REMINDER_2H", "HANDOFF_REMINDER_12H"]) process.env[name] = "on";
-
 // Rental earnings are released at handoff. Every way a rental can reach IN_PROGRESS must do that:
-// the manual and PIN confirmations (rental-handoff-release.test.ts) and the auto-confirm sweep (here),
-// and a payout any of them missed is released by the recovery pass.
+// the PIN confirmation (rental-handoff-release.test.ts), and a payout it missed is released by the recovery pass (here).
 
 const UNIQUE = `rental-auto-release-${Date.now()}`;
 const HOUR = 3_600_000;
@@ -19,9 +14,6 @@ const itemIds: number[] = [];
 const userIds: number[] = [];
 let ownerId: number;
 let borrowerId: number;
-
-const deps: HandoffDeadlineDeps = { onSwapAutoConfirmed: async () => {}, onGiftAutoConfirmed: async () => {} };
-const sweep = (ids: number[]) => processHandoffDeadlines(deps, { onlyRequestIds: ids });
 
 async function rental(opts: { type?: string; status?: string; held?: boolean; handedOff?: boolean; rentalAmount?: string | null } = {}) {
   const [item] = await db.insert(items).values({
@@ -81,54 +73,6 @@ after(async () => {
   }
 });
 
-test("auto-confirming a rental releases the owner's held earnings, once", async () => {
-  await resetWallet("95.00");
-  const { requestId } = await rental();
-  const result = await sweep([requestId]);
-  assert.equal(result.autoAdvancedCount, 1);
-  assert.equal(await status(requestId), "IN_PROGRESS");
-  assert.deepEqual(await wallet(), { available: "95.00", pending: "0.00" });
-  const row = await payout(requestId);
-  assert.equal(row.status, "released");
-  assert.ok(row.releasedAt);
-  const notes = await db.select().from(notifications).where(eq(notifications.requestId, requestId));
-  assert.ok(notes.some((n) => n.userId === ownerId && n.type === "payment_received"), "the owner is told the money is ready");
-
-  // Sweeping again finds nothing to advance and credits nothing more.
-  assert.equal((await sweep([requestId])).autoAdvancedCount, 0);
-  assert.deepEqual(await wallet(), { available: "95.00", pending: "0.00" });
-});
-
-test("two sweeps racing over the same rental credit it once", async () => {
-  await resetWallet("95.00");
-  const { requestId } = await rental();
-  const results = await Promise.all([sweep([requestId]), sweep([requestId]), sweep([requestId])]);
-  assert.equal(results.reduce((n, r) => n + r.autoAdvancedCount, 0), 1);
-  assert.deepEqual(await wallet(), { available: "95.00", pending: "0.00" });
-  assert.equal((await payout(requestId)).status, "released");
-});
-
-test("a rental with no held payout still auto-confirms and credits nothing; a borrow is untouched", async () => {
-  await resetWallet("0.00");
-  const noPayout = await rental({ held: false });
-  const borrow = await rental({ type: "BORROW", held: false, rentalAmount: null });
-  const result = await sweep([noPayout.requestId, borrow.requestId]);
-  assert.equal(result.autoAdvancedCount, 2);
-  assert.equal(await status(noPayout.requestId), "IN_PROGRESS");
-  assert.equal(await status(borrow.requestId), "IN_PROGRESS");
-  assert.deepEqual(await wallet(), { available: "0.00", pending: "0.00" });
-});
-
-test("a dry run advances nothing and releases nothing", async () => {
-  await resetWallet("95.00");
-  const { requestId } = await rental();
-  const result = await processHandoffDeadlines(deps, { onlyRequestIds: [requestId], dryRun: true });
-  assert.equal(result.candidates.length, 1);
-  assert.equal(await status(requestId), "AWAITING_HANDOFF_CONFIRM");
-  assert.equal((await payout(requestId)).status, "held");
-  assert.deepEqual(await wallet(), { available: "0.00", pending: "95.00" });
-});
-
 test("recovery releases a payout left held after the handoff, once, and a dry run only reports it", async () => {
   await resetWallet("95.00");
   const { requestId } = await rental({ status: "IN_PROGRESS", handedOff: true });
@@ -165,11 +109,10 @@ test("recovery leaves alone a disputed or flagged rental, whose payout an admin 
   assert.deepEqual(await wallet(), { available: "0.00", pending: "285.00" });
 });
 
-test("recovery racing the auto-confirm sweep still credits once", async () => {
+test("recoveries racing over the same stranded payout credit it once", async () => {
   await resetWallet("95.00");
-  const { requestId } = await rental();
-  await Promise.all([sweep([requestId]), releaseStrandedRentalPayouts({ onlyRequestIds: [requestId] }), releaseStrandedRentalPayouts({ onlyRequestIds: [requestId] })]);
-  await releaseStrandedRentalPayouts({ onlyRequestIds: [requestId] });
+  const { requestId } = await rental({ status: "IN_PROGRESS", handedOff: true });
+  await Promise.all([releaseStrandedRentalPayouts({ onlyRequestIds: [requestId] }), releaseStrandedRentalPayouts({ onlyRequestIds: [requestId] }), releaseStrandedRentalPayouts({ onlyRequestIds: [requestId] })]);
   assert.deepEqual(await wallet(), { available: "95.00", pending: "0.00" });
   assert.equal((await payout(requestId)).status, "released");
 });

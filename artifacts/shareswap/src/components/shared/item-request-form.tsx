@@ -6,7 +6,6 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { PRICES_IN_CAD_NOTE } from "@/lib/money";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
@@ -54,7 +53,7 @@ import {
   calculateRentalRate,
   getDiscountLabel,
 } from "@/lib/rental-calculator";
-import { usePricingBands } from "@/lib/pricing-bands";
+import { borrowDepositFee, borrowDepositMode, borrowRuleDays, processingFeeFor, usePricingBands } from "@/lib/pricing-bands";
 import { useVerification } from "@/hooks/use-verification";
 import { capabilityForRequestType, isLocked, readCapabilities } from "@/lib/verification-capabilities";
 
@@ -619,8 +618,8 @@ export function ItemRequestForm({
                             </span>
                           </div>
                           <div className="flex justify-between text-gray-500 text-xs">
-                            <span>{pricing.total * 0.03 < 0.50 ? "Platform fee (min. $0.50)" : "Platform fee (3%)"}</span>
-                            <span>${Math.max(0.50, pricing.total * 0.03).toFixed(2)}</span>
+                            <span>Processing fee (not refundable if you cancel)</span>
+                            <span data-testid="text-rental-request-processing-fee">${(processingFeeFor(bands, pricing.total) ?? 0).toFixed(2)}</span>
                           </div>
                           <div className="border-t border-gray-200 pt-1.5 mt-0.5">
                             <div className="flex justify-between">
@@ -636,7 +635,6 @@ export function ItemRequestForm({
                               Authorization hold only
                             </p>
                           </div>
-                          <p className="text-right text-[10px] text-gray-400" data-testid="text-prices-in-cad">{PRICES_IN_CAD_NOTE}</p>
                         </div>
                       ) : (
                         <div className="space-y-1 text-xs text-gray-500">
@@ -752,13 +750,28 @@ export function ItemRequestForm({
                                   from your trust score
                                 </p>
                               )}
-                              <p className="text-[10px] text-gray-400 mt-0.5">
-                                ${depositCalc.finalDeposit} temporary card hold — not charged unless a claim is opened
-                              </p>
-                              <p className="text-[10px] text-muted-foreground mt-0.5">
-                                Processing fee: $
-                                {(depositCalc.finalDeposit * 0.03).toFixed(2)}
-                              </p>
+                              {(() => {
+                                // Up to 4 days: a hold, no fee. 5 days or more: the deposit is charged (and refunded after return) with a processing fee.
+                                const days = borrowRuleDays(watchedStart, watchedEnd);
+                                const mode = borrowDepositMode(bands, days);
+                                const fee = borrowDepositFee(bands, depositCalc.finalDeposit, days);
+                                return mode === "refundable_charge" ? (
+                                  <>
+                                    <p className="text-[10px] text-gray-400 mt-0.5">
+                                      ${depositCalc.finalDeposit} charged now and refunded after the item is returned (a deposit hold isn't used for borrows of 5 days or more)
+                                    </p>
+                                    {!!fee && (
+                                      <p className="text-[10px] text-muted-foreground mt-0.5" data-testid="text-borrow-processing-fee">
+                                        Processing fee: ${fee.toFixed(2)} (covers the card fees; not refunded once the borrow goes ahead)
+                                      </p>
+                                    )}
+                                  </>
+                                ) : (
+                                  <p className="text-[10px] text-gray-400 mt-0.5">
+                                    ${depositCalc.finalDeposit} temporary card hold — not charged unless a claim is opened. No processing fee.
+                                  </p>
+                                );
+                              })()}
                             </div>
                           )}
                         </div>
@@ -785,9 +798,10 @@ export function ItemRequestForm({
                       viewerTrustScoreForDeposit,
                       bands,
                     );
-                    const processingFee = depositCalcForFee
-                      ? (depositCalcForFee.finalDeposit * 0.03).toFixed(2)
-                      : "—";
+                    const feeDays = borrowRuleDays(watchedStart, watchedEnd);
+                    const feeMode = borrowDepositMode(bands, feeDays);
+                    const feeAmount = depositCalcForFee ? borrowDepositFee(bands, depositCalcForFee.finalDeposit, feeDays) : null;
+                    const processingFee = feeAmount ? feeAmount.toFixed(2) : "—";
 
                     const depositValue = field.value;
                     return (
@@ -814,7 +828,11 @@ export function ItemRequestForm({
                               <p className={`text-xs font-medium ${depositValue === "in_app" ? "text-white/90" : "text-teal-600"}`}>
                                 Recommended
                               </p>
-                              {feeWaiverData?.feeWaived ? (
+                              {feeMode !== "refundable_charge" ? (
+                                <p className={`text-xs mt-0.5 ${depositValue === "in_app" ? "text-white/80" : "text-gray-500"}`}>
+                                  No processing fee
+                                </p>
+                              ) : feeWaiverData?.feeWaived ? (
                                 <p className={`text-xs mt-0.5 ${depositValue === "in_app" ? "text-white/80" : "text-gray-500"}`}>
                                   First 3 transactions free!{" "}
                                   <span className={`line-through ${depositValue === "in_app" ? "text-white/50" : "text-gray-400"}`}>
@@ -891,7 +909,7 @@ export function ItemRequestForm({
                         <span className="text-gray-600">
                           <span className="font-medium">Non-Return Charge</span>{" "}
                           <span className="italic">
-                            — Only if the item is not returned and an approved claim is above your deposit. The deposit is applied first; the total never goes above ${(item as any).replacementValue}.
+                            — Charged only if the item is not returned.
                           </span>
                         </span>
                       </div>
@@ -912,11 +930,9 @@ export function ItemRequestForm({
                           </FormControl>
                           <div className="space-y-1 leading-none">
                             <FormLabel className="text-xs font-normal cursor-pointer text-gray-700">
-                              I understand that if I don't return the item, an
-                              approved claim can charge my saved card up to $
-                              {(item as any).replacementValue} in total (my
-                              deposit included), and I agree to that charge
-                              without needing to be present.
+                              I understand I may be charged up to $
+                              {(item as any).replacementValue} if I don't return
+                              the item.
                             </FormLabel>
                           </div>
                         </FormItem>
@@ -954,7 +970,7 @@ export function ItemRequestForm({
                         <span className="text-gray-600">
                           <span className="font-medium">Non-Return Charge</span>{" "}
                           <span className="italic">
-                            — Only if the item is not returned and an approved claim is above your deposit. The deposit is applied first; the total never goes above ${(item as any).replacementValue}.
+                            — Charged only if the item is not returned.
                           </span>
                         </span>
                       </div>
@@ -975,11 +991,9 @@ export function ItemRequestForm({
                           </FormControl>
                           <div className="space-y-1 leading-none">
                             <FormLabel className="text-xs font-normal cursor-pointer text-gray-700">
-                              I understand that if I don't return the item, an
-                              approved claim can charge my saved card up to $
-                              {(item as any).replacementValue} in total (my
-                              deposit included), and I agree to that charge
-                              without needing to be present.
+                              I understand I may be charged up to $
+                              {(item as any).replacementValue} only if the item
+                              is not returned.
                             </FormLabel>
                           </div>
                         </FormItem>

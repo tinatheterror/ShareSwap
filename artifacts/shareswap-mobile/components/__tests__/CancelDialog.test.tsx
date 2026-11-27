@@ -1,7 +1,7 @@
 import React, { act } from "react";
 import renderer from "react-test-renderer";
 import { Modal, Text } from "react-native";
-import { legacyCancelDialog, penaltyDialog } from "@workspace/api-client-react/cancel-flow";
+import { cancelDialog } from "@workspace/api-client-react/cancel-flow";
 import { CancelDialog } from "../CancelDialog";
 import { CancelOutcomeBanner } from "../CancelOutcomeBanner";
 
@@ -21,27 +21,21 @@ describe("mobile CancelDialog", () => {
     tree = undefined;
   });
 
-  it("shows the penalty text with both buttons, Continue first and the default", () => {
+  it("shows what a borrow refunds with both buttons, and no penalty", () => {
     const onConfirm = jest.fn();
     const onKeep = jest.fn();
-    tree = render(<CancelDialog spec={penaltyDialog({ role: "requester", otherPartyName: "Sam" })} pending={false} onConfirm={onConfirm} onKeep={onKeep} />);
+    tree = render(<CancelDialog spec={cancelDialog({ requestType: "BORROW", status: "DEPOSIT_CONFIRMED", role: "requester" }, "mobile")} pending={false} onConfirm={onConfirm} onKeep={onKeep} />);
 
     expect(tree.root.findByType(Modal).props.visible).toBe(true);
     expect(texts(tree)).toEqual([
       "Cancel this booking?",
-      "Cancelling will result in a −5 Trust Score penalty.",
-      "If you still want to proceed, you can cancel below.",
+      "Any deposit hold is released and everything you paid is refunded, except the processing fee if one was charged. The processing fee isn't refundable if you cancel.",
       "Keep booking",
-      "Proceed to cancel",
+      "Cancel",
     ]);
 
     const keep = byTestId(tree, "cancel-dialog-keep");
     const confirm = byTestId(tree, "cancel-dialog-confirm");
-    // Keep booking is the filled button; Proceed to cancel is outlined, with no fill.
-    const background = (node: renderer.ReactTestInstance) => [node.props.style].flat(3).find((style) => style && typeof style === "object" && "backgroundColor" in style)?.backgroundColor;
-    expect(background(keep)).toBe("#0DCEA1");
-    expect(background(confirm)).toBe("transparent");
-
     act(() => { confirm.props.onPress(); });
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onKeep).not.toHaveBeenCalled();
@@ -53,7 +47,7 @@ describe("mobile CancelDialog", () => {
     tree = render(<CancelDialog spec={null} pending={false} onConfirm={jest.fn()} onKeep={jest.fn()} />);
     expect(tree.root.findByType(Modal).props.visible).toBe(false);
 
-    act(() => { tree!.update(<CancelDialog spec={penaltyDialog({ role: "owner" })} pending onConfirm={jest.fn()} onKeep={jest.fn()} />); });
+    act(() => { tree!.update(<CancelDialog spec={cancelDialog({ requestType: "RENT", status: "ACCEPTED", role: "owner" }, "mobile")} pending onConfirm={jest.fn()} onKeep={jest.fn()} />); });
     expect(byTestId(tree, "cancel-dialog-keep").props.disabled).toBe(true);
     expect(byTestId(tree, "cancel-dialog-confirm").props.disabled).toBe(true);
     expect(texts(tree)[0]).toBe("Cancel this request?");
@@ -61,16 +55,16 @@ describe("mobile CancelDialog", () => {
 
   it("the system back button on Android does not dismiss it mid-cancel", () => {
     const onKeep = jest.fn();
-    tree = render(<CancelDialog spec={penaltyDialog({ role: "requester" })} pending onConfirm={jest.fn()} onKeep={onKeep} />);
+    tree = render(<CancelDialog spec={cancelDialog({ requestType: "BORROW", status: "ACCEPTED", role: "requester" }, "mobile")} pending onConfirm={jest.fn()} onKeep={onKeep} />);
     act(() => { tree!.root.findByType(Modal).props.onRequestClose(); });
     expect(onKeep).not.toHaveBeenCalled();
-    act(() => { tree!.update(<CancelDialog spec={penaltyDialog({ role: "requester" })} pending={false} onConfirm={jest.fn()} onKeep={onKeep} />); });
+    act(() => { tree!.update(<CancelDialog spec={cancelDialog({ requestType: "BORROW", status: "ACCEPTED", role: "requester" }, "mobile")} pending={false} onConfirm={jest.fn()} onKeep={onKeep} />); });
     act(() => { tree!.root.findByType(Modal).props.onRequestClose(); });
     expect(onKeep).toHaveBeenCalledTimes(1);
   });
 
   it("draws the old GIFT confirmation with its own wording", () => {
-    tree = render(<CancelDialog spec={legacyCancelDialog({ requestType: "GIFT", status: "ACCEPTED", role: "owner" }, "mobile")} pending={false} onConfirm={jest.fn()} onKeep={jest.fn()} />);
+    tree = render(<CancelDialog spec={cancelDialog({ requestType: "GIFT", status: "ACCEPTED", role: "owner" }, "mobile")} pending={false} onConfirm={jest.fn()} onKeep={jest.fn()} />);
     expect(texts(tree)).toEqual(["Cancel this gift?", "The requester will be notified.", "Keep it", "Cancel"]);
   });
 });

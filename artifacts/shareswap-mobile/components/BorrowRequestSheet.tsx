@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from "react";
-import { PRICES_IN_CAD_NOTE } from "@/lib/money";
 import {
   ActivityIndicator,
   Alert,
@@ -19,8 +18,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/context/AuthContext";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
-import { usePricingBands, type PricingBands } from "@/lib/pricing-bands";
-import { holdTitle, holdPendingNote, holdReleaseExplainer, NOT_CHARGED_UNLESS_CLAIM } from "@/lib/depositCopy";
+import { borrowDepositFee, borrowDepositMode, borrowRuleDays, usePricingBands, type PricingBands } from "@/lib/pricing-bands";
 
 
 // ── Deposit calculator: the shared one in lib/deposit-calculator.ts ──────────
@@ -265,7 +263,10 @@ export function BorrowRequestSheet({ targetItem, isOpen, onClose, onConfirm }: P
   const depositCalc: DepositCalc = quoted ?? { baseDeposit: 0, discountPercentage: 0, finalDeposit: 0 };
   // The deposit is shown only once the server's numbers have loaded.
   const hasDeposit = hasValidReplacementValue(targetItem.replacementValue) && !!quoted;
-  const processingFee = (depositCalc.finalDeposit * (bands?.processingFeeRate ?? 0)).toFixed(2);
+  // A borrow of up to 4 days takes its deposit as a hold (no fee); 5 days or more as a refundable charge with a processing fee. The server decides and charges.
+  const ruleDays = borrowRuleDays(startDateObj, endDateObj);
+  const depositMode = borrowDepositMode(bands, ruleDays);
+  const processingFee = borrowDepositFee(bands, depositCalc.finalDeposit, ruleDays);
   const targetName = targetItem.name ?? (targetItem as any).title ?? "Item";
 
   // ── Submit ─────────────────────────────────────────────────────────────────
@@ -420,7 +421,7 @@ export function BorrowRequestSheet({ targetItem, isOpen, onClose, onConfirm }: P
                     <View style={s.splitRow}>
                       <View style={s.rowLeft}>
                         <Shield size={12} color={colors.mutedForeground} strokeWidth={2} />
-                        <Text style={[s.rowLabel, { color: colors.mutedForeground }]}>Trust deposit (deposit hold)</Text>
+                        <Text style={[s.rowLabel, { color: colors.mutedForeground }]}>Trust deposit</Text>
                       </View>
                       {depositCalc.discountPercentage > 0 ? (
                         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -433,16 +434,16 @@ export function BorrowRequestSheet({ targetItem, isOpen, onClose, onConfirm }: P
                         <Text style={[s.rowValue, { color: colors.foreground }]}>${depositCalc.finalDeposit}</Text>
                       )}
                     </View>
+                    <Text style={[s.micro, { color: PRIMARY }]}>
+                      {depositMode === "refundable_charge"
+                        ? "Refundable Deposit Charged, refunded upon safe return."
+                        : "Hold authorization only, released upon safe return."}
+                    </Text>
                     {depositCalc.discountPercentage > 0 && (
                       <Text style={[s.micro, { color: PRIMARY }]}>
                         {depositCalc.discountPercentage}% discount from your trust score
                       </Text>
                     )}
-                    <Text style={[s.micro, { color: colors.mutedForeground }]}>
-                      {holdPendingNote(depositCalc.finalDeposit)} {NOT_CHARGED_UNLESS_CLAIM}
-                    </Text>
-                    <Text testID="text-prices-in-cad" style={[s.micro, { color: colors.mutedForeground }]}>{PRICES_IN_CAD_NOTE}</Text>
-
                   </View>
                 )}
               </View>
@@ -477,7 +478,9 @@ export function BorrowRequestSheet({ targetItem, isOpen, onClose, onConfirm }: P
                   <Text style={[s.depositCardTitle, { color: colors.foreground }]}>Handle In-app</Text>
                 </View>
                 <Text style={[s.depositCardSub, { color: PRIMARY }]}>Recommended</Text>
-                <Text style={[s.depositCardFee, { color: colors.mutedForeground }]}>Processing fee: ${processingFee}</Text>
+                <Text testID="borrow-processing-fee" style={[s.depositCardFee, { color: colors.mutedForeground }]}>
+                  {depositMode === "refundable_charge" && processingFee ? `Processing fee: $${processingFee.toFixed(2)}` : "No processing fee"}
+                </Text>
               </Pressable>
 
               {/* Exchange In Person */}
@@ -513,26 +516,15 @@ export function BorrowRequestSheet({ targetItem, isOpen, onClose, onConfirm }: P
 
           {/* ── Non-return charge acknowledgment ── */}
           {hasDeposit && (
-            <View style={[s.grayCard, { borderColor: colors.border, backgroundColor: colors.background, gap: 8 }]}>
+            <View style={[s.grayCard, { borderColor: colors.border, backgroundColor: colors.background, gap: 0 }]}>
               <Text style={[s.cardTitle, { color: colors.foreground }]}>
                 Maximum Charge if Item Is Not Returned: ${targetItem.replacementValue}
               </Text>
 
-              <View style={[s.innerCard, { backgroundColor: colors.muted }]}>
-                <View style={s.chargeRow}>
-                  <Text style={s.chargeEmoji}>🟢</Text>
-                  <Text style={[s.chargeText, { color: colors.mutedForeground }]}>
-                    <Text style={{ fontFamily: "Inter_600SemiBold" }}>Trust Deposit</Text>
-                    {" "}— {holdTitle(depositCalc.finalDeposit)}, not a charge. {holdReleaseExplainer(depositCalc.finalDeposit)}
-                  </Text>
-                </View>
-                <View style={s.chargeRow}>
-                  <Text style={s.chargeEmoji}>🟠</Text>
-                  <Text style={[s.chargeText, { color: colors.mutedForeground }]}>
-                    <Text style={{ fontFamily: "Inter_600SemiBold" }}>Non-Return Charge</Text>
-                    {" "}— Only if the item is not returned and a claim is approved for more than your deposit. Your deposit is applied first, and the total never goes above ${targetItem.replacementValue}.
-                  </Text>
-                </View>
+              <View style={[s.innerCard, { backgroundColor: colors.muted, marginTop: 2, marginBottom: 8, paddingVertical: 8 }]}>
+                <Text style={[s.chargeText, { color: colors.mutedForeground }]}>
+                  Only charged if the item is not returned and a claim is approved for more than your deposit. Your deposit is applied first, and the total never goes above ${Number(targetItem.replacementValue).toFixed(2)}.
+                </Text>
               </View>
 
               <Pressable
@@ -548,7 +540,7 @@ export function BorrowRequestSheet({ targetItem, isOpen, onClose, onConfirm }: P
                   )}
                 </View>
                 <Text style={[s.checkboxLabel, { color: colors.foreground }]}>
-                  I understand that if I don't return the item, an approved claim can charge my saved card up to ${targetItem.replacementValue} in total (my deposit included), and I agree to that charge without needing to be present.
+                  I agree that my saved card can be charged up to ${Number(targetItem.replacementValue).toFixed(2)} if I don't return this item.
                 </Text>
               </Pressable>
             </View>

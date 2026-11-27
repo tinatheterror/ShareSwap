@@ -1,26 +1,26 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { legacyCancelDialog, penaltyDialog } from "@workspace/api-client-react/cancel-flow";
+import { cancelDialog } from "@workspace/api-client-react/cancel-flow";
 import { CancelDialog } from "../cancel-dialog";
 
 afterEach(cleanup);
 
 describe("web CancelDialog", () => {
-  it("shows the penalty text with both buttons, Continue first and emphasised", () => {
+  it("shows what a borrow refunds with both buttons, Cancel emphasised", () => {
     const onConfirm = vi.fn();
     const onKeep = vi.fn();
-    render(<CancelDialog spec={penaltyDialog({ role: "requester", otherPartyName: "Sam" })} pending={false} onConfirm={onConfirm} onKeep={onKeep} />);
+    const spec = cancelDialog({ requestType: "BORROW", status: "DEPOSIT_CONFIRMED", role: "requester" }, "web");
+    render(<CancelDialog spec={spec} pending={false} onConfirm={onConfirm} onKeep={onKeep} />);
 
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByText("Cancelling will result in a −5 Trust Score penalty.")).toBeInTheDocument();
-    expect(screen.getByTestId("cancel-dialog-hint")).toHaveTextContent("you can cancel below");
+    expect(screen.getByText(/The processing fee isn't refundable if you cancel\./)).toBeInTheDocument();
+    expect(screen.queryByText(/penalty/i)).toBeNull();
 
     const buttons = screen.getAllByRole("button").filter((b) => b.getAttribute("data-testid")?.startsWith("cancel-dialog-"));
-    expect(buttons.map((b) => b.textContent)).toEqual(["Keep booking", "Proceed to cancel"]);
+    expect(buttons.map((b) => b.textContent)).toEqual(["Keep booking", "Cancel"]);
     const keep = screen.getByTestId("cancel-dialog-keep");
     const confirm = screen.getByTestId("cancel-dialog-confirm");
-    expect(keep.className).toContain("bg-primary");
-    expect(confirm.className).not.toContain("bg-primary");
+    expect(confirm.className).toContain("bg-destructive");
 
     fireEvent.click(confirm);
     expect(onConfirm).toHaveBeenCalledTimes(1);
@@ -33,14 +33,14 @@ describe("web CancelDialog", () => {
     const { rerender } = render(<CancelDialog spec={null} pending={false} onConfirm={vi.fn()} onKeep={vi.fn()} />);
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    rerender(<CancelDialog spec={penaltyDialog({ role: "owner" })} pending onConfirm={vi.fn()} onKeep={vi.fn()} />);
+    rerender(<CancelDialog spec={cancelDialog({ requestType: "RENT", status: "ACCEPTED", role: "owner" }, "web")} pending onConfirm={vi.fn()} onKeep={vi.fn()} />);
     expect(screen.getByTestId("cancel-dialog-keep")).toBeDisabled();
     expect(screen.getByTestId("cancel-dialog-confirm")).toBeDisabled();
     expect(screen.getByText("Cancelling…")).toBeInTheDocument();
   });
 
   it("draws the old SWAP confirmation with Cancel as the emphasised button", () => {
-    render(<CancelDialog spec={legacyCancelDialog({ requestType: "SWAP", status: "ACCEPTED", role: "requester" }, "web")} pending={false} onConfirm={vi.fn()} onKeep={vi.fn()} />);
+    render(<CancelDialog spec={cancelDialog({ requestType: "SWAP", status: "ACCEPTED", role: "requester" }, "web")} pending={false} onConfirm={vi.fn()} onKeep={vi.fn()} />);
     expect(screen.getByText("The owner has already accepted your request.")).toBeInTheDocument();
     expect(screen.getByTestId("cancel-dialog-keep")).toHaveTextContent("Keep booking");
     expect(screen.getByTestId("cancel-dialog-confirm")).toHaveTextContent("Cancel");

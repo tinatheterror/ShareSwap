@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { depositBandFor, shareCoinTierFor, shareCoinsForTierFromBands } from "./pricing-bands";
+import { borrowDepositFee, borrowDepositMode, borrowRuleDays, depositBandFor, processingFeeFor, shareCoinTierFor, shareCoinsForTierFromBands } from "./pricing-bands";
 import { TEST_BANDS as bands } from "./test-bands";
 
 describe("ShareCoin tier from the owner's price range and condition (never from the AI value)", () => {
@@ -37,5 +37,43 @@ describe("deposit band comes from the value, not from condition or ShareCoin tie
     expect(depositBandFor(49.99, bands)!.band).toBe(1);
     expect(depositBandFor(50, bands)!.band).toBe(2);
     expect(depositBandFor(500, bands)!.band).toBe(4);
+  });
+});
+
+// The borrow deposit: held for 1-4 days (no fee), charged for 5 days or more with Stripe's cost + 25% as a processing fee (one payment).
+describe("borrow deposit rule and processing fee, as the server charges them", () => {
+  it("1 to 4 days is a hold, 5 or more a refundable charge, and null until the numbers load", () => {
+    expect([1, 2, 3, 4].map((d) => borrowDepositMode(bands, d))).toEqual(["authorization", "authorization", "authorization", "authorization"]);
+    expect([5, 6, 14].map((d) => borrowDepositMode(bands, d))).toEqual(["refundable_charge", "refundable_charge", "refundable_charge"]);
+    expect(borrowDepositMode(null, 3)).toBeNull();
+  });
+  it("counts the days the way the server does: both ends, from now when there is no start", () => {
+    const start = new Date("2026-10-05T12:00:00.000Z");
+    const day = (n: number) => new Date(start.getTime() + n * 86_400_000);
+    expect(borrowRuleDays(start, day(3))).toBe(4);
+    expect(borrowRuleDays(start, day(4))).toBe(5);
+    expect(borrowRuleDays(start, null)).toBe(1);
+    expect(borrowRuleDays(null, new Date(start.getTime() + 36 * 3_600_000), start)).toBe(3);
+  });
+  it("a hold has no fee; a charge has the server's fee (the same table the API tests pin)", () => {
+    for (const deposit of [5, 20, 63, 400]) expect(borrowDepositFee(bands, deposit, 3)).toBe(0);
+    const table: [number, number][] = [[5, 0.6], [20, 1.15], [40, 1.9], [63, 2.75], [105, 4.35], [150, 6], [250, 9.75], [400, 15.35]];
+    for (const [deposit, fee] of table) expect(borrowDepositFee(bands, deposit, 5)).toBe(fee);
+    expect(borrowDepositFee(null, 63, 5)).toBeNull();
+    expect(borrowDepositFee(bands, 0, 5)).toBe(0);
+  });
+});
+
+// The one processing fee, mirrored from the server (deposit-bands.ts processingFeeFor): the same table the server's test asserts.
+describe("the one processing fee, for borrows and rentals", () => {
+  it("matches the server: Stripe cost + 25%, rounded up to 5 cents, on the total charged", () => {
+    const table: [number, number][] = [[5, 0.6], [20, 1.15], [40, 1.9], [63, 2.75], [70, 3], [105, 4.35], [163, 6.5], [250, 9.75], [400, 15.35]];
+    for (const [total, fee] of table) expect(processingFeeFor(bands, total)).toBe(fee);
+    expect(processingFeeFor(bands, 0)).toBe(0);
+    expect(processingFeeFor(null, 70)).toBeNull();
+  });
+  it("a borrow's deposit fee is the same function, and a hold has none", () => {
+    expect(borrowDepositFee(bands, 105, 5)).toBe(processingFeeFor(bands, 105));
+    expect(borrowDepositFee(bands, 105, 3)).toBe(0);
   });
 });

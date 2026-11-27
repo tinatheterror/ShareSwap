@@ -92,7 +92,7 @@ async function doFetch(
   const isMutating = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
   const isFormData = data instanceof FormData;
 
-  // The web app ships with the server and shows the penalty modal, so it is never a legacy client.
+  // Every current client says which build it is (the server also logs it).
   const headers: Record<string, string> = { "x-app-version": "web" };
   if (data && !isFormData) headers["Content-Type"] = "application/json";
 

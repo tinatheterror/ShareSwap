@@ -195,11 +195,14 @@ async function closeRequest(req: CleanupRequest, stripe: DepositRenewalStripeCli
     return { id: req.id, outcome: "skipped", detail: `no longer open or no longer usd (${request.status})` };
   }
   let released: string[] = [];
+  // A rental whose deposit was charged is ONE payment of deposit + rental + fee; releasing the deposit as a whole-payment refund already gave it all back.
+  const refundedWhole = new Set<string>();
   const withoutHold = req.action === "close_without_hold";
   if (!withoutHold) {
     try {
       const releases = await resolveClaimedDepositIntents(claim, stripe, "cancel", { cancelIdempotencyKey: (paymentIntentId) => `test-cleanup-${req.id}-${paymentIntentId}` });
       released = releases.map(r => `${r.action} ${r.paymentIntentId}`);
+      for (const r of releases) if (r.action === "refunded") refundedWhole.add(r.paymentIntentId);
     } catch (error) {
       await releaseDepositTerminalClaim(claim).catch(() => {});
       return { id: req.id, outcome: "failed", detail: `Stripe did not release the hold; left open: ${(error as Error).message?.slice(0, 120)}` };
@@ -208,7 +211,7 @@ async function closeRequest(req: CleanupRequest, stripe: DepositRenewalStripeCli
   // Optional: refund the rental payments that were charged. The key is stable, so a re-run after a later failure repeats nothing.
   const refunds: NonNullable<CleanupResult["requests"][number]["refunds"]> = [];
   if (refundRentalPayments) {
-    for (const payment of req.rentalPayments.filter(p => p.refundableCents > 0)) {
+    for (const payment of req.rentalPayments.filter(p => p.refundableCents > 0 && !refundedWhole.has(p.paymentIntentId))) {
       try {
         const refund: any = await stripe.refunds!.create(
           { payment_intent: payment.paymentIntentId, amount: payment.refundableCents, metadata: { reason: "test_data_cleanup", request_id: String(req.id) } },

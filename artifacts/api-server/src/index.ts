@@ -6,7 +6,8 @@ import { initializeSampleGames } from "./init-games";
 import { initializeAchievements } from "./init-achievements";
 import { startRateLimitCleanup } from "./auth";
 import { applyStartupMigrations } from "./startup-migrations";
-import { logStripeStartup } from "./stripe.server";
+import { getUncachableStripeClient, logStripeStartup } from "./stripe.server";
+import { cleanupStuckHandoffRequests } from "./stuck-handoff-cleanup";
 import { requireSubscriptionWebhookSecret } from "./subscription-webhook";
 import { DISPUTE_WEBHOOK_SECRET_ENV } from "./dispute-webhook";
 import { moderationEmail } from "./moderation-config";
@@ -65,6 +66,14 @@ async function start() {
 
   // Missing Stripe keys stop the boot; a failed account lookup only warns. Otherwise log test/live and the account id (never the keys).
   await logStripeStartup((line) => logger.info(line), (line) => logger.warn(line));
+
+  // One-off: requests an earlier version left disputed, flagged or waiting on one person's confirmation are moved out of those
+  // states (stuck-handoff-cleanup.ts). It logs and carries on; it can never stop the boot.
+  try {
+    await cleanupStuckHandoffRequests({ getStripe: () => getUncachableStripeClient() as any, log: (line) => logger.info(line) });
+  } catch (err) {
+    logger.error({ err }, "[handoff-cleanup] failed");
+  }
 
   setupStorageRoutes(app);
   const httpServer = registerRoutes(app);

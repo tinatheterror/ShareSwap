@@ -48,7 +48,7 @@ app.use(
     },
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    // x-app-version and x-app-build are sent by every current client (legacy-cancel-exemption.ts). A header
+    // x-app-version and x-app-build are sent by every current client. A header
     // missing here fails the browser preflight, which the app reports as "Failed to fetch".
     allowedHeaders: ["Content-Type", "x-csrf-token", "Authorization", "x-app-version", "x-app-build"],
   }),

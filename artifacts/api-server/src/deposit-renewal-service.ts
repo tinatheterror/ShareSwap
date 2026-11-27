@@ -5,6 +5,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { sendPushToUser } from "./push-notifications";
 import * as depositCopy from "./deposit-copy";
 import { DISPUTE_HOLD_MESSAGE, holdForDisputeReview } from "./platform-disputes";
+import { cancelRefundOfRefundableCharge } from "./deposit-charge";
 
 const RENEWAL_WINDOW_MS = 36 * 60 * 60 * 1000;
 const ACTIVE_DEPOSIT_STATUSES = ["authorized", "held", "disputed"];
@@ -98,6 +99,10 @@ export interface DepositRelease {
   refundId?: string | null;
   /** What Stripe reported, in cents, when it said. */
   amountCents?: number | null;
+  /** The processing fee left on a refunded refundable charge (only the deposit was refunded), in cents; absent when nothing was kept. */
+  retainedFeeCents?: number;
+  /** The rental refunded out of a payment that carried it (a rental whose deposit was charged: one payment of deposit + rental + fee), in cents. */
+  rentalRefundedCents?: number;
 }
 
 export async function resolveClaimedDepositIntents(
@@ -107,6 +112,11 @@ export async function resolveClaimedDepositIntents(
   options: {
     /** Deterministic Stripe idempotency key for each cancel, so retries replay instead of racing. */
     cancelIdempotencyKey?: (paymentIntentId: string) => string;
+    /**
+     * A refundable charge is one payment of deposit + processing fee. By default its release refunds the whole payment (the fee too). With
+     * this on, only the deposit is refunded and the fee stays: a requester who cancels forfeits it. A hold has no fee, so it is unaffected.
+     */
+    keepProcessingFee?: boolean;
   } = {},
 ): Promise<DepositRelease[]> {
   const releases: DepositRelease[] = [];
@@ -132,15 +142,25 @@ export async function resolveClaimedDepositIntents(
       // release is a Stripe refund, never a second implicit money movement.
       if (request.depositMode === "refundable_charge") {
         if (!stripeClient.refunds) throw new Error("Stripe refunds are unavailable");
-        const refund = await stripeClient.refunds.create({ payment_intent: paymentIntentId }, {
-          idempotencyKey: `refundable-deposit-release-${request.id}-${paymentIntentId}`,
+        // With the fee staying: the deposit, plus the rental when the same payment carries one (a rental whose deposit is charged is ONE
+        // payment of deposit + rental + fee). undefined = the whole payment, which is also the answer for a charge that carries no fee.
+        const kept = options.keepProcessingFee ? cancelRefundOfRefundableCharge(intent as never) : { amount: undefined, rentalCents: 0 };
+        const partial = kept.amount;
+        const refund = await stripeClient.refunds.create({ payment_intent: paymentIntentId, ...(partial ? { amount: partial } : {}) }, {
+          idempotencyKey: `refundable-deposit-release-${request.id}-${paymentIntentId}${partial ? (kept.rentalCents ? "-deposit-rental" : "-deposit-only") : ""}`,
         });
         const refundedAmount = (refund as { amount?: unknown } | null)?.amount;
+        const charged = Number((intent as { amount_received?: number | null; amount?: number | null }).amount_received || (intent as { amount?: number | null }).amount || 0);
+        // A whole-payment refund of a combined payment gives the rental back too.
+        const rentalInPayment = Math.round(Number((intent as { metadata?: Record<string, string> | null }).metadata?.rentalAmountCharged) * 100);
+        const rentalRefundedCents = kept.rentalCents || (!partial && Number.isFinite(rentalInPayment) && rentalInPayment > 0 ? rentalInPayment : 0);
         return {
           paymentIntentId,
           action: "refunded",
           refundId: refund?.id ?? null,
           amountCents: typeof refundedAmount === "number" ? refundedAmount : null,
+          ...(partial ? { retainedFeeCents: Math.max(0, charged - partial) } : {}),
+          ...(rentalRefundedCents ? { rentalRefundedCents } : {}),
         };
       }
       throw new Error("The deposit was already charged and cannot be released as a hold; it must be refunded");

@@ -35,7 +35,7 @@ export const TRUST_POINTS = {
     // Other medium penalties
     CANCEL_AFTER_ACCEPTANCE: -20,
     // BORROW/RENT cancelled after a deposit was authorized or paid. Flat, no grace pass.
-    CANCEL_AFTER_DEPOSIT: -5,
+    CANCEL_AFTER_DEPOSIT: -5, // no longer applied (cancelling is free); kept so old score-history rows still render
     IGNORING_MESSAGES: -18,
     // Low-review penalties (only when negative tags are also selected)
     LOW_REVIEW_ONE_STAR: -10,
@@ -975,38 +975,6 @@ export async function applyCancellationPenalty(
   });
 
   return { applied: result.applied, wasGracePass: result.wasGracePass };
-}
-
-/**
- * The flat -5 for cancelling a BORROW/RENT after a deposit was authorized or paid. Never a grace
- * pass (cancel_after_deposit is not in GRACE_PASS_CONFIG). Pass the cancel's transaction so the
- * penalty commits or rolls back with the cancellation.
- */
-export async function applyCancellationAfterDepositPenalty(
-  userId: number,
-  requestId: number,
-  itemId: number,
-  executor: any = db,
-): Promise<{ pointsDeducted: number; previousScore: number; newScore: number }> {
-  const run = async (tx: any) => {
-    // Straight to the award: there is no eligibility check because there is no grace pass. The score
-    // row is locked inside awardTrustPoints, and the floor clamps what is recorded.
-    const result = await awardTrustPoints(
-      userId,
-      "cancel_after_deposit",
-      PENALTY_POINTS.cancel_after_deposit,
-      { requestId, itemId },
-      tx,
-      { recordActualDelta: true },
-    );
-    console.log(`🚨 Trust penalty applied to user ${userId}: cancel_after_deposit (${result.pointsAwarded} points)`);
-    return {
-      pointsDeducted: Math.abs(result.pointsAwarded),
-      previousScore: result.previousScore,
-      newScore: result.newScore,
-    };
-  };
-  return executor === db ? db.transaction(run) : run(executor);
 }
 
 // Note: No-show/missed pickup is no longer penalized - removed minor penalties

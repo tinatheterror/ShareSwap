@@ -6,13 +6,11 @@ import app from "./app.js";
 import { hashPassword } from "./auth.js";
 import { registerRoutes } from "./routes/routes.js";
 import { ensureJobSwitchesTable, ensureScheduledJobRunsTable } from "./startup-migrations.js";
+import { enterHandoffCode } from "./handoff-test-helpers.js";
 
-// The one-sided extras are off by default (handoff-flags.ts). This file tests them, so it switches them on, as an operator would.
-for (const name of ["HANDOFF_AUTO_CONFIRM", "HANDOFF_FLAGGED", "HANDOFF_ONE_SIDED_DENY_WAIT", "HANDOFF_AUTO_CONFIRM_DISPUTE_WINDOW", "HANDOFF_REMINDER_2H", "HANDOFF_REMINDER_12H"]) process.env[name] = "on";
-
-// One person confirms a swap or a gift: the other is told "[name] confirmed the [swap/gift]. Confirm, or report a
-// problem within 24 hours." and has 24 hours. Both confirming completes it (a gift through the same /handoff route a
-// swap uses); one reporting a problem opens a dispute; and the handoff sweep confirms it for the silent person.
+// A swap or a gift is handed off with ONE code: the owner shows it (GET /handoff-pin) and the requester enters it (POST /verify-pin).
+// That completes it in one step, with the same rewards and coin settlement for both. There is no other way to confirm a handoff:
+// the old confirm routes answer 403, and there is no denial or problem report.
 
 const UNIQUE = `swap-gift-confirm-${Date.now()}`;
 const PASSWORD = "SwapGiftConfirm!42";
@@ -49,6 +47,10 @@ class Client {
     return this.send(path, { method: "POST", headers, body: JSON.stringify(body) });
   }
 
+  get(path: string) {
+    return this.send(path);
+  }
+
   async signIn(username: string) {
     assert.equal((await this.post("/api/login", { username, password: PASSWORD })).status, 200);
     this.csrfToken = ((await (await this.send("/api/csrf-token")).json()) as { csrfToken: string }).csrfToken;
@@ -68,6 +70,7 @@ async function seed(requestType: "SWAP" | "GIFT", fields: Partial<typeof itemReq
   const [request] = await db.insert(itemRequests).values({
     itemId: item.id, requesterId, requestType, status: "ACCEPTED", acceptedAt: new Date(),
     ownerConfirmedHandoff: false, borrowerConfirmedHandoff: false,
+    handoffPin: "2468", pinExpiresAt: new Date(Date.now() + 7 * 24 * HOUR),
     ...fields,
   } as typeof itemRequests.$inferInsert).returning({ id: itemRequests.id });
   requestIds.push(request.id);
@@ -125,48 +128,68 @@ after(async () => {
 for (const type of ["SWAP", "GIFT"] as const) {
   const word = type === "SWAP" ? "swap" : "gift";
 
-  test(`${type}: the first person to confirm starts the other's 24 hours and the silent person gets the notice`, async () => {
-    const { id } = await seed(type);
-    const before = Date.now();
-    const response = await owner.post(`/api/requests/${id}/handoff`, { confirmedBy: "owner" });
-    assert.equal(response.status, 200);
+  test(`${type}: the owner shows one code and the requester entering it completes the ${word}, once`, async () => {
+    const { id, itemId } = await seed(type);
+    const shown = await owner.get(`/api/requests/${id}/handoff-pin`);
+    assert.equal(shown.status, 200);
+    assert.equal(((await shown.json()) as { pin: string }).pin, "2468", "the owner sees the code");
+    assert.equal((await requester.get(`/api/requests/${id}/handoff-pin`)).status, 403, "the requester is never shown it");
 
+    const wrong = await requester.post(`/api/requests/${id}/verify-pin`, { pin: "0000" });
+    assert.equal(wrong.status, 400);
+    assert.equal((await load(id)).status, "ACCEPTED", "a wrong code changes nothing");
+
+    const response = await enterHandoffCode(requester, id);
+    assert.equal(response.status, 200, await response.clone().text());
     const request = await load(id);
-    assert.equal(request.status, "AWAITING_HANDOFF_CONFIRM");
+    assert.equal(request.status, "COMPLETED", `a ${word} is finished at the handoff, not IN_PROGRESS`);
+    assert.equal(request.confirmationMethod, "pin");
+    assert.equal(request.pinUsed, true);
     assert.equal(request.ownerConfirmedHandoff, true);
-    const left = request.handoffConfirmDeadline!.getTime() - before;
-    assert.ok(left > 23.9 * HOUR && left < 24.1 * HOUR, `a 24 hour window, got ${left / HOUR}h`);
+    assert.equal(request.borrowerConfirmedHandoff, true);
+    const [item] = await db.select({ isAvailable: items.isAvailable }).from(items).where(eq(items.id, itemId));
+    assert.equal(item.isAvailable, false);
 
-    const expected = `Olive Owner confirmed the ${word}. Confirm, or report a problem within 24 hours.`;
-    const toRequester = (await notesFor(id, requesterId)).filter((n) => n.type === "handoff_pending");
-    assert.equal(toRequester.length, 1);
-    assert.equal(toRequester[0].message, expected);
-    assert.deepEqual(await notesFor(id, ownerId), [], "the person who confirmed is not sent the notice");
-
-    const chat = await db.select().from(messages).where(eq(messages.requestId, id));
-    const forRequester = chat.filter((m) => (m.metadata as any)?.visibleToUserId === requesterId);
-    assert.deepEqual(forRequester.map((m) => m.content), [`✅ ${expected}`]);
-    assert.ok(!chat.some((m) => m.content.includes("we'll complete this automatically")), "the notice already says what happens");
+    const again = await enterHandoffCode(requester, id);
+    assert.equal(again.status, 400, `a completed ${word} cannot be confirmed again`);
   });
 
-  test(`${type}: the other person reporting a problem opens a dispute`, async () => {
+  test(`${type}: the owner cannot confirm with the code, and nobody can confirm without it`, async () => {
     const { id } = await seed(type);
-    assert.equal((await owner.post(`/api/requests/${id}/handoff`, { confirmedBy: "owner" })).status, 200);
-    const response = await requester.post(`/api/requests/${id}/deny-handoff`);
-    assert.equal(response.status, 200);
-    assert.equal(((await response.json()) as any).disputeTriggered, true);
+    assert.equal((await owner.post(`/api/requests/${id}/verify-pin`, { pin: "2468" })).status, 403, "only the requester enters the code");
+    const manual = await owner.post(`/api/requests/${id}/handoff`, { confirmedBy: "owner" });
+    assert.equal(manual.status, 403);
+    assert.equal(((await manual.json()) as { code: string }).code, "HANDOFF_PIN_REQUIRED");
+    assert.equal((await requester.post(`/api/requests/${id}/handoff`, { confirmedBy: "borrower" })).status, 403);
+    const delivery = await requester.post(`/api/requests/${id}/confirm-delivery`, {});
+    assert.equal(delivery.status, 403, "the old delivery confirmation no longer confirms anything");
+    assert.equal(((await delivery.json()) as { code: string }).code, "HANDOFF_PIN_REQUIRED");
+    assert.equal((await load(id)).deliveryConfirmed, false);
+    if (type === "GIFT") {
+      assert.equal((await owner.post(`/api/requests/${id}/confirm-gift-handoff`, { role: "giver" })).status, 403);
+      assert.equal((await requester.post(`/api/requests/${id}/confirm-gift-handoff`, { role: "receiver" })).status, 403);
+    }
     const request = await load(id);
-    assert.equal(request.status, "HANDOFF_DISPUTED");
-    assert.equal(request.borrowerDeniedHandoff, true);
+    assert.equal(request.status, "ACCEPTED", "nothing moved");
+    assert.equal(request.ownerConfirmedHandoff, false);
+    assert.equal(request.borrowerConfirmedHandoff, false);
+  });
+
+  test(`${type}: there is no denial and no problem report any more`, async () => {
+    const { id } = await seed(type);
+    assert.equal((await requester.post(`/api/requests/${id}/deny-handoff`)).status, 404);
+    assert.equal((await requester.post(`/api/requests/${id}/report-handoff-problem`, {})).status, 404);
+    assert.equal((await requester.post(`/api/requests/${id}/report-no-show`, {})).status, 404);
+    assert.equal((await requester.post(`/api/requests/${id}/problem-report`, { reason: "other", details: "something is wrong here" })).status, 404);
+    assert.equal((await requester.post(`/api/requests/${id}/handoff-dispute-proof`, { proofText: "x" })).status, 404);
+    assert.equal((await load(id)).status, "ACCEPTED");
   });
 }
 
-test("GIFT: both confirming through /handoff completes it, once, with the gift's rewards and messages", async () => {
+test("GIFT: the code completes it with the gift's rewards and messages, each once", async () => {
   const { id, itemId } = await seed("GIFT");
-  assert.equal((await owner.post(`/api/requests/${id}/handoff`, { confirmedBy: "owner" })).status, 200);
-  const response = await requester.post(`/api/requests/${id}/handoff`, { confirmedBy: "borrower" });
+  const response = await enterHandoffCode(requester, id);
   assert.equal(response.status, 200);
-  assert.equal(((await response.json()) as any).bothConfirmed, true);
 
   const request = await load(id);
   assert.equal(request.status, "COMPLETED", "a gift is finished at handoff, not IN_PROGRESS");
@@ -174,38 +197,14 @@ test("GIFT: both confirming through /handoff completes it, once, with the gift's
   const [item] = await db.select({ isAvailable: items.isAvailable }).from(items).where(eq(items.id, itemId));
   assert.equal(item.isAvailable, false);
 
+  // The same completion a normal gift gets (finishCompletedGift): both people are told once, and there is one completion message.
   const giverNotes = (await notesFor(id, ownerId)).filter((n) => n.type === "gift_completed");
   const receiverNotes = (await notesFor(id, requesterId)).filter((n) => n.type === "gift_completed");
   assert.equal(giverNotes.length, 1);
   assert.equal(receiverNotes.length, 1);
   const chat = await db.select().from(messages).where(eq(messages.requestId, id));
   assert.equal(chat.filter((m) => m.content.startsWith("🎁")).length, 1, "one completion message, not two");
-
-  const again = await requester.post(`/api/requests/${id}/handoff`, { confirmedBy: "borrower" });
-  assert.equal(again.status, 400, "a completed gift cannot be confirmed again");
   assert.equal((await notesFor(id, ownerId)).filter((n) => n.type === "gift_completed").length, 1);
-});
-
-test("GIFT: a silent receiver is confirmed for by the live handoff sweep, and the gift's rewards run once", async () => {
-  const { id } = await seed("GIFT");
-  assert.equal((await owner.post(`/api/requests/${id}/handoff`, { confirmedBy: "owner" })).status, 200);
-  await db.update(itemRequests).set({ handoffConfirmDeadline: new Date(Date.now() - HOUR) }).where(eq(itemRequests.id, id));
-
-  await pool.query("DELETE FROM job_switches WHERE job_name = 'handoff-deadlines'");
-  await pool.query("INSERT INTO job_switches (job_name, mode, updated_by, note) VALUES ('handoff-deadlines', 'live', 'test', 'test fixture')");
-  // The endpoint allows one call a minute per user, so call it as a user who has not.
-  const username = `${UNIQUE}-caller-${callerCount++}`;
-  const [caller] = await db.insert(users).values({ username, password: await hashPassword(PASSWORD), emailVerified: true }).returning({ id: users.id });
-  userIds.push(caller.id);
-  const client = await new Client().signIn(username);
-  const response = await client.post("/api/requests/check-handoff-deadlines");
-  assert.equal(response.status, 200);
-
-  const request = await load(id);
-  assert.equal(request.status, "COMPLETED");
-  assert.equal(request.handoffAutoAdvanced, true);
-  assert.equal((await notesFor(id, ownerId)).filter((n) => n.type === "gift_completed").length, 1);
-  assert.equal((await notesFor(id, requesterId)).filter((n) => n.type === "gift_completed").length, 1);
 });
 
 // ── Coin settlement ───────────────────────────────────────────────────────────────
@@ -235,7 +234,8 @@ async function seedSwap(pair: { ownerId: number; requesterId: number }, ownerTie
   const requesterItem = await mk(pair.requesterId, requesterTier);
   const [request] = await db.insert(itemRequests).values({
     itemId: ownerItem, requesterId: pair.requesterId, requestType: "SWAP", status: "ACCEPTED", acceptedAt: new Date(),
-    swapOfferedItemIds: [requesterItem], ownerConfirmedHandoff: false, borrowerConfirmedHandoff: false, ...fields,
+    swapOfferedItemIds: [requesterItem], ownerConfirmedHandoff: false, borrowerConfirmedHandoff: false,
+    handoffPin: "2468", pinExpiresAt: new Date(Date.now() + 7 * 24 * HOUR), ...fields,
   } as typeof itemRequests.$inferInsert).returning({ id: itemRequests.id });
   requestIds.push(request.id);
   return { id: request.id, ownerItem, requesterItem };
@@ -248,75 +248,49 @@ const ledger = async (id: number) =>
   (await ledgerRows(id)).map((t) => `${t.transactionType}:${Number(t.amount)}:${(t.description ?? "").replace(/swap-gift-confirm-\d+-settle-\d+/, "<item>")}`).sort();
 const bonusRows = async (id: number, kind: "Swap" | "Gift") => (await ledgerRows(id)).filter((t) => t.description?.startsWith(`First Time ${kind} Bonus`));
 
-async function runLiveSweep() {
-  await pool.query("DELETE FROM job_switches WHERE job_name = 'handoff-deadlines'");
-  await pool.query("INSERT INTO job_switches (job_name, mode, updated_by, note) VALUES ('handoff-deadlines', 'live', 'test', 'test fixture')");
-  const username = `${UNIQUE}-caller-${callerCount++}`;
-  const [caller] = await db.insert(users).values({ username, password: await hashPassword(PASSWORD), emailVerified: true }).returning({ id: users.id });
-  userIds.push(caller.id);
-  assert.equal((await (await new Client().signIn(username)).post("/api/requests/check-handoff-deadlines")).status, 200);
-}
-
-test("a SWAP the sweep confirms settles coins exactly as one both people confirm: the same offset, the first-swap bonus once each", async () => {
+test("a SWAP completed with the code settles coins once: the tier offset, the first-swap bonus, the trust notes and both items swapped", async () => {
   // Owner's item is tier 2 (10 SC), the requester's tier 3 (20 SC): the owner pays the 10 SC difference.
-  const auto = await freshPair(["100.00", "100.00"]);
-  const swap = await seedSwap(auto, 2, 3);
-  assert.equal((await auto.ownerClient.post(`/api/requests/${swap.id}/handoff`, { confirmedBy: "owner" })).status, 200);
-  assert.equal(await balance(auto.ownerId), 100, "confirming one side moves nothing");
-  await db.update(itemRequests).set({ handoffConfirmDeadline: new Date(Date.now() - HOUR) }).where(eq(itemRequests.id, swap.id));
-  await runLiveSweep();
+  const pair = await freshPair(["100.00", "100.00"]);
+  const swap = await seedSwap(pair, 2, 3);
+  assert.equal(await balance(pair.ownerId), 100, "nothing moves before the code");
+  assert.equal((await enterHandoffCode(pair.requesterClient, swap.id)).status, 200);
   assert.equal((await load(swap.id)).status, "COMPLETED");
 
-  const manual = await freshPair(["100.00", "100.00"]);
-  const swap2 = await seedSwap(manual, 2, 3);
-  assert.equal((await manual.ownerClient.post(`/api/requests/${swap2.id}/handoff`, { confirmedBy: "owner" })).status, 200);
-  assert.equal((await manual.requesterClient.post(`/api/requests/${swap2.id}/handoff`, { confirmedBy: "borrower" })).status, 200);
-  assert.equal((await load(swap2.id)).status, "COMPLETED");
-
-  for (const [a, m] of [[auto.ownerId, manual.ownerId], [auto.requesterId, manual.requesterId]] as const) {
-    assert.deepEqual(await ledger(a), await ledger(m), "the same ledger rows");
-    assert.equal(await balance(a), await balance(m), "the same balance");
-  }
-  // Both people are told "Trust Score" and "Swap completed +20", on the auto-confirm path as on the manual one.
-  for (const [swapId, people] of [[swap.id, auto], [swap2.id, manual]] as const) {
-    for (const personId of [people.ownerId, people.requesterId]) {
-      const trust = (await notesFor(swapId, personId)).filter((n) => n.type === "trust_score_changed");
-      assert.deepEqual(trust.map((n) => `${n.title}|${n.message}`), ["Trust Score|Swap completed +20"], `swap ${swapId}, user ${personId}`);
-    }
+  for (const personId of [pair.ownerId, pair.requesterId]) {
+    const trust = (await notesFor(swap.id, personId)).filter((n) => n.type === "trust_score_changed");
+    assert.deepEqual(trust.map((n) => `${n.title}|${n.message}`), ["Trust Score|Swap completed +20"], `user ${personId}`);
   }
   // The offset is the tier difference (20 - 10): the side with the cheaper item pays it, once, and the other receives it.
-  assert.ok((await ledger(auto.ownerId)).some((row) => row.startsWith("SWAP_OFFSET_PAID:-10:")), "the owner paid 10");
-  assert.ok((await ledger(auto.requesterId)).some((row) => row.startsWith("SWAP_OFFSET_RECEIVED:10:")), "the requester received 10");
-  assert.equal((await ledgerRows(auto.ownerId)).filter((t) => t.transactionType.startsWith("SWAP_OFFSET")).length, 1);
-  assert.equal((await ledgerRows(auto.requesterId)).filter((t) => t.transactionType.startsWith("SWAP_OFFSET")).length, 1);
-  assert.equal((await bonusRows(auto.ownerId, "Swap")).length, 1, "one first-swap bonus each");
-  assert.equal((await bonusRows(auto.requesterId, "Swap")).length, 1);
+  assert.ok((await ledger(pair.ownerId)).some((row) => row.startsWith("SWAP_OFFSET_PAID:-10:")), "the owner paid 10");
+  assert.ok((await ledger(pair.requesterId)).some((row) => row.startsWith("SWAP_OFFSET_RECEIVED:10:")), "the requester received 10");
+  assert.equal((await ledgerRows(pair.ownerId)).filter((t) => t.transactionType.startsWith("SWAP_OFFSET")).length, 1);
+  assert.equal((await ledgerRows(pair.requesterId)).filter((t) => t.transactionType.startsWith("SWAP_OFFSET")).length, 1);
+  assert.equal((await bonusRows(pair.ownerId, "Swap")).length, 1, "one first-swap bonus each");
+  assert.equal((await bonusRows(pair.requesterId, "Swap")).length, 1);
   for (const itemId of [swap.ownerItem, swap.requesterItem]) {
     const [item] = await db.select({ isAvailable: items.isAvailable, isSwapped: items.isSwapped }).from(items).where(eq(items.id, itemId));
     assert.deepEqual(item, { isAvailable: false, isSwapped: true });
   }
 
-  // Sweeping it again changes nothing.
-  const [ownerBefore, requesterBefore] = [await balance(auto.ownerId), await balance(auto.requesterId)];
-  await runLiveSweep();
-  assert.equal(await balance(auto.ownerId), ownerBefore);
-  assert.equal(await balance(auto.requesterId), requesterBefore);
+  // Entering the code again changes nothing.
+  const [ownerBefore, requesterBefore] = [await balance(pair.ownerId), await balance(pair.requesterId)];
+  assert.equal((await enterHandoffCode(pair.requesterClient, swap.id)).status, 400);
+  assert.equal(await balance(pair.ownerId), ownerBefore);
+  assert.equal(await balance(pair.requesterId), requesterBefore);
 });
 
-test("a GIFT the sweep confirms moves no coins from the receiver; the giver gets the one-time first-gift bonus and no more", async () => {
+test("a GIFT completed with the code moves no coins from the receiver; the giver gets the one-time first-gift bonus and no more", async () => {
   const pair = await freshPair(["10.00", "10.00"]);
   const [item] = await db.insert(items).values({
     ownerId: pair.ownerId, name: `${UNIQUE}-gift-settle`, description: "x", conditionRating: 4, photos: [], isGift: true, isAvailable: true, shareCoinsReward: "0", shareCoinPrice: "7.00",
   }).returning({ id: items.id });
   itemIds.push(item.id);
   const [request] = await db.insert(itemRequests).values({
-    itemId: item.id, requesterId: pair.requesterId, requestType: "GIFT", status: "ACCEPTED", acceptedAt: new Date(),
+    itemId: item.id, requesterId: pair.requesterId, requestType: "GIFT", status: "ACCEPTED", acceptedAt: new Date(), handoffPin: "2468", pinExpiresAt: new Date(Date.now() + 7 * 24 * HOUR),
   } as typeof itemRequests.$inferInsert).returning({ id: itemRequests.id });
   requestIds.push(request.id);
 
-  assert.equal((await pair.requesterClient.post(`/api/requests/${request.id}/handoff`, { confirmedBy: "borrower" })).status, 200);
-  await db.update(itemRequests).set({ handoffConfirmDeadline: new Date(Date.now() - HOUR) }).where(eq(itemRequests.id, request.id));
-  await runLiveSweep();
+  assert.equal((await enterHandoffCode(pair.requesterClient, request.id)).status, 200);
   assert.equal((await load(request.id)).status, "COMPLETED");
   // Nothing is charged to the receiver and nothing is paid to the giver for the gift itself: no negative rows, no
   // borrow/lend/offset rows, and the giver's only gift row is the one-time first-gift bonus (badges may add their own).
@@ -333,8 +307,7 @@ test("the swap offset is capped at what the payer has, and the receiver gets exa
   // Owner's item is tier 1 (5 SC), the requester's tier 4 (40 SC): the owner owes 35 SC but starts with 2.
   const pair = await freshPair(["2.00", "0.00"]);
   const swap = await seedSwap(pair, 1, 4);
-  assert.equal((await pair.ownerClient.post(`/api/requests/${swap.id}/handoff`, { confirmedBy: "owner" })).status, 200);
-  assert.equal((await pair.requesterClient.post(`/api/requests/${swap.id}/handoff`, { confirmedBy: "borrower" })).status, 200);
+  assert.equal((await enterHandoffCode(pair.requesterClient, swap.id)).status, 200);
   assert.equal((await load(swap.id)).status, "COMPLETED", "the swap itself still completes");
 
   const sum = async (id: number) => (await ledgerRows(id)).reduce((total, row) => total + Number(row.amount), 0);

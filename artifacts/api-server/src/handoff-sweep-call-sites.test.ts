@@ -5,11 +5,9 @@ import { inArray } from "drizzle-orm";
 import { db, itemRequests, items, messages, notifications, pool, shareCoinsTransactions, users } from "@workspace/db";
 import { registerRoutes, type ScheduledJobRunners } from "./routes/routes.js";
 
-// The one-sided extras are off by default (handoff-flags.ts). This file tests them, so it switches them on, as an operator would.
-for (const name of ["HANDOFF_AUTO_CONFIRM", "HANDOFF_FLAGGED", "HANDOFF_ONE_SIDED_DENY_WAIT", "HANDOFF_AUTO_CONFIRM_DISPUTE_WINDOW", "HANDOFF_REMINDER_2H", "HANDOFF_REMINDER_12H"]) process.env[name] = "on";
 
 // The scheduled-jobs script reaches the handoff sweep through registerRoutes' onScheduledJobs
-// runners. That runner must pass requestTypes BORROW/RENT, so a SWAP is never selected. Dry run only:
+// runners. The sweep has one transition left, the 48-hour deposit timeout, which only ever applies to a BORROW or RENT. Dry run only:
 // it reads and reports, so it is safe on any test database. (The in-process timer's call site is
 // covered in timer-switch-wiring.test.ts.)
 
@@ -43,16 +41,16 @@ before(async () => {
     const [request] = await db
       .insert(itemRequests)
       .values({
-        itemId: item.id, requesterId: borrower.id, requestType, status: "AWAITING_HANDOFF_CONFIRM",
+        itemId: item.id, requesterId: borrower.id, requestType, status: "ACCEPTED", depositMethod: "in_app",
         startDate: new Date("2026-10-01T00:00:00.000Z"), endDate: new Date("2026-10-08T00:00:00.000Z"),
-        ownerConfirmedHandoff: true, borrowerConfirmedHandoff: false,
-        handoffConfirmDeadline: new Date(Date.now() - 3_600_000),
+        // The one transition left in the handoff sweep: an in-app deposit nobody paid for 49 hours.
+        acceptedAt: new Date(Date.now() - 49 * 3_600_000),
       })
       .returning({ id: itemRequests.id });
     requestIds.push(request.id);
     return request.id;
   };
-  swapId = await mk("SWAP");
+  swapId = await mk("SWAP");  // the deposit timeout never applies to a swap
   borrowId = await mk("BORROW");
   registerRoutes(express(), { startBackgroundJobs: false, onScheduledJobs: (r) => (runners = r) });
 });
@@ -69,12 +67,12 @@ after(async () => {
   await pool.end();
 });
 
-test("the scheduled-jobs handoff runner selects both the BORROW and the SWAP", async () => {
+test("the scheduled-jobs handoff runner selects the BORROW with an unpaid deposit and leaves the SWAP", async () => {
   assert.ok(runners, "registerRoutes handed out the runners");
   const lines: string[] = [];
   const result = await runners.runHandoffSweep("dry-run", (line) => lines.push(line));
   const ids = result.candidates.map((c) => c.requestId);
-  assert.ok(ids.includes(borrowId), "the BORROW past its deadline is a candidate");
-  assert.ok(ids.includes(swapId), "the SWAP past its deadline is too");
-  assert.ok(lines.some((l) => l.includes(`request ${swapId} `)));
+  assert.ok(ids.includes(borrowId), "the BORROW with an unpaid deposit is a candidate");
+  assert.ok(!ids.includes(swapId), "the deposit timeout never applies to a SWAP");
+  assert.ok(lines.some((l) => l.includes(`request ${borrowId} `)));
 });

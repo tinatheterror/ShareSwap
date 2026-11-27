@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { PRICES_IN_CAD_NOTE } from "@/lib/money";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { Lock, Loader2, MessageCircle, Coins } from "lucide-react";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
@@ -17,7 +16,8 @@ import { HOLD_COVERAGE_NOTE, NOT_CHARGED_UNLESS_CLAIM, REFUNDABLE_CHARGE_NOTE, f
 
 const stripePromise = getStripePromise();
 
-type DepositConsent = { consentMessage: string; depositAmount: number; consentEndpoint: string };
+/** The server's consent answer for a refundable charge. processingFee is what the same payment adds to the deposit (0 when waived). */
+type DepositConsent = { consentMessage: string; depositAmount: number; consentEndpoint: string; processingFee: number };
 
 function RefundablePaymentAuthentication({ clientSecret, onAuthenticated, onCancel }: { clientSecret: string; onAuthenticated: () => void; onCancel: () => void }) {
   const stripe = useStripe();
@@ -112,24 +112,6 @@ export function TrustDepositModal({
 
   const depositAmount = depositCalc?.finalDeposit ?? 0;
 
-  const { data: feeWaiverData } = useQuery<{
-    feeWaived: boolean;
-    completedCount: number;
-    remainingFree: number;
-    totalFree: number;
-  }>({ queryKey: ["/api/user/fee-waiver-status"] });
-
-  const STRIPE_MIN_CHARGE = 0.50;
-  const rawFee = Math.round(depositAmount * 0.03 * 100) / 100;
-  const atMinimum = rawFee < STRIPE_MIN_CHARGE;
-  const platformFeeDisplay = Math.max(STRIPE_MIN_CHARGE, rawFee); // shown for reference even when waived
-  const platformFeeLabel = atMinimum ? "Platform fee (min. $0.50)" : "Platform fee (3%)";
-  const PLATFORM_FEE_WAIVED = feeWaiverData?.feeWaived ?? true; // default to waived while loading
-  const platformFee = PLATFORM_FEE_WAIVED ? 0 : platformFeeDisplay;
-  const feeWaiverLabel = feeWaiverData
-    ? `Transaction ${feeWaiverData.completedCount + 1} of ${feeWaiverData.totalFree} free`
-    : "Free";
-
   const payDepositMutation = useMutation({
     mutationFn: async () => {
       setIsProcessing(true);
@@ -140,24 +122,17 @@ export function TrustDepositModal({
       });
       const holdData = await holdRes.json();
       if (!holdData.paymentIntentId) throw new Error(holdData.error || "Failed to create deposit hold");
-      let feeData: { chargeId?: string | null; waived?: boolean } = { waived: true };
-      if (platformFee > 0) {
-        const feeRes = await apiRequest("POST", "/api/stripe/charge-platform-fee", { platformFeeAmount: platformFee, requestId: request.id });
-        feeData = await feeRes.json();
-        if (!feeData.chargeId && !feeData.waived) throw new Error("Failed to charge platform fee");
-      }
+      // A held deposit (up to 4 days) has no processing fee. A refundable charge (5 days or more) carries its fee in the same payment, shown at
+      // the consent step; the fee is the server's and is never sent from here.
       const response = await apiRequest(
         "POST",
         `/api/requests/${request.id}/pay-deposit`,
         {
           depositAmount,
-          processingFee: platformFee,
-          totalAmount: depositAmount + platformFee,
           baseDepositAmount: depositCalc?.baseDeposit,
           discountPercentage: depositCalc?.discountPercentage,
           trustScore,
           paymentIntentId: holdData.paymentIntentId,
-          platformFeeChargeId: feeData.chargeId,
           shareCoinAmount,
         },
       );
@@ -172,7 +147,7 @@ export function TrustDepositModal({
     onError: (error: any) => {
       setIsProcessing(false);
       if (error?.status === 409 && error?.consentRequired && error?.consentEndpoint) {
-        setConsent({ consentMessage: error.consentMessage, depositAmount: Number(error.depositAmount), consentEndpoint: error.consentEndpoint });
+        setConsent({ consentMessage: error.consentMessage, depositAmount: Number(error.depositAmount), consentEndpoint: error.consentEndpoint, processingFee: Number(error.processingFee ?? 0) });
         return;
       }
       toast({
@@ -241,13 +216,12 @@ export function TrustDepositModal({
             )}
 
             <div className="bg-gray-50 rounded-xl p-4 text-left mb-6 space-y-1.5" data-testid="breakdown-deposit-success">
-              <div className="flex justify-between text-sm text-gray-500">
-                <span>{platformFeeLabel}</span>
-                {PLATFORM_FEE_WAIVED
-                  ? <span className="font-medium text-green-600">{feeWaiverLabel} <span className="line-through text-gray-400">${platformFeeDisplay.toFixed(2)}</span></span>
-                  : <span className="font-medium text-gray-800">${platformFee.toFixed(2)} <span className="text-xs font-normal text-green-600">charged</span></span>
-                }
-              </div>
+              {consent && consent.processingFee > 0 && (
+                <div className="flex justify-between text-sm text-gray-500" data-testid="row-processing-fee-charged">
+                  <span>Processing fee</span>
+                  <span className="font-medium text-gray-800">${consent.processingFee.toFixed(2)} <span className="text-xs font-normal text-green-600">charged</span></span>
+                </div>
+              )}
               <div className="flex justify-between text-sm text-gray-500">
                 <span>{isRental ? "Security deposit" : "Trust deposit"}</span>
                 <span className="font-medium text-gray-800">${depositAmount.toFixed(2)} <span className="text-xs font-normal text-blue-500">{consent ? "refundable charge" : "temporary hold"}</span></span>
@@ -293,13 +267,19 @@ export function TrustDepositModal({
             <div className="bg-gray-50 rounded-xl p-4 mb-4 flex justify-between text-sm">
               <span className="text-gray-600">{isRental ? "Security Deposit Charge" : "Trust Deposit Charge"}</span><span className="font-semibold">${consent.depositAmount.toFixed(2)}</span>
             </div>
+            {consent.processingFee > 0 && (
+              <div className="bg-gray-50 rounded-xl p-4 mb-4 space-y-2 text-sm" data-testid="breakdown-refundable-fee">
+                <div className="flex justify-between"><span className="text-gray-600">Processing fee</span><span className="font-semibold" data-testid="text-refundable-processing-fee">${consent.processingFee.toFixed(2)}</span></div>
+                <div className="flex justify-between border-t border-gray-200 pt-2"><span className="text-gray-800 font-medium">Charged now</span><span className="font-semibold" data-testid="text-refundable-total">${(consent.depositAmount + consent.processingFee).toFixed(2)}</span></div>
+              </div>
+            )}
             {authenticationClientSecret ? (
               <Elements stripe={stripePromise} options={{ clientSecret: authenticationClientSecret }}>
                 <RefundablePaymentAuthentication clientSecret={authenticationClientSecret} onAuthenticated={() => confirmRefundableMutation.mutate()} onCancel={onClose} />
               </Elements>
             ) : <>
               <Button onClick={() => confirmRefundableMutation.mutate()} disabled={isProcessing} className="w-full h-12 bg-teal-600 hover:bg-teal-700 rounded-xl" data-testid="button-confirm-refundable-payment">
-                {isProcessing ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Processing…</> : `Confirm refundable payment of $${consent.depositAmount.toFixed(2)}`}
+                {isProcessing ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Processing…</> : `Confirm refundable payment of $${(consent.depositAmount + consent.processingFee).toFixed(2)}`}
               </Button>
               <Button variant="ghost" onClick={onClose} disabled={isProcessing} className="mt-2" data-testid="button-cancel-refundable-payment">Cancel</Button>
             </>}
@@ -318,20 +298,6 @@ export function TrustDepositModal({
             <div className="bg-gray-50 rounded-xl p-3 mb-4 space-y-2 text-sm">
               <div className="flex justify-between items-start">
                 <div>
-                  <p className="text-gray-700 font-medium">{platformFeeLabel}</p>
-                  {PLATFORM_FEE_WAIVED
-                    ? <p className="text-xs text-green-600">{feeWaiverLabel} 🎉</p>
-                    : <p className="text-xs text-green-600">Charged now</p>
-                  }
-                </div>
-                {PLATFORM_FEE_WAIVED
-                  ? <span className="font-semibold text-green-600">$0.00</span>
-                  : <span className="font-semibold text-gray-900">${platformFeeDisplay.toFixed(2)}</span>
-                }
-              </div>
-              <div className="border-t border-gray-200" />
-              <div className="flex justify-between items-start">
-                <div>
                   <p className="text-gray-700 font-medium">{isRental ? "Security deposit" : "Trust deposit"}</p>
                   <p className="text-xs text-blue-500">{temporaryHoldLabel(depositAmount)} · not charged unless a claim is opened</p>
                 </div>
@@ -344,7 +310,6 @@ export function TrustDepositModal({
                 Maximum charge if not returned: <span className="font-semibold">{formatMoney(Number((item as any).replacementValue))}</span>
               </p>
             )}
-            <p className="text-center text-[11px] text-gray-400 mb-2" data-testid="text-prices-in-cad">{PRICES_IN_CAD_NOTE}</p>
 
             <div className="text-center text-xs text-blue-600 bg-blue-50 rounded-lg px-3 py-2 mb-3 space-y-1" data-testid="text-deposit-hold-explainer">
               <p><span className="font-medium">{holdPendingNotice(depositAmount)}</span></p>
@@ -370,10 +335,8 @@ export function TrustDepositModal({
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                   Processing…
                 </>
-              ) : PLATFORM_FEE_WAIVED ? (
-                `Place ${formatMoney(depositAmount)} hold — ${feeWaiverLabel.toLowerCase()}`
               ) : (
-                `Pay $${platformFee.toFixed(2)} + place ${formatMoney(depositAmount)} hold`
+                `Place ${formatMoney(depositAmount)} hold`
               )}
             </Button>
 

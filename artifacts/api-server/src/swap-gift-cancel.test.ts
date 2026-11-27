@@ -178,11 +178,11 @@ test("someone who is not part of the swap cannot cancel it", async () => {
   assert.equal((await db.select().from(itemRequests).where(eq(itemRequests.id, requestId)))[0].status, "ACCEPTED");
 });
 
-test("there is no no-show report for a swap: the endpoint refuses an accepted one and nothing is recorded or penalised", async () => {
+test("there is no no-show report at all any more: the endpoint is gone and nothing is recorded or penalised", async () => {
   const { owner, requester, requestId } = await acceptedSwap(200);
   const before = await trust(requester.id);
   const res = await (await loggedIn(owner.username)).post(`/api/requests/${requestId}/report-no-show`, { reportedUserId: requester.id });
-  assert.equal(res.status, 400);
+  assert.equal(res.status, 404);
   assert.deepEqual(await penaltyRows(requester.id, requestId), []);
   assert.equal(await trust(requester.id), before);
   assert.equal((await db.select().from(itemRequests).where(eq(itemRequests.id, requestId)))[0].status, "ACCEPTED");

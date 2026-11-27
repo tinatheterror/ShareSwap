@@ -302,3 +302,10 @@ test("the fee refund succeeds and the deposit release fails: nothing changes in 
   assert.equal((await load(id)).status, "EXPIRED");
   assert.equal((await db.select().from(notifications).where(eq(notifications.requestId, id))).length, 2);
 });
+
+test("a rental whose deposit was charged: the payout's payment is the deposit's payment, so it is left to the deposit release (no second refund of it)", async () => {
+  const id = await newRequest({ requestType: "RENT", depositPaymentIntentId: "pi_combined", platformFeeChargeId: "pi_platform_fee" });
+  await db.insert(rentalPayouts).values({ userId: ownerId, requestId: id, amount: "10.00", rentalAmount: "10.00", netAmount: "9.50", status: "held", stripePaymentIntentId: "pi_combined" });
+  const targets = await upfrontRefundTargets(await load(id));
+  assert.deepEqual(targets.map((t) => t.stripeId), ["pi_platform_fee"]);
+});

@@ -10,7 +10,6 @@ import { registerRoutes } from "./routes/routes.js";
 import { ensureJobSwitchesTable, ensureScheduledJobRunsTable } from "./startup-migrations.js";
 
 // The one-sided extras are off by default (handoff-flags.ts); these tests report an overdue one-sided handoff, so auto-confirm is on.
-process.env.HANDOFF_AUTO_CONFIRM = "on";
 
 // The real timers, started by the real registerRoutes / startRateLimitCleanup, must read their own switch
 // row on every tick. Rows are set up for four jobs and the timers' own handlers are fired by hand:
@@ -36,7 +35,7 @@ const FIXTURE = `timer-wiring-${Date.now()}`;
 const fixtureRequestIds: number[] = [];
 const fixtureItemIds: number[] = [];
 const fixtureUserIds: number[] = [];
-let swapRequestId = 0;
+let rentRequestId = 0;
 let borrowRequestId = 0;
 
 let savedSwitches: Array<Record<string, unknown>> = [];
@@ -75,16 +74,16 @@ before(async () => {
     const [request] = await db
       .insert(itemRequests)
       .values({
-        itemId: item.id, requesterId: borrower.id, requestType, status: "AWAITING_HANDOFF_CONFIRM",
+        itemId: item.id, requesterId: borrower.id, requestType, status: "ACCEPTED", depositMethod: "in_app",
         startDate: new Date("2026-10-01T00:00:00.000Z"), endDate: new Date("2026-10-08T00:00:00.000Z"),
-        ownerConfirmedHandoff: true, borrowerConfirmedHandoff: false,
-        handoffConfirmDeadline: new Date(Date.now() - 3_600_000),
+        // The one transition left in the handoff sweep: an in-app deposit nobody paid for 49 hours.
+        acceptedAt: new Date(Date.now() - 49 * 3_600_000),
       })
       .returning({ id: itemRequests.id });
     fixtureRequestIds.push(request.id);
     return request.id;
   };
-  swapRequestId = await mk("SWAP");
+  rentRequestId = await mk("RENT");
   borrowRequestId = await mk("BORROW");
 });
 
@@ -173,8 +172,8 @@ test("the real timers read their switch rows: off and dry-run skip, dry-run and 
   assert.equal(rows.has(timerRunName("return-recovery")), false, "off: return recovery's work did not run");
   assert.equal(rows.has(timerRunName("overdue-reminders")), false, "dry-run: overdue reminders has no dry-run, so it was skipped");
   // The timer's handoff sweep covers BORROW, RENT and SWAP: both are reported.
-  assert.ok(logged.some((l) => l.includes(`DRY-RUN would change request ${borrowRequestId} `)), "the BORROW past its deadline is reported");
-  assert.ok(logged.some((l) => l.includes(`request ${swapRequestId} `)), "the SWAP past its deadline is too");
+  assert.ok(logged.some((l) => l.includes(`DRY-RUN would change request ${borrowRequestId} `)), "the BORROW with an unpaid deposit is reported");
+  assert.ok(logged.some((l) => l.includes(`request ${rentRequestId} `)), "the RENT with an unpaid deposit is too");
   // The script's own rows (plain names) are untouched by the timers.
   const plainAfter = JSON.stringify((await pool.query("SELECT * FROM scheduled_job_runs WHERE job_name = ANY($1) ORDER BY job_name", [names])).rows);
   assert.equal(plainAfter, plainBefore);
@@ -239,10 +238,9 @@ async function overdueBorrow(label: string): Promise<number> {
   const [request] = await db
     .insert(itemRequests)
     .values({
-      itemId: item.id, requesterId: fixtureUserIds[1], requestType: "BORROW", status: "AWAITING_HANDOFF_CONFIRM",
+      itemId: item.id, requesterId: fixtureUserIds[1], requestType: "BORROW", status: "ACCEPTED", depositMethod: "in_app",
       startDate: new Date("2026-10-01T00:00:00.000Z"), endDate: new Date("2026-10-08T00:00:00.000Z"),
-      ownerConfirmedHandoff: true, borrowerConfirmedHandoff: false,
-      handoffConfirmDeadline: new Date(Date.now() - 3_600_000),
+      acceptedAt: new Date(Date.now() - 49 * 3_600_000),
     })
     .returning({ id: itemRequests.id });
   fixtureRequestIds.push(request.id);
@@ -261,7 +259,7 @@ test("HANDOFF_DEADLINE_SWEEP_MODE=off with no job_switches row: a handoff tick r
   });
   assert.ok(
     controlLog.some((l) => l.includes(`DRY-RUN would change request ${controlRequestId} `)),
-    "control: with the environment at dry-run the overdue BORROW is reported",
+    "control: with the environment at dry-run the BORROW with an unpaid deposit is reported",
   );
   await pool.query("DELETE FROM scheduled_job_runs WHERE job_name = $1", [timerRunName("handoff-deadlines")]);
 

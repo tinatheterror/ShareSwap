@@ -1,0 +1,388 @@
+// The Edit item screen is the List an item form, pre-filled: same fields, with the edit-mode differences.
+import React from "react";
+import { act } from "react";
+import renderer from "react-test-renderer";
+import { Alert } from "react-native";
+import EditItemScreen from "../../app/edit-item/[id]";
+import { ItemForm, useItemForm } from "../ItemForm";
+
+jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
+jest.mock("expo-image-picker", () => ({}));
+const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn() };
+jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => ({ id: "7" }), useFocusEffect: () => {} }));
+jest.mock("@expo/vector-icons", () => {
+  const React = require("react");
+  const { View } = require("react-native");
+  return { Feather: (props: object) => React.createElement(View, props) };
+});
+jest.mock("lucide-react-native", () => ({ Sparkles: () => null }));
+jest.mock("react-native-svg", () => ({ __esModule: true, default: "Svg", Path: "Path", Circle: "Circle", Rect: "Rect" }));
+jest.mock("@/components/ShareCoinIcon", () => ({ ShareCoinIcon: () => null }));
+jest.mock("@/components/ShareCoinValueCard", () => ({ ShareCoinValueCard: () => null }));
+jest.mock("@/components/PhotoEditorModal", () => ({ PhotoEditorModal: () => null }));
+jest.mock("@/components/ReorderablePhotoGrid", () => ({ ReorderablePhotoGrid: () => null }));
+jest.mock("@/hooks/useColors", () => ({
+  useColors: () => ({ primary: "#0DCEA1", primaryForeground: "#000", foreground: "#111", mutedForeground: "#666", card: "#fff", muted: "#f5f5f5", border: "#ddd", background: "#fff" }),
+}));
+let mockUser: Record<string, unknown> = { id: 1, defaultPostalCode: null, emailVerified: true, aiConsents: ["ai_listings"] };
+jest.mock("@/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser }) }));
+jest.mock("@/lib/verificationCapabilities", () => ({ isLocked: () => false }));
+jest.mock("@/components/NotificationBell", () => ({ NotificationBell: () => null }));
+const mockEnsureAiConsent = jest.fn(async (_feature: string) => true);
+jest.mock("@/components/AiConsent", () => ({ useAiConsent: () => ({ ensureAiConsent: mockEnsureAiConsent }) }));
+const mockApiRequest = jest.fn();
+jest.mock("@/lib/api", () => ({
+  apiRequest: (...args: unknown[]) => mockApiRequest(...args),
+  apiGet: jest.fn(),
+  photoUrl: (key: string) => `https://cdn.test/${key}`,
+}));
+jest.mock("@/lib/pricing-bands", () => {
+  const core = jest.requireActual("@/lib/pricing-bands-core");
+  const { BANDS } = require("../../lib/testing/pricingBandsFixture");
+  return { ...core, usePricingBands: () => BANDS };
+});
+let mockItem: Record<string, unknown> | undefined;
+jest.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
+  useQuery: () => ({ data: mockItem, isLoading: false, isError: false }),
+  useMutation: (config: { mutationFn: () => Promise<unknown> }) => ({ mutate: () => void config.mutationFn(), isPending: false }),
+}));
+
+const baseItem = {
+  id: 7,
+  name: "Cordless drill",
+  description: "An 18 volt cordless drill with two batteries.",
+  itemType: "Tools & Equipment",
+  condition: "Good",
+  originalValue: "$50–$199",
+  brand: "Makita",
+  photos: ["drill.jpg"],
+  isLendable: true,
+  isRentable: false,
+  isSwappable: false,
+  isGift: false,
+  isAvailable: true,
+  postalCode: "M5V 2T6",
+  replacementValue: 100,
+  maxCharge: 100,
+};
+
+const texts = (t: renderer.ReactTestRenderer) => t.root.findAll((n) => (n.type as any) === "Text").map((n) => [].concat(n.props.children).join(""));
+const all = (t: renderer.ReactTestRenderer) => texts(t).join("|");
+// The innermost pressable holding that label (a modal's overlay also contains its rows).
+const byLabel = (t: renderer.ReactTestRenderer, label: string) =>
+  t.root.findAll((n) => typeof n.props.onPress === "function" && n.findAll((c) => (c.type as any) === "Text" && [].concat(c.props.children).join("") === label).length > 0).pop()!;
+
+async function mountEdit(item: Record<string, unknown> = {}) {
+  mockItem = { ...baseItem, ...item };
+  let tree!: renderer.ReactTestRenderer;
+  await act(async () => { tree = renderer.create(<EditItemScreen />); });
+  return tree;
+}
+const previewCalls = () => mockApiRequest.mock.calls.filter((c) => c[1] === "/api/valuation/preview");
+
+beforeEach(() => {
+  mockApiRequest.mockReset();
+  mockEnsureAiConsent.mockClear();
+  mockUser = { id: 1, defaultPostalCode: null, emailVerified: true, aiConsents: ["ai_listings"] };
+});
+
+describe("Edit item screen", () => {
+  it("is the list form, pre-filled, with the edit title and button and no ShareScan", async () => {
+    const tree = await mountEdit();
+    const t = all(tree);
+    for (const s of ["Edit item", "Save changes", "What are you sharing?", "Features and Details", "Original Price", "Condition", "Neighbours can", "Availability Period", "Borrow It", "Rent It"]) expect(t).toContain(s);
+    expect(t).not.toContain("ShareScan");
+    expect(t).not.toContain("List Item");
+    const name = tree.root.findAll((n) => n.props.value === "Cordless drill")[0];
+    expect(name).toBeTruthy();
+    expect(tree.root.findAll((n) => n.props.value === "An 18 volt cordless drill with two batteries.").length).toBeGreaterThan(0);
+  });
+
+  it("shows Pause listing and Delete item only when editing", async () => {
+    const tree = await mountEdit();
+    expect(tree.root.findByProps({ testID: "pause-listing" })).toBeTruthy();
+    expect(tree.root.findByProps({ testID: "delete-item" })).toBeTruthy();
+    expect(all(tree)).toContain("Pause listing");
+
+    function CreateHarness() {
+      const form = useItemForm({ mode: "create" });
+      return <ItemForm form={form} mode="create" submitLabel="List Item" submitting={false} showShareScan onSubmit={() => {}} />;
+    }
+    let create!: renderer.ReactTestRenderer;
+    await act(async () => { create = renderer.create(<CreateHarness />); });
+    expect(create.root.findAllByProps({ testID: "pause-listing" })).toHaveLength(0);
+    expect(create.root.findAllByProps({ testID: "delete-item" })).toHaveLength(0);
+    expect(all(create)).toContain("ShareScan");
+    expect(all(create)).toContain("List Item");
+  });
+
+  it("a paused listing offers Resume listing", async () => {
+    const tree = await mountEdit({ isAvailable: false });
+    expect(all(tree)).toContain("Resume listing");
+  });
+
+  describe("a locked item (a request was accepted, or the swap or gift is done)", () => {
+    it("shows the whole form read-only with the banner, and no Save", async () => {
+      const tree = await mountEdit({ editLocked: true, isRentable: true, isSwappable: true });
+      expect(tree.root.findByProps({ testID: "edit-locked-banner" })).toBeTruthy();
+      expect(all(tree)).toContain("This item can't be edited while it has an active request.");
+      expect(tree.root.findAllByProps({ testID: "item-form-submit" })).toHaveLength(0);
+      expect(all(tree)).not.toContain("Save changes");
+      expect(all(tree)).not.toContain("ShareScan");
+      // Every field is disabled: price range, condition, listing types, text inputs, rental inputs, category, location, availability.
+      for (const label of ["$50–$199", "Good", "Borrow It", "Rent It", "Swap It", "Have It", "Indefinitely", "Custom dates"]) expect(byLabel(tree, label).props.disabled).toBe(true);
+      const inputs = tree.root.findAll((n) => (n.type as any) === "TextInput" || n.props.editable !== undefined);
+      expect(inputs.length).toBeGreaterThan(3);
+      expect(inputs.every((n) => n.props.editable === false)).toBe(true);
+      expect(byLabel(tree, "Tools & Equipment").props.disabled).toBe(true);
+      expect(tree.root.findByProps({ testID: "readonly-photos" })).toBeTruthy();
+    });
+
+    it("keeps Pause listing and Delete item", async () => {
+      const tree = await mountEdit({ editLocked: true });
+      expect(tree.root.findByProps({ testID: "pause-listing" })).toBeTruthy();
+      expect(tree.root.findByProps({ testID: "delete-item" })).toBeTruthy();
+    });
+
+    it("does not re-estimate and does not toggle a listing type", async () => {
+      jest.useFakeTimers();
+      try {
+        const tree = await mountEdit({ editLocked: true, isLendable: false });
+        await act(async () => { await byLabel(tree, "Rent It").props.onPress(); });
+        await act(async () => { jest.advanceTimersByTime(2000); });
+        expect(previewCalls()).toHaveLength(0);
+        expect(mockEnsureAiConsent).not.toHaveBeenCalled();
+      } finally { jest.useRealTimers(); }
+    });
+  });
+
+  it("is fully editable when the item is not locked, even with an older hasActiveRequest flag", async () => {
+    const tree = await mountEdit({ hasActiveRequest: true });
+    expect(tree.root.findAllByProps({ testID: "edit-locked-banner" })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ testID: "locked-note" })).toHaveLength(0);
+    expect(byLabel(tree, "Good").props.disabled).toBeFalsy();
+    expect(tree.root.findByProps({ testID: "item-form-submit" })).toBeTruthy();
+  });
+
+  it("does not ask for AI consent again when it was already given", async () => {
+    const tree = await mountEdit({ isLendable: false });
+    await act(async () => { await byLabel(tree, "Rent It").props.onPress(); });
+    expect(mockEnsureAiConsent).not.toHaveBeenCalled();
+  });
+
+  it("asks only when consent has not been given", async () => {
+    mockUser = { id: 1, defaultPostalCode: null, emailVerified: true, aiConsents: [] };
+    const tree = await mountEdit({ isLendable: false });
+    await act(async () => { await byLabel(tree, "Rent It").props.onPress(); });
+    expect(mockEnsureAiConsent).toHaveBeenCalledWith("ai_listings");
+  });
+
+  describe("valuation", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+    const preview = (maxCharge: number) => ({
+      valuationToken: "tok-new", currency: "CAD", valuationSource: "ai", replacementValue: maxCharge, maxCharge, borrowDepositBase: 20,
+      rentalDeposit: 30, rentalWeeklyRate: 12, borrowRentCap: 2000, borrowRentBlocked: false, borrowRentMessage: null, reestimatesRemaining: 3, reestimateLimitReached: false,
+    });
+
+    it("shows the stored maximum charge and does not re-estimate an unchanged item", async () => {
+      const tree = await mountEdit();
+      await act(async () => { jest.advanceTimersByTime(2000); });
+      expect(previewCalls()).toHaveLength(0);
+      expect(tree.root.findByProps({ testID: "max-charge" }).props.children).toBe("$100");
+    });
+
+    it("re-runs the estimate when the condition changes and shows the new maximum charge before saving", async () => {
+      mockApiRequest.mockResolvedValue({ ok: true, json: async () => preview(250) });
+      const tree = await mountEdit();
+      await act(async () => { byLabel(tree, "Fair").props.onPress(); });
+      await act(async () => { jest.advanceTimersByTime(900); });
+      expect(previewCalls()).toHaveLength(1);
+      expect(previewCalls()[0][2]).toMatchObject({ condition: "Fair", isLendable: true, name: "Cordless drill" });
+      expect(tree.root.findByProps({ testID: "max-charge" }).props.children).toBe("$250");
+    });
+
+    it("re-runs it for a borrow/rent item that has no value yet", async () => {
+      mockApiRequest.mockResolvedValue({ ok: true, json: async () => preview(300) });
+      const noValue = await mountEdit({ replacementValue: null, maxCharge: null });
+      await act(async () => { jest.advanceTimersByTime(900); });
+      expect(previewCalls()).toHaveLength(1);
+      expect(noValue.root.findByProps({ testID: "max-charge" }).props.children).toBe("$300");
+    });
+
+    it("re-runs the estimate when the category changes", async () => {
+      mockApiRequest.mockResolvedValue({ ok: true, json: async () => preview(180) });
+      const tree = await mountEdit();
+      await act(async () => { byLabel(tree, "Tools & Equipment").props.onPress(); });
+      await act(async () => { byLabel(tree, "Electronics").props.onPress(); });
+      await act(async () => { jest.advanceTimersByTime(900); });
+      expect(previewCalls()).toHaveLength(1);
+      expect(previewCalls()[0][2]).toMatchObject({ itemType: "Electronics", category: "Electronics" });
+      expect(tree.root.findByProps({ testID: "max-charge" }).props.children).toBe("$180");
+    });
+
+    it("never estimates a swap-only or gift item", async () => {
+      const tree = await mountEdit({ isLendable: false, isSwappable: true });
+      await act(async () => { byLabel(tree, "Fair").props.onPress(); });
+      await act(async () => { jest.advanceTimersByTime(2000); });
+      expect(previewCalls()).toHaveLength(0);
+    });
+  });
+
+  it("saves with PATCH, sending the kept photos and no valuation token when nothing it depends on changed", async () => {
+    mockApiRequest.mockResolvedValue({ ok: true, json: async () => ({}) });
+    const tree = await mountEdit();
+    await act(async () => { tree.root.findByProps({ testID: "item-form-submit" }).props.onPress(); });
+    const patch = mockApiRequest.mock.calls.find((c) => c[0] === "PATCH");
+    expect(patch?.[1]).toBe("/api/items/7");
+    const sent = patch?.[2] as { get?: (key: string) => unknown; _parts?: [string, unknown][] };
+    const field = (key: string) => (typeof sent?.get === "function" ? sent.get(key) : Object.fromEntries(sent?._parts ?? [])[key]);
+    expect(field("existingPhotos")).toBe(JSON.stringify(["drill.jpg"]));
+    expect(field("valuationToken") ?? undefined).toBeUndefined();
+    expect(field("name")).toBe("Cordless drill");
+  });
+
+  describe("pending requests and the maximum charge", () => {
+    const patches = () => mockApiRequest.mock.calls.filter((c) => c[0] === "PATCH");
+    const field = (call: unknown[], key: string) => {
+      const sent = call[2] as { get?: (key: string) => unknown; _parts?: [string, unknown][] };
+      return typeof sent?.get === "function" ? sent.get(key) : Object.fromEntries(sent?._parts ?? [])[key];
+    };
+    const submit = async (tree: renderer.ReactTestRenderer) => { await act(async () => { tree.root.findByProps({ testID: "item-form-submit" }).props.onPress(); }); };
+    const typeInto = async (tree: renderer.ReactTestRenderer, current: string, next: string) => {
+      const input = tree.root.findAll((n) => n.props.value === current && typeof n.props.onChangeText === "function")[0];
+      await act(async () => { input.props.onChangeText(next); });
+    };
+    const alertButton = (spy: jest.SpyInstance, label: string) => (spy.mock.calls[spy.mock.calls.length - 1][2] as { text: string; onPress?: () => void }[]).find((b) => b.text === label)!;
+    let alertSpy: jest.SpyInstance;
+    // The warning only; a finished save also shows a "Saved!" alert.
+    const declineAlerts = () => alertSpy.mock.calls.filter((c) => c[0] === "Decline pending requests?");
+    beforeEach(() => { alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {}); mockApiRequest.mockResolvedValue({ ok: true, json: async () => ({}) }); });
+    afterEach(() => alertSpy.mockRestore());
+
+    it("warns with the count before saving a change that declines pending requests, and sends the confirmation", async () => {
+      const tree = await mountEdit({ pendingRequestCount: 2 });
+      await typeInto(tree, "An 18 volt cordless drill with two batteries.", "An 18 volt cordless drill with three batteries and a case.");
+      await submit(tree);
+      expect(alertSpy).toHaveBeenLastCalledWith("Decline pending requests?", "Saving these changes will decline 2 pending requests.", expect.any(Array));
+      expect(patches()).toHaveLength(0);
+      await act(async () => { alertButton(alertSpy, "Save changes").onPress!(); });
+      expect(patches()).toHaveLength(1);
+      expect(field(patches()[0], "confirmDeclinePending")).toBe("true");
+    });
+
+    it("uses the singular for one pending request", async () => {
+      const tree = await mountEdit({ pendingRequestCount: 1 });
+      await typeInto(tree, "An 18 volt cordless drill with two batteries.", "A different description of the cordless drill.");
+      await submit(tree);
+      expect(alertSpy.mock.calls[0][1]).toBe("Saving these changes will decline 1 pending request.");
+    });
+
+    it("cancelling the warning saves nothing", async () => {
+      const tree = await mountEdit({ pendingRequestCount: 2 });
+      await act(async () => { byLabel(tree, "Fair").props.onPress(); });
+      await submit(tree);
+      expect(alertButton(alertSpy, "Cancel").onPress).toBeUndefined();
+      expect(patches()).toHaveLength(0);
+    });
+
+    it("does not warn for a name change alone", async () => {
+      const tree = await mountEdit({ pendingRequestCount: 3 });
+      await typeInto(tree, "Cordless drill", "Cordless drill 18V");
+      await submit(tree);
+      expect(declineAlerts()).toHaveLength(0);
+      expect(patches()).toHaveLength(1);
+      expect(field(patches()[0], "confirmDeclinePending") ?? undefined).toBeUndefined();
+    });
+
+    it("does not warn for a category change alone", async () => {
+      const tree = await mountEdit({ pendingRequestCount: 3, isLendable: false, isSwappable: true });
+      await act(async () => { byLabel(tree, "Tools & Equipment").props.onPress(); });
+      await act(async () => { byLabel(tree, "Electronics").props.onPress(); });
+      await submit(tree);
+      expect(declineAlerts()).toHaveLength(0);
+      expect(patches()).toHaveLength(1);
+    });
+
+    it("does not warn when nothing was changed, or when no request is pending", async () => {
+      const unchanged = await mountEdit({ pendingRequestCount: 3 });
+      await submit(unchanged);
+      expect(declineAlerts()).toHaveLength(0);
+      expect(patches()).toHaveLength(1);
+      const none = await mountEdit({ pendingRequestCount: 0 });
+      await act(async () => { byLabel(none, "Fair").props.onPress(); });
+      mockApiRequest.mockResolvedValue({ ok: true, json: async () => ({ valuationToken: "t", maxCharge: 100, replacementValue: 100, borrowRentBlocked: false }) });
+      await act(async () => { none.root.findByProps({ testID: "item-form-submit" }).props.onPress(); });
+      expect(declineAlerts()).toHaveLength(0);
+    });
+
+    it("warns for a changed listing type or price range too", async () => {
+      const types = await mountEdit({ pendingRequestCount: 2, isLendable: true, isSwappable: false });
+      await act(async () => { await byLabel(types, "Swap It").props.onPress(); });
+      await submit(types);
+      expect(declineAlerts()).toHaveLength(1);
+      const price = await mountEdit({ pendingRequestCount: 2, isLendable: false, isSwappable: true });
+      await act(async () => { byLabel(price, "Under $50").props.onPress(); });
+      await submit(price);
+      expect(declineAlerts()).toHaveLength(2);
+    });
+
+    it("when the server says requests will be declined, asks with the server's count and retries with the confirmation", async () => {
+      const tree = await mountEdit({ pendingRequestCount: 0 });
+      mockApiRequest.mockRejectedValueOnce(Object.assign(new Error("Pending requests will be declined"), { code: "PENDING_REQUESTS_WILL_BE_DECLINED", count: 3 }));
+      await submit(tree);
+      expect(alertSpy).toHaveBeenLastCalledWith("Decline pending requests?", "Saving these changes will decline 3 pending requests.", expect.any(Array));
+      await act(async () => { alertButton(alertSpy, "Save changes").onPress!(); });
+      expect(patches()).toHaveLength(2);
+      expect(field(patches()[1], "confirmDeclinePending")).toBe("true");
+    });
+
+    it("shows the server's message when it refuses a locked item", async () => {
+      const tree = await mountEdit();
+      mockApiRequest.mockRejectedValueOnce(Object.assign(new Error("This item can't be edited while it has an active request."), { code: "ITEM_LOCKED_ACTIVE_REQUEST" }));
+      await submit(tree);
+      expect(alertSpy).toHaveBeenLastCalledWith("Couldn't save changes", "This item can't be edited while it has an active request.");
+    });
+
+    describe("when the server's valuation differs from the preview", () => {
+      beforeEach(() => jest.useFakeTimers());
+      afterEach(() => jest.useRealTimers());
+      const preview = { valuationToken: "tok", currency: "CAD", valuationSource: "ai", replacementValue: 100, maxCharge: 100, borrowDepositBase: 20, rentalDeposit: 30, rentalWeeklyRate: 12, borrowRentCap: 2000, borrowRentBlocked: false, borrowRentMessage: null, reestimatesRemaining: 3, reestimateLimitReached: false };
+
+      it("sends the expected maximum charge, and on VALUATION_CHANGED asks, shows the new value and resubmits with it", async () => {
+        const tree = await mountEdit();
+        mockApiRequest.mockImplementation(async (method: string, url: string) => {
+          if (url === "/api/valuation/preview") return { ok: true, json: async () => preview };
+          if (method === "PATCH" && patches().length === 1) throw Object.assign(new Error("changed"), { code: "VALUATION_CHANGED", maxCharge: 250, previousMaxCharge: 100 });
+          return { ok: true, json: async () => ({}) };
+        });
+        await act(async () => { byLabel(tree, "Fair").props.onPress(); });
+        await act(async () => { jest.advanceTimersByTime(900); });
+        expect(tree.root.findByProps({ testID: "max-charge" }).props.children).toBe("$100");
+        await submit(tree);
+        expect(patches()).toHaveLength(1);
+        expect(field(patches()[0], "expectedMaxCharge")).toBe("100");
+        expect(alertSpy).toHaveBeenLastCalledWith("Maximum charge changed", "The maximum charge is now $250 (it was $100). Save with the new value?", expect.any(Array));
+        expect(patches()).toHaveLength(1);
+        await act(async () => { alertButton(alertSpy, "Save").onPress!(); });
+        expect(patches()).toHaveLength(2);
+        expect(field(patches()[1], "expectedMaxCharge")).toBe("250");
+        expect(tree.root.findByProps({ testID: "max-charge" }).props.children).toBe("$250");
+      });
+
+      it("cancelling leaves the owner on the form with nothing more saved", async () => {
+        const tree = await mountEdit();
+        mockApiRequest.mockImplementation(async (method: string, url: string) => {
+          if (url === "/api/valuation/preview") return { ok: true, json: async () => preview };
+          throw Object.assign(new Error("changed"), { code: "VALUATION_CHANGED", maxCharge: 250, previousMaxCharge: 100 });
+        });
+        await act(async () => { byLabel(tree, "Fair").props.onPress(); });
+        await act(async () => { jest.advanceTimersByTime(900); });
+        await submit(tree);
+        expect(alertButton(alertSpy, "Cancel").onPress).toBeUndefined();
+        expect(patches()).toHaveLength(1);
+      });
+    });
+  });
+});

@@ -13,6 +13,7 @@ import * as uberDirect from "../uber-direct";
 import { randomBytes } from "crypto";
 import { setupAuth, hashPassword, comparePasswords, accountIsBlocked } from "../auth";
 import { trustDepositDiscountPercent } from "../trust-deposit-discount";
+import { ACTIVE_ITEM_REQUEST_STATUSES, activeRequestStatus, itemEditState, itemEditStates, ITEM_LOCKED_ACTIVE_REQUEST_CODE, ITEM_LOCKED_ACTIVE_REQUEST_MESSAGE, OWNER_EDIT_DECLINE_MESSAGE, PENDING_REQUEST_STATUS, PENDING_REQUESTS_DECLINE_CODE, pendingDeclineWarning, pendingRequestTriggers, VALUATION_CHANGED_CODE } from "../item-active-requests";
 import { CANCELLATION_FLAG_THRESHOLD, CANCELLATION_FLAG_WINDOW_DAYS, listCancellationFlags } from "../cancellation-flags";
 import { db, pool, PLATFORM_CURRENCY , walletTransactions} from "@workspace/db";
 import { currencyForNewCharge, recordCurrency, stampPaymentCurrency } from "../payment-currency";
@@ -1093,6 +1094,9 @@ function calculateBoundingBox(lat: number, lon: number, radiusKm: number) {
 
 // Security: Configure multer with memory storage for object storage uploads
 const memoryStorage = multer.memoryStorage();
+
+/** An item keeps at most this many photos (the apps allow five). */
+const MAX_ITEM_PHOTOS = 5;
 
 // Security: File upload validation and limits
 const upload = multer({
@@ -4376,13 +4380,32 @@ Respond with ONLY the category name, nothing else.`
       }
       if (rejectDisallowedText(res, { name: req.body.name, description: req.body.description, brand: req.body.brand, swapDesiredItem: req.body.swapDesiredItem })) return;
 
-      // Handle photos
+      // From the moment a request is accepted until its return (or handoff) is over and every claim is settled, nothing can be edited.
+      // A request that is only pending does not lock; editing what it was made against declines it (below, after the owner is warned).
+      const editState = await itemEditState(itemId);
+      if (editState.locked) {
+        return res.status(409).json({ code: ITEM_LOCKED_ACTIVE_REQUEST_CODE, error: ITEM_LOCKED_ACTIVE_REQUEST_MESSAGE, message: ITEM_LOCKED_ACTIVE_REQUEST_MESSAGE });
+      }
+
+      // Handle photos. `existingPhotos` (a JSON array) is the saved photos the owner kept: only photos this item already has are accepted.
+      // New files are added after them, five photos at most. Without `existingPhotos`, new files replace the photos (older clients).
       let photoUrls: string[] = existingItem.photos || [];
       const files = req.files as Express.Multer.File[];
-      
+      let keptPhotos: string[] | null = null;
+      if (req.body.existingPhotos) {
+        let parsed: unknown;
+        try { parsed = JSON.parse(req.body.existingPhotos); } catch { return res.status(400).json({ error: "existingPhotos must be a JSON array" }); }
+        if (!Array.isArray(parsed)) return res.status(400).json({ error: "existingPhotos must be a JSON array" });
+        const saved = new Set(existingItem.photos || []);
+        keptPhotos = parsed.filter((photo): photo is string => typeof photo === "string" && saved.has(photo));
+      }
+      if ((keptPhotos?.length ?? 0) + (files?.length ?? 0) > MAX_ITEM_PHOTOS) {
+        return res.status(400).json({ code: "TOO_MANY_PHOTOS", error: `An item can have up to ${MAX_ITEM_PHOTOS} photos.` });
+      }
+
       if (files && files.length > 0) {
-        // Upload new photos to object storage
-        photoUrls = [];
+        // Upload new photos to object storage, after the kept ones
+        photoUrls = [...(keptPhotos ?? [])];
         for (const file of files) {
           try {
             const storageUrl = await uploadToStorage(file.buffer, file.originalname);
@@ -4392,9 +4415,9 @@ Respond with ONLY the category name, nothing else.`
             console.error(`[Item Update] Failed to upload ${file.originalname}:`, error);
           }
         }
-      } else if (req.body.existingPhotos) {
-        // Keep existing photos
-        photoUrls = JSON.parse(req.body.existingPhotos);
+      } else if (keptPhotos) {
+        // Keep (or remove some of) the existing photos
+        photoUrls = keptPhotos;
       }
 
       // Parse location data
@@ -4431,7 +4454,12 @@ Respond with ONLY the category name, nothing else.`
       const nextModel = req.body.model !== undefined ? (req.body.model || null) : (stored.model ?? null);
       const nextDescription = req.body.description || existingItem.description;
       const photosChanged = JSON.stringify(photoUrls) !== JSON.stringify(existingItem.photos || []);
-      const detailsChanged = nextBrand !== existingItem.brand || nextModel !== (stored.model ?? null) || nextDescription !== existingItem.description || photosChanged;
+      const nextName = req.body.name || existingItem.name;
+      const nextItemType = req.body.itemType || existingItem.itemType;
+      // What the AI looks at: the photos, name, details, brand and model, category and condition. When any of them changed on a borrow or rent
+      // item the value is worked out again, so the maximum charge the owner saw in the form is the one that is saved.
+      const detailsChanged = nextBrand !== existingItem.brand || nextModel !== (stored.model ?? null) || nextDescription !== existingItem.description || photosChanged
+        || nextName !== existingItem.name || nextItemType !== existingItem.itemType || nextCondition !== existingItem.condition;
       let valueUpdate: Record<string, unknown> = {};
       let liveLendable = isLendable;
       let liveRentable = isRentable;
@@ -4439,8 +4467,25 @@ Respond with ONLY the category name, nothing else.`
       let valuedNow = false;
       const waitingForOwner = stored.status === "awaiting_confirmation" || stored.status === "blocked";
       const needsValue = wantsBorrowRent && (!existingItem.replacementValue || stored.status === "pending");
-      const needsReestimate = wantsBorrowRent && !needsValue && !waitingForOwner && existingItem.valuationSource === "fallback"
-        && detailsChanged && (stored.reestimates ?? 0) < valuationSettings.maxAutoReestimates;
+      // A fallback value (the AI was not reached) is retried at most `maxAutoReestimates` times; an AI value is worked out again whenever the
+      // owner changes what it was based on.
+      const needsReestimate = wantsBorrowRent && !needsValue && !waitingForOwner && detailsChanged
+        && (existingItem.valuationSource !== "fallback" || (stored.reestimates ?? 0) < valuationSettings.maxAutoReestimates);
+      // A save that cannot succeed because the item is over the cap is refused before the owner is asked to confirm anything.
+      if (!(needsValue || needsReestimate) && wantsBorrowRent && !waitingForOwner && exceedsBorrowRentCap(Number(existingItem.replacementValue))) {
+        return res.status(400).json({ code: "OVER_BORROW_RENT_CAP", message: BORROW_RENT_CAP_MESSAGE, error: BORROW_RENT_CAP_MESSAGE });
+      }
+      // Changing what a pending request was made against declines it. The owner is warned first (the form resends with
+      // confirmDeclinePending); nothing is saved or declined until they have.
+      const declineTriggers = editState.pendingCount > 0
+        ? pendingRequestTriggers(
+            { originalValue: req.body.originalValue, condition: req.body.condition, description: req.body.description, dollarsPrice: req.body.dollarsPrice, securityDeposit: req.body.rentalSecurityDeposit ?? req.body.securityDeposit, photosChanged, isLendable, isRentable, isSwappable, isGift },
+            existingItem,
+          )
+        : [];
+      if (declineTriggers.length > 0 && req.body.confirmDeclinePending !== "true") {
+        return res.status(409).json({ code: PENDING_REQUESTS_DECLINE_CODE, count: editState.pendingCount, fields: declineTriggers, error: pendingDeclineWarning(editState.pendingCount), message: pendingDeclineWarning(editState.pendingCount) });
+      }
       if (waitingForOwner) {
         // A value the AI worked out while the owner was away: borrow and rent go live only when they confirm it (POST /api/items/:id/confirm-valuation).
         liveLendable = false;
@@ -4449,7 +4494,7 @@ Respond with ONLY the category name, nothing else.`
         if (!(await hasAiConsent(req.user.id, VALUATION_CONSENT_FEATURE))) return aiConsentRefusal(res);
         const input: ValuationInput = {
           ...inputFromItem(existingItem),
-          brand: nextBrand, model: nextModel, description: nextDescription, condition: nextCondition || "Good", originalValue: nextOriginalValue,
+          name: nextName, brand: nextBrand, model: nextModel, description: nextDescription, condition: nextCondition || "Good", originalValue: nextOriginalValue, itemType: nextItemType, category: req.body.category ?? existingItem.category,
           photos: await photosForAi(photoUrls),
         };
         try {
@@ -4472,6 +4517,14 @@ Respond with ONLY the category name, nothing else.`
       const valueNow = Number((valueUpdate as any).replacementValue ?? existingItem.replacementValue);
       if (wantsBorrowRent && !borrowRentPending && !waitingForOwner && exceedsBorrowRentCap(valueNow)) {
         return res.status(400).json({ code: "OVER_BORROW_RENT_CAP", message: BORROW_RENT_CAP_MESSAGE, error: BORROW_RENT_CAP_MESSAGE });
+      }
+      // The maximum charge the owner saw in the form must be the one that is saved: if the re-valued number is different, nothing is saved or
+      // declined; the form is told the new number and asks the owner to confirm.
+      const expectedMaxCharge = Number(req.body.expectedMaxCharge);
+      if (req.body.expectedMaxCharge !== undefined && req.body.expectedMaxCharge !== "" && Number.isFinite(expectedMaxCharge)
+        && wantsBorrowRent && !borrowRentPending && !waitingForOwner && valueNow > 0 && Math.round(valueNow) !== Math.round(expectedMaxCharge)) {
+        const message = `The maximum charge changed to $${Math.round(valueNow)}.`;
+        return res.status(409).json({ code: VALUATION_CHANGED_CODE, maxCharge: valueNow, previousMaxCharge: expectedMaxCharge, error: message, message });
       }
       let nextSecurityDeposit: any = req.body.rentalSecurityDeposit || req.body.securityDeposit || existingItem.securityDeposit;
       if (valueNow > 0 && Number(nextSecurityDeposit) > 0) nextSecurityDeposit = capDepositAtValue(Number(nextSecurityDeposit), valueNow).toString();
@@ -4509,13 +4562,36 @@ Respond with ONLY the category name, nothing else.`
         updatedAt: new Date(),
       };
 
-      const [updatedItem] = await db
-        .update(items)
-        .set(updateData)
-        .where(eq(items.id, itemId))
-        .returning();
+      // The save and the declining of the pending requests are one transaction: both happen or neither does.
+      const declined: { id: number; requesterId: number }[] = [];
+      const updatedItem = await db.transaction(async (tx) => {
+        const [saved] = await tx.update(items).set(updateData).where(eq(items.id, itemId)).returning();
+        if (declineTriggers.length > 0) {
+          const rows = await tx
+            .update(itemRequests)
+            .set({ status: "DECLINED", unarchivedAt: new Date() })
+            .where(and(eq(itemRequests.itemId, itemId), eq(itemRequests.status, PENDING_REQUEST_STATUS)))
+            .returning({ id: itemRequests.id, requesterId: itemRequests.requesterId });
+          for (const row of rows) {
+            if (row.requesterId === null) continue;
+            declined.push({ id: row.id, requesterId: row.requesterId });
+            await tx.insert(notifications).values({
+              userId: row.requesterId, type: "request_declined_owner_edit", title: "Request declined", message: OWNER_EDIT_DECLINE_MESSAGE,
+              itemId, requestId: row.id, isRead: false,
+            });
+            await tx.insert(messages).values({ content: OWNER_EDIT_DECLINE_MESSAGE, senderId: req.user.id, receiverId: row.requesterId, requestId: row.id, messageType: "system" });
+          }
+        }
+        return saved;
+      });
+      for (const request of declined) {
+        Promise.resolve(sendPushToUser(request.requesterId, {
+          title: "Request declined", body: OWNER_EDIT_DECLINE_MESSAGE,
+          data: { screen: "chat", chatUserId: req.user.id, requestId: request.id, itemId },
+        }, "requests")).catch(() => {});
+      }
 
-      res.json({ ...updatedItem, borrowRentPending, valueUpdated: valuedNow });
+      res.json({ ...updatedItem, borrowRentPending, valueUpdated: valuedNow, declinedPendingRequests: declined.length });
     } catch (error) {
       console.error("Error updating item:", error);
       res.status(500).json({ error: "Failed to update item" });
@@ -4539,23 +4615,18 @@ Respond with ONLY the category name, nothing else.`
         return res.status(403).json({ error: "You can only delete your own items" });
       }
 
-      // Block deletion for items with active/ongoing transactions
-      const BLOCKED_STATUSES = [
-        "PENDING", "ACCEPTED", "DEPOSIT_CONFIRMED",
-        "AWAITING_HANDOFF_CONFIRM", "HANDOFF_CONFIRMED", "IN_PROGRESS",
-        "HANDOFF_DISPUTED", "DISPUTED"
-      ];
+      // Block deletion for items with active/ongoing transactions (the same statuses that lock an edit)
       const blockingRequests = await db.query.itemRequests.findMany({
         where: and(
           eq(itemRequests.itemId, itemId),
-          inArray(itemRequests.status, BLOCKED_STATUSES)
+          inArray(itemRequests.status, [...ACTIVE_ITEM_REQUEST_STATUSES])
         ),
       });
 
       if (blockingRequests.length > 0) {
         const s = blockingRequests[0].status;
-        const isDispute = s === 'HANDOFF_DISPUTED' || s === 'DISPUTED';
-        const isActive = ['IN_PROGRESS', 'HANDOFF_CONFIRMED', 'DEPOSIT_CONFIRMED', 'AWAITING_HANDOFF_CONFIRM'].includes(s);
+        const isDispute = s === 'HANDOFF_DISPUTED' || s === 'DISPUTED' || s === 'HANDOFF_FLAGGED';
+        const isActive = ['IN_PROGRESS', 'HANDOFF_CONFIRMED', 'DEPOSIT_CONFIRMED', 'AWAITING_HANDOFF_CONFIRM', 'RETURN_REQUESTED', 'RETURN_DUE', 'OVERDUE_GRACE', 'OVERDUE', 'SERIOUSLY_OVERDUE'].includes(s);
         const msg = isDispute
           ? "This item is in a dispute and cannot be removed until resolved."
           : isActive
@@ -4815,8 +4886,11 @@ Respond with ONLY the category name, nothing else.`
       // The newest-priority request can hide a completed gift (a later borrow, say, outranks it), so say outright
       // which items were given away; the apps show those as "Gifted" and never offer to relist them.
       const gifted = await giftedItemIds(itemIds);
+      const editStates = await itemEditStates(itemIds);
       const enriched = userItems.map((item) => ({
         ...item,
+        editLocked: editStates.get(item.id)?.locked ?? false,
+        pendingRequestCount: editStates.get(item.id)?.pendingCount ?? 0,
         activeRequest: requestMap.get(item.id) ?? null,
         isGifted: gifted.has(item.id),
       }));
@@ -5330,6 +5404,26 @@ Respond with ONLY the category name, nothing else.`
     }
   });
 
+  // Pause a listing: it stops showing as available until the owner relists it (POST /api/items/:itemId/relist). Refused while a request is live.
+  app.post("/api/items/:itemId/pause", requireEmailVerified, csrfProtection, async (req: any, res) => {
+    const itemId = parseInt(req.params.itemId);
+    if (isNaN(itemId)) return res.status(400).json({ error: "Invalid item ID" });
+    try {
+      const [item] = await db.select({ ownerId: items.ownerId, isDeleted: items.isDeleted }).from(items).where(eq(items.id, itemId)).limit(1);
+      if (!item || item.isDeleted) return res.status(404).json({ error: "Item not found" });
+      if (item.ownerId !== req.user.id) return res.status(403).json({ error: "Not your item" });
+      if (await isItemPassedOn(itemId)) return res.status(409).json({ error: ITEM_PASSED_ON_MESSAGE, code: ITEM_PASSED_ON_CODE });
+      if ((await activeRequestStatus(itemId)) !== null) {
+        return res.status(409).json({ code: ITEM_LOCKED_ACTIVE_REQUEST_CODE, error: "Can't pause while a request is active." });
+      }
+      await db.update(items).set({ isAvailable: false, updatedAt: new Date() }).where(eq(items.id, itemId));
+      return res.json({ success: true });
+    } catch (err) {
+      console.error("Error pausing item:", err);
+      return res.status(500).json({ error: "Failed to pause item" });
+    }
+  });
+
   // Returns active booking windows for an item so the request form can block those dates
   app.get("/api/items/:itemId/booked-dates", async (req, res) => {
     const itemId = parseInt(req.params.itemId);
@@ -5520,7 +5614,10 @@ Respond with ONLY the category name, nothing else.`
       .limit(1);
     const isPassedOn = !!passedOnReq;
 
-    res.json({ ...itemWithOwner, isCurrentlyOut, activeRequestEndDate, isCooldownActive, cooldownExpiresAt, isPassedOn });
+    // The owner's edit form is read-only from acceptance until the return and any claim are done, and warns about pending requests.
+    const ownerEdit = itemWithOwner.ownerId === req.user.id ? await itemEditState(itemId) : undefined;
+
+    res.json({ ...itemWithOwner, isCurrentlyOut, activeRequestEndDate, isCooldownActive, cooldownExpiresAt, isPassedOn, ...(ownerEdit ? { editLocked: ownerEdit.locked, pendingRequestCount: ownerEdit.pendingCount } : {}) });
   });
 
   // ── Availability notification subscriptions ────────────────────────────────

@@ -5,10 +5,16 @@ import renderer from "react-test-renderer";
 import ShareScreen from "../../app/(tabs)/share";
 
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
-jest.mock("expo-image-picker", () => ({}));
+const mockLaunchPicker = jest.fn();
+jest.mock("expo-image-picker", () => ({
+  requestMediaLibraryPermissionsAsync: async () => ({ granted: true }),
+  launchImageLibraryAsync: (...args: unknown[]) => mockLaunchPicker(...args),
+  UIImagePickerPresentationStyle: { FULL_SCREEN: "fullScreen" },
+}));
+let mockParams: Record<string, string> = { prefill: "Drill" };
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: jest.fn() }),
-  useLocalSearchParams: () => ({ prefill: "Drill" }),
+  useLocalSearchParams: () => mockParams,
   useFocusEffect: () => {},
 }));
 jest.mock("@expo/vector-icons", () => {
@@ -16,7 +22,7 @@ jest.mock("@expo/vector-icons", () => {
   const { View } = require("react-native");
   return { Feather: (props: object) => React.createElement(View, props) };
 });
-jest.mock("lucide-react-native", () => ({ Sparkles: () => null }));
+jest.mock("lucide-react-native", () => ({ Sparkles: () => null, Image: () => null, Images: () => null, Upload: () => null }));
 jest.mock("react-native-svg", () => ({ __esModule: true, default: "Svg", Path: "Path", Circle: "Circle", Rect: "Rect" }));
 jest.mock("@/hooks/useColors", () => ({
   useColors: () => ({ primary: "#0DCEA1", primaryForeground: "#000", foreground: "#111", mutedForeground: "#666", card: "#fff", muted: "#f5f5f5", border: "#ddd", background: "#fff", accent: "#eee" }),
@@ -114,5 +120,53 @@ describe("AI for listings consent", () => {
     const t = texts(tree).join("|");
     for (const gone of ["Item value", "Change value", "Get an AI estimate", "Re-estimate", "Valued by AI", "$500–$2,000"]) expect(t).not.toContain(gone);
     expect(t).toContain("$500+");
+  });
+});
+
+
+describe("Import a Listing card", () => {
+  const press = (tree: renderer.ReactTestRenderer, id: string) => tree.root.findByProps({ testID: id });
+  const asset = (name: string, mimeType: string) => ({ uri: `file:///${name}`, assetId: name, mimeType, fileName: name, width: 10, height: 10 });
+
+  async function openImport() {
+    let tree!: renderer.ReactTestRenderer;
+    await act(async () => { tree = renderer.create(<ShareScreen />); });
+    const option = tree.root.findAll((n) => typeof n.props.onPress === "function" && n.findAll((c) => (c.type as any) === "Text" && [].concat(c.props.children).join("") === "Import a listing").length > 0)[0];
+    await act(async () => { option.props.onPress(); });
+    return tree;
+  }
+  beforeEach(() => { mockLaunchPicker.mockReset(); mockParams = {}; });
+  afterEach(() => { mockParams = { prefill: "Drill" }; });
+
+  it("shows the title, the three steps and the tap-to-upload box", async () => {
+    const tree = await openImport();
+    const t = texts(tree).join("|");
+    for (const s of ["Import a Listing", "1. Screenshot your listing", "2. Upload up to 5 screenshots", "3. Generate your listing", "Tap to upload screenshots", "JPG, PNG or WEBP · Up to 5", "Scan listing"]) expect(t).toContain(s);
+    expect(press(tree, "import-dropzone").props.accessibilityRole).toBe("button");
+  });
+
+  it("keeps Scan listing disabled until a screenshot is added, and keeps only JPG, PNG and WEBP", async () => {
+    mockLaunchPicker.mockResolvedValue({ canceled: false, assets: [asset("a.png", "image/png"), asset("b.gif", "image/gif"), asset("c.jpg", "image/jpeg")] });
+    const tree = await openImport();
+    expect(press(tree, "import-scan").props.disabled).toBe(true);
+    await act(async () => { await press(tree, "import-dropzone").props.onPress(); });
+    expect(texts(tree).join("|")).toContain("2 of 5 added");
+    expect(texts(tree).join("|")).toContain("Only JPG, PNG or WEBP images were added.");
+    expect(press(tree, "import-scan").props.disabled).toBe(false);
+    // The photo library only, limited to the room that is left; never the camera.
+    expect(mockLaunchPicker.mock.calls[0][0]).toMatchObject({ mediaTypes: ["images"], allowsMultipleSelection: true, selectionLimit: 5 });
+  });
+
+  it("removing a thumbnail updates the count, and a sixth photo is refused", async () => {
+    mockLaunchPicker.mockResolvedValue({ canceled: false, assets: Array.from({ length: 5 }, (_, i) => asset(`s${i}.png`, "image/png")) });
+    const tree = await openImport();
+    await act(async () => { await press(tree, "import-dropzone").props.onPress(); });
+    expect(texts(tree).join("|")).toContain("5 of 5 added");
+    await act(async () => { await press(tree, "import-dropzone").props.onPress(); });
+    expect(texts(tree).join("|")).toContain("You can add up to 5 screenshots.");
+    expect(mockLaunchPicker).toHaveBeenCalledTimes(1);
+    const remove = tree.root.findAll((n) => n.props.accessibilityLabel === "Remove screenshot 1")[0];
+    await act(async () => { remove.props.onPress(); });
+    expect(texts(tree).join("|")).toContain("4 of 5 added");
   });
 });

@@ -123,6 +123,11 @@ export function getSwapEligibility(tier: number, bands: PricingBands | null = ge
   };
 }
 
+/** The name shown next to a tier's ShareCoin value on an item's swap line, as on the item page. */
+export function getTierSubtitle(tier: number): string {
+  return ({ 1: "Budget Friendly Item", 2: "Everyday Item", 3: "Premium Item", 4: "High Value Item" } as Record<number, string>)[tier] ?? `Tier ${tier}`;
+}
+
 export function getSwapTierLabel(tier: number): string {
   return `Tier ${tier}`;
 }

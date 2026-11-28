@@ -35,7 +35,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** manual_review_reason of a claim flagged because its deposit capture failed; the only flag a later successful capture clears. */
 const CAPTURE_FAILED_REASON = "CAPTURE_FAILED";
-const ACTIVE_CLAIM_STATUSES = ["OPEN", "CUSTOMER_RESPONSE_PENDING", "UNDER_REVIEW", "APPROVED", "PROCESSING"];
+export const ACTIVE_CLAIM_STATUSES = ["OPEN", "CUSTOMER_RESPONSE_PENDING", "UNDER_REVIEW", "APPROVED", "PROCESSING"];
 /** Deposit states from which a claim may charge (or record the charge of) the deposit. */
 const SECURED_DEPOSIT_STATUSES = ["authorized", "held", "disputed", "SECURED_REFUNDABLE", "secured_refundable"];
 

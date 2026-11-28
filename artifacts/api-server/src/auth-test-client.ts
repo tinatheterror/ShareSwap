@@ -46,6 +46,13 @@ export class Client {
     return this.send(path, { method: "DELETE", headers });
   }
 
+  /** A multipart PATCH (the edit form with photos). */
+  patchForm(path: string, body: FormData) {
+    const headers: Record<string, string> = {};
+    if (this.csrfToken) headers["x-csrf-token"] = this.csrfToken;
+    return this.send(path, { method: "PATCH", headers, body });
+  }
+
   patch(path: string, body: unknown = {}) {
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (this.csrfToken) headers["x-csrf-token"] = this.csrfToken;

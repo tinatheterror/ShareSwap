@@ -27,6 +27,10 @@ export interface MyItem {
   isGifted?: boolean;
   condition?: string | null;
   tier?: number | null;
+  /** The owner's weekly rental rate; absent means the server's default for the item's value and category. */
+  dollarsPrice?: string | number | null;
+  replacementValue?: string | number | null;
+  category?: string | null;
   listingExpiresAt?: string | null;
   activeRequest?: {
     status: string;

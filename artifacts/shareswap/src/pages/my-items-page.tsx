@@ -25,6 +25,8 @@ import {
   Plus,
   Package,
   Coins,
+  DollarSign,
+  ArrowLeftRight,
   Sparkles,
   Pencil,
   AlertTriangle,
@@ -32,8 +34,9 @@ import {
 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { formatMoney } from "@/lib/money";
-import { getTierShareCoins } from "@/lib/swap-calculator";
+import { getTierShareCoins, getTierSubtitle } from "@/lib/swap-calculator";
 import { usePricingBands } from "@/lib/pricing-bands";
+import { calculateRentalRate } from "@/lib/rental-calculator";
 import { useToast } from "@/hooks/use-toast";
 import type { SelectItem } from "@db/schema";
 import { getInventoryStatus, isListingExpired, type StatusKey, type FilterGroup, type InventoryStatus } from "@/lib/inventory-status";
@@ -371,7 +374,9 @@ export default function MyItemsPage() {
                             e.stopPropagation();
                             navigate(`/lend?edit=${item.id}`);
                           }}
-                          title="Edit item"
+                          title={(item as any).editLocked ? "View item (it can't be edited while it has an active request)" : "Edit item"}
+                          data-testid={`button-edit-item-${item.id}`}
+                          data-locked={(item as any).editLocked ? "true" : undefined}
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
@@ -430,8 +435,36 @@ export default function MyItemsPage() {
                       </Badge>
                     </div>
 
-                    {/* Tier Info */}
-                    {(item as any).tier && (
+                    {/* Rent rate: the owner's weekly rate, else the server's default for the item's value and category */}
+                    {item.isRentable && (() => {
+                      const own = Math.round(Number((item as any).dollarsPrice));
+                      const weekly = own > 0 ? own : (Number((item as any).replacementValue) > 0 ? (calculateRentalRate(Number((item as any).replacementValue), (item as any).category, pricingBands)?.weeklyRate ?? null) : null);
+                      return weekly ? (
+                        <div className="px-3 py-1.5 bg-white rounded-lg border border-gray-200 mb-2" data-testid={`rate-rent-${item.id}`}>
+                          <div className="flex items-center gap-1.5">
+                            <DollarSign className="h-3.5 w-3.5 text-teal-600 shrink-0" />
+                            <span className="font-bold text-gray-900 text-sm leading-none">{formatMoney(weekly)}</span>
+                            <span className="text-xs text-gray-500">rent/week</span>
+                          </div>
+                        </div>
+                      ) : null;
+                    })()}
+
+                    {/* Swap value: the item's ShareCoin tier value, which a swap is balanced against */}
+                    {(item as any).tier && item.isSwappable && (
+                      <div className="px-3 py-1.5 bg-white rounded-lg border border-gray-200 mb-2" data-testid={`rate-swap-${item.id}`}>
+                        <div className="flex items-center gap-1.5">
+                          <ArrowLeftRight className="h-3.5 w-3.5 text-teal-600 shrink-0" />
+                          <span className="font-bold text-gray-900 text-sm leading-none">
+                            {getTierShareCoins((item as any).tier, pricingBands) ?? "—"}
+                          </span>
+                          <span className="text-xs text-gray-500">ShareCoins: {getTierSubtitle((item as any).tier)}</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Borrow rate (ShareCoins) */}
+                    {(item as any).tier && item.isLendable !== false && (
                       <TooltipProvider>
                         <div className="px-3 py-1.5 bg-white rounded-lg border border-gray-200 mb-2">
                           <div className="flex items-center gap-1.5">
@@ -440,7 +473,7 @@ export default function MyItemsPage() {
                               {getTierShareCoins((item as any).tier, pricingBands) ?? "—"}
                             </span>
                             <span className="text-xs text-gray-500">
-                              ShareCoins/week
+                              ShareCoins/week borrow
                             </span>
                             <Tooltip>
                               <TooltipTrigger asChild>

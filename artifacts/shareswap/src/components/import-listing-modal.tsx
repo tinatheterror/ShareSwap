@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, DragEvent } from "react";
+import { useState, useRef, useCallback, useEffect, DragEvent, KeyboardEvent } from "react";
 import { useAiConsent } from "@/components/ai-consent";
 import ReactCrop, { type Crop } from "react-image-crop";
 import "react-image-crop/dist/ReactCrop.css";
@@ -22,6 +22,8 @@ import {
   ArrowRight,
   Crop as CropIcon,
   Check,
+  Image as ImageIcon,
+  Images,
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { setImportedPhotos } from "@/lib/import-store";
@@ -69,6 +71,26 @@ interface ExtractedData {
 
 let _uid = 0;
 const uid = () => String(++_uid);
+
+const MAX_SCREENSHOTS = 5;
+const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const ACCEPTED_EXTENSION = /\.(jpe?g|png|webp)$/i;
+const isAcceptedImage = (f: File) => ACCEPTED_TYPES.includes(f.type) || (!f.type && ACCEPTED_EXTENSION.test(f.name));
+const TOUCH_QUERY = "(hover: none) and (pointer: coarse)";
+
+// The Import a Listing card's colours (the spec's palette).
+const ACCENT = "#12CC9C";
+const ACCENT_HOVER = "#0FB88C";
+const MINT = "#DCF6EF";
+const TEXT = "#1A1A1A";
+const TEXT_SECONDARY = "#555";
+const LINE = "#E6E6E6";
+
+const IMPORT_STEPS = [
+  { Icon: ImageIcon, title: "1. Screenshot your listing", text: "Take screenshots of your listing from any marketplace." },
+  { Icon: Images, title: "2. Upload up to 5 screenshots", text: "Screenshot the listing and each photo full screen, or upload your original photos." },
+  { Icon: Sparkles, title: "3. Generate your listing", text: "AI extracts the details to create your new listing." },
+];
 
 /**
  * Detect the product photo region within a marketplace screenshot using canvas pixel analysis.
@@ -270,6 +292,21 @@ export function ImportListingModal({ isOpen, onClose }: ImportListingModalProps)
   const [cropSaving, setCropSaving] = useState(false);
   const cropImgRef = useRef<HTMLImageElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [tapFlash, setTapFlash] = useState(false);
+  const [scanHover, setScanHover] = useState(false);
+  const [browseHover, setBrowseHover] = useState(false);
+  // Touch devices are detected by their input, never by screen width: there the whole box is the tap target and "Browse files" is hidden.
+  const [isTouch, setIsTouch] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.(TOUCH_QUERY).matches);
+  useEffect(() => {
+    const query = window.matchMedia?.(TOUCH_QUERY);
+    if (!query) return;
+    const update = () => setIsTouch(query.matches);
+    update();
+    query.addEventListener?.("change", update);
+    return () => query.removeEventListener?.("change", update);
+  }, []);
 
   const handleClose = () => {
     fileItems.forEach((f) => URL.revokeObjectURL(f.preview));
@@ -281,10 +318,29 @@ export function ImportListingModal({ isOpen, onClose }: ImportListingModalProps)
   };
 
   const addFiles = useCallback((incoming: File[]) => {
-    const images = incoming.filter((f) => f.type.startsWith("image/"));
-    if (!images.length) return;
-    setFileItems((prev) => [...prev, ...images.map((f) => ({ file: f, preview: URL.createObjectURL(f) }))].slice(0, 5));
-  }, []);
+    const images = incoming.filter(isAcceptedImage);
+    const rejected = incoming.length - images.length;
+    if (!images.length) {
+      setNotice(rejected ? "Only JPG, PNG or WEBP images can be added." : null);
+      return;
+    }
+    const room = Math.max(0, MAX_SCREENSHOTS - fileItems.length);
+    const taken = images.slice(0, room);
+    if (taken.length) setFileItems((prev) => [...prev, ...taken.map((f) => ({ file: f, preview: URL.createObjectURL(f) }))].slice(0, MAX_SCREENSHOTS));
+    setNotice(rejected ? "Only JPG, PNG or WEBP images were added." : images.length > room ? `You can add up to ${MAX_SCREENSHOTS} screenshots.` : null);
+  }, [fileItems.length]);
+
+  const openPicker = () => {
+    if (fileItems.length >= MAX_SCREENSHOTS) { setNotice(`You can add up to ${MAX_SCREENSHOTS} screenshots.`); return; }
+    setTapFlash(true);
+    window.setTimeout(() => setTapFlash(false), 180);
+    fileRef.current?.click();
+  };
+  const handleZoneKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // Only when the box itself has focus: Enter or Space on a thumbnail's remove button or "Browse files" does that button's own job.
+    if (e.target !== e.currentTarget) return;
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPicker(); }
+  };
 
   const removeFile = (i: number) => setFileItems((prev) => { URL.revokeObjectURL(prev[i].preview); return prev.filter((_, j) => j !== i); });
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => { if (e.target.files) addFiles(Array.from(e.target.files)); e.target.value = ""; };
@@ -302,9 +358,11 @@ export function ImportListingModal({ isOpen, onClose }: ImportListingModalProps)
   const { ensureAiConsent } = useAiConsent();
 
   const handleScan = async () => {
-    if (!fileItems.length) return;
+    if (!fileItems.length || starting) return;
     // The screenshots go to OpenAI: ask first. Without agreement the import is unavailable and the listing is filled in by hand.
-    if (!(await ensureAiConsent("screenshot_import"))) return;
+    setStarting(true);
+    const agreed = await ensureAiConsent("screenshot_import").finally(() => setStarting(false));
+    if (!agreed) return;
     setStep("scanning");
     try {
       const csrfToken = await getFreshCsrfToken();
@@ -439,9 +497,19 @@ export function ImportListingModal({ isOpen, onClose }: ImportListingModalProps)
 
   return (
     <Dialog open={isOpen} onOpenChange={handleClose}>
-      <DialogContent className="max-w-lg max-h-[92vh] overflow-y-auto">
-        <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={handleFileInputChange} />
+      <DialogContent
+        className={step === "upload"
+          ? "max-w-[680px] max-h-[92vh] overflow-y-auto gap-0 rounded-[14px] border border-[#E6E6E6] bg-[#FAFAFA] px-3.5 pb-3.5 pt-[18px] max-[480px]:px-3 max-[480px]:pt-4"
+          : "max-w-lg max-h-[92vh] overflow-y-auto"}
+      >
+        <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" onChange={handleFileInputChange} data-testid="import-file-input" />
 
+        {step === "upload" ? (
+          <DialogHeader className="space-y-0 text-left">
+            <DialogTitle className="text-left text-[18px] font-semibold leading-tight" style={{ color: TEXT }}>Import a Listing</DialogTitle>
+            <DialogDescription className="sr-only">Upload up to 5 screenshots of a listing and AI creates your listing from them.</DialogDescription>
+          </DialogHeader>
+        ) : (
         <DialogHeader>
           <div className="flex items-center gap-3 mb-1">
             <div className="w-10 h-10 rounded-full bg-teal-100 flex items-center justify-center shrink-0">
@@ -453,54 +521,94 @@ export function ImportListingModal({ isOpen, onClose }: ImportListingModalProps)
           </div>
           {subtitleText && <DialogDescription className="text-sm text-muted-foreground">{subtitleText}</DialogDescription>}
         </DialogHeader>
+        )}
 
         {/* ── Upload ─────────────────────────────────────── */}
         {step === "upload" && (
-          <div className="space-y-4">
+          <div data-testid="import-card">
+            <div className="mt-3 border-t" style={{ borderColor: LINE }} />
+
+            <ol className="my-3 flex flex-col gap-3" aria-label="How it works">
+              {IMPORT_STEPS.map(({ Icon, title, text }) => (
+                <li key={title} className="flex items-center gap-3">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: MINT }}>
+                    <Icon className="h-4 w-4" style={{ color: ACCENT }} aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-bold leading-tight" style={{ color: TEXT }}>{title}</p>
+                    <p className="text-[12.5px] leading-snug" style={{ color: TEXT_SECONDARY }}>{text}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+
+            <div className="border-t" style={{ borderColor: LINE }} />
+
             <div
+              role="button"
+              tabIndex={0}
+              aria-label={isTouch ? "Tap to upload screenshots" : "Drop screenshots here, or press Enter to choose files"}
+              data-testid="import-dropzone"
               onDragEnter={handleDragEnter} onDragLeave={handleDragLeave}
               onDragOver={handleDragOver} onDrop={handleDrop}
-              onClick={() => fileItems.length === 0 && fileRef.current?.click()}
-              className={`relative rounded-xl border-2 border-dashed transition-colors ${isDragging ? "border-teal-400 bg-teal-50" : fileItems.length === 0 ? "border-gray-200 bg-gray-50 hover:border-teal-300 hover:bg-teal-50/30 cursor-pointer" : "border-gray-200 bg-gray-50"}`}
+              onClick={openPicker}
+              onKeyDown={handleZoneKeyDown}
+              className="mt-3 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl px-4 py-6 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[#12CC9C] max-[480px]:min-h-[190px] max-[480px]:py-8"
+              style={{ border: `1.5px dashed ${ACCENT}`, backgroundColor: isDragging || tapFlash ? MINT : "transparent" }}
             >
-              {fileItems.length === 0 ? (
-                <div className="py-10 flex flex-col items-center gap-3 text-center select-none">
-                  <div className="w-14 h-14 rounded-full bg-white border border-gray-200 flex items-center justify-center shadow-sm">
-                    <Upload className="h-6 w-6 text-teal-600" />
-                  </div>
-                  <div>
-                    <p className="font-semibold text-gray-800">Drop screenshots here</p>
-                    <p className="text-sm text-muted-foreground mt-0.5">or tap to browse your files</p>
-                  </div>
-                  <p className="text-xs text-muted-foreground">Up to 5 screenshots · JPG, PNG, WEBP</p>
-                </div>
-              ) : (
-                <div className="p-3 space-y-3">
-                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+              <Upload className="h-7 w-7" style={{ color: ACCENT }} aria-hidden="true" />
+              <p className="text-[14px] font-bold" style={{ color: TEXT }}>{isTouch ? "Tap to upload screenshots" : "Drop screenshots here"}</p>
+              <p className="text-[12px]" style={{ color: TEXT_SECONDARY }}>JPG, PNG or WEBP · Up to {MAX_SCREENSHOTS}</p>
+              {!isTouch && (
+                <button
+                  type="button"
+                  data-testid="import-browse"
+                  onMouseEnter={() => setBrowseHover(true)} onMouseLeave={() => setBrowseHover(false)}
+                  className="mt-1 rounded-[10px] px-4 py-1.5 text-[13px] font-bold text-white"
+                  style={{ backgroundColor: browseHover ? ACCENT_HOVER : ACCENT }}
+                >
+                  Browse files
+                </button>
+              )}
+
+              {fileItems.length > 0 && (
+                <div className="mt-2 flex flex-col items-center gap-2" data-testid="import-selected">
+                  <ul className="flex flex-wrap justify-center gap-2">
                     {fileItems.map((item, i) => (
-                      <div key={i} className="relative aspect-square rounded-lg overflow-hidden bg-gray-100 border border-gray-200 group">
-                        <img src={item.preview} alt={`Screenshot ${i + 1}`} className="w-full h-full object-cover" />
-                        <button onClick={(e) => { e.stopPropagation(); removeFile(i); }} className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                          <X className="h-3 w-3" />
+                      <li key={item.preview} className="relative h-16 w-16">
+                        <img src={item.preview} alt={`Screenshot ${i + 1}`} className="h-16 w-16 rounded-lg border object-cover" style={{ borderColor: LINE }} />
+                        <button
+                          type="button"
+                          aria-label={`Remove screenshot ${i + 1}`}
+                          onClick={(e) => { e.stopPropagation(); removeFile(i); setNotice(null); }}
+                          className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#1A1A1A] text-white"
+                        >
+                          <X className="h-3 w-3" aria-hidden="true" />
                         </button>
-                      </div>
+                      </li>
                     ))}
-                    {fileItems.length < 5 && (
-                      <button onClick={() => fileRef.current?.click()} className="aspect-square rounded-lg border-2 border-dashed border-gray-300 hover:border-teal-400 hover:bg-teal-50 flex flex-col items-center justify-center gap-1 text-gray-400 hover:text-teal-600 transition-colors">
-                        <Plus className="h-5 w-5" />
-                        <span className="text-[10px] font-medium">Add more</span>
-                      </button>
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground text-center">{fileItems.length}/5 screenshot{fileItems.length !== 1 ? "s" : ""} selected</p>
+                  </ul>
+                  <p className="text-[12px]" style={{ color: TEXT_SECONDARY }}>{fileItems.length} of {MAX_SCREENSHOTS} added</p>
                 </div>
               )}
             </div>
 
-            <div className="space-y-2">
-              <Button onClick={handleScan} disabled={fileItems.length === 0} className="w-full h-12 text-white font-semibold text-base gap-2" style={{ backgroundColor: "#0DCEA1" }}>
-                <Sparkles className="h-4 w-4" /> Scan listing
-              </Button>
+            {notice && <p role="status" className="mt-2 text-center text-[12px] text-red-600">{notice}</p>}
+
+            <div className="mt-2.5 max-[480px]:sticky max-[480px]:bottom-0 max-[480px]:-mx-3 max-[480px]:bg-[#FAFAFA] max-[480px]:px-3 max-[480px]:pb-2 max-[480px]:pt-2">
+              <button
+                type="button"
+                onClick={handleScan}
+                disabled={fileItems.length === 0 || starting}
+                aria-busy={starting}
+                data-testid="import-scan"
+                onMouseEnter={() => setScanHover(true)} onMouseLeave={() => setScanHover(false)}
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-[10px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-50 max-[480px]:h-auto max-[480px]:py-4 max-[480px]:text-[15px]"
+                style={{ backgroundColor: scanHover && fileItems.length > 0 ? ACCENT_HOVER : ACCENT }}
+              >
+                {starting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Sparkles className="h-4 w-4" aria-hidden="true" />}
+                {starting ? "Starting…" : "Scan listing"}
+              </button>
             </div>
           </div>
         )}

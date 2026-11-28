@@ -683,6 +683,10 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
     queryKey: [`/api/items/${editItemId}`],
     enabled: isEditMode && !!editItemId,
   });
+  // From the moment a request is accepted until its return (or handoff) is over and every claim is settled, the whole form is read-only.
+  const formLocked = isEditMode && !!(editItem as any)?.editLocked;
+  // Requests only asked for: changing what they were made against declines them, after the owner confirms.
+  const pendingRequestCount = isEditMode ? Number((editItem as any)?.pendingRequestCount ?? 0) : 0;
 
   // Auto-detect location on page load if not already set
   useEffect(() => {
@@ -821,6 +825,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
         name: item.name || "",
         description: item.description || "",
         itemType: item.itemType || "",
+        brand: item.brand || "",
         condition: item.condition || "",
         originalValue: originalVal,
         isLendable: item.isLendable || false,
@@ -836,6 +841,9 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
         latitude: lat,
         longitude: lng,
       });
+      // What the AI looks at starts as the saved item, so only a real change starts a new valuation.
+      setCommittedName(item.name || "");
+      setCommittedDescription(item.description || "");
       if (item.dollarsPrice) {
         setCustomRentalRate(Number(item.dollarsPrice));
       }
@@ -1022,6 +1030,19 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
 
   // Convert files to compressed base64 for AI valuation / autofill
   const getPhotoDataUrls = async (): Promise<string[]> => {
+    if (isEditMode && existingPhotos.length > 0) {
+      // Editing: the kept photos come first, then the new ones, as they are saved, so the estimate is of the same three photos.
+      const kept = await Promise.all(existingPhotos.slice(0, 3).map(async (url, index) => {
+        try {
+          const blob = await (await fetch(url, { credentials: "include" })).blob();
+          return new File([blob], `existing-${index}.jpg`, { type: blob.type || "image/jpeg" });
+        } catch {
+          return null;
+        }
+      }));
+      const files = [...kept.filter((file): file is File => !!file), ...selectedPhotos].slice(0, 3);
+      return Promise.all(files.map(compressPhoto));
+    }
     return Promise.all(selectedPhotos.slice(0, 3).map(compressPhoto));
   };
 
@@ -1164,7 +1185,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
     JSON.stringify([
       form.getValues("name"), form.getValues("description"), form.getValues("brand") ?? "", form.getValues("itemType"),
       form.getValues("condition"), form.getValues("originalValue"),
-      selectedPhotos.map((photo) => `${photo.name}:${photo.size}`),
+      selectedPhotos.map((photo) => `${photo.name}:${photo.size}`), existingPhotos,
     ]);
 
   // Asks the server for the value (borrow and rent only). It hands back the previous signed value, so the server can tell a repeat from
@@ -1237,7 +1258,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
       latestValueRef.current = next;
       setListingValue((previous) => {
         // A different value means the rental rate and deposit start again from the server's numbers.
-        if (!previous || previous.maxCharge !== next.maxCharge) {
+        if ((!previous || previous.maxCharge !== next.maxCharge) && !(isEditMode && Number((editItem as any)?.replacementValue) === next.maxCharge)) {
           setCustomRentalRate(null);
           setCustomRentalDeposit(null);
           setRentalRateWarning(null);
@@ -1261,7 +1282,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
       if (error?.code === "AI_CONSENT_REQUIRED") {
         // Consent was withdrawn: borrow and rent go back to unselected unless it is given again.
         setValuationStatus("idle");
-        if (!(await ensureAiConsent("ai_listings"))) {
+        if (!(await ensureAiConsent("ai_listings")) && !isEditMode) {
           form.setValue("isLendable", false);
           form.setValue("isRentable", false);
         }
@@ -1278,10 +1299,22 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
   // those settle into one request. The server counts the automatic re-estimates and stops at its limit.
   const valuationTrigger = JSON.stringify([
     committedName, committedDescription, watchItemType, watchCondition, watchOriginalValue,
-    selectedPhotos.map((photo) => `${photo.name}:${photo.size}`),
+    selectedPhotos.map((photo) => `${photo.name}:${photo.size}`), existingPhotos,
   ]);
+  // Editing: the value is worked out again, by itself, when something the AI looks at differs from the saved item (photos, condition,
+  // category, name or details), or when the item has no value yet. An item with a live request keeps its value and is never re-valued.
+  const savedItem = isEditMode ? (editItem as any) : null;
+  const editValuationDue = !savedItem ? false : !formLocked && (
+    !(Number(savedItem.replacementValue) > 0)
+    || selectedPhotos.length > 0
+    || JSON.stringify(existingPhotos) !== JSON.stringify(savedItem.photos || [])
+    || committedName !== (savedItem.name || "")
+    || committedDescription !== (savedItem.description || "")
+    || (!!watchItemType && watchItemType !== (savedItem.itemType || ""))
+    || (!!watchCondition && watchCondition !== (savedItem.condition || ""))
+  );
   useEffect(() => {
-    if (isEditMode) return; // an existing item keeps its value; the server re-estimates when a fallback item's details are saved
+    if (isEditMode && (!savedItem || !editValuationDue)) return; // nothing the AI looks at changed: the saved item keeps its value
     if (valuationTimeoutRef.current) {
       clearTimeout(valuationTimeoutRef.current);
       valuationTimeoutRef.current = null;
@@ -1311,7 +1344,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantsBorrowRent, valuationTrigger, isEditMode]);
+  }, [wantsBorrowRent, valuationTrigger, isEditMode, editValuationDue]);
 
   // Takes what the owner has typed so far as final (after ShareScan fills fields, or a field loses focus).
   const commitDetails = () => {
@@ -1626,19 +1659,58 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
     },
   });
 
+  // Saving an edit: warn first when it would decline pending requests, and ask again when the maximum charge came out different.
+  type SaveRequest = { data: z.infer<typeof formSchema>; confirmDecline?: boolean; expectedMaxCharge?: number | null };
+  const [declineWarning, setDeclineWarning] = useState<{ count: number; request: SaveRequest } | null>(null);
+  const [valuationChange, setValuationChange] = useState<{ maxCharge: number; previous: number; request: SaveRequest } | null>(null);
+  const changedPendingTriggers = (data: z.infer<typeof formSchema>): string[] => {
+    const saved = (editItem as any) ?? {};
+    const changed: string[] = [];
+    if (data.originalValue && data.originalValue !== (saved.originalValue ?? "")) changed.push("originalValue");
+    if (data.condition && data.condition !== (saved.condition ?? "")) changed.push("condition");
+    if (data.description && data.description !== (saved.description ?? "")) changed.push("description");
+    if (selectedPhotos.length > 0 || JSON.stringify(existingPhotos) !== JSON.stringify(saved.photos || [])) changed.push("photos");
+    for (const flag of ["isLendable", "isRentable", "isSwappable", "isGift"] as const) {
+      if (Boolean((data as any)[flag]) !== Boolean(saved[flag])) changed.push(flag);
+    }
+    if (data.isRentable && customRentalRate !== null && Number(customRentalRate) !== Number(saved.dollarsPrice ?? 0)) changed.push("dollarsPrice");
+    if (data.isRentable && customRentalDeposit !== null && Number(customRentalDeposit) !== Number(saved.securityDeposit ?? 0)) changed.push("securityDeposit");
+    return changed;
+  };
+  const submitEdit = (data: z.infer<typeof formSchema>) => {
+    if (pendingRequestCount > 0 && changedPendingTriggers(data).length > 0) {
+      setDeclineWarning({ count: pendingRequestCount, request: { data } });
+      return;
+    }
+    updateItemMutation.mutate({ data });
+  };
+
   // Update item mutation for edit mode
   const updateItemMutation = useMutation({
-    mutationFn: async (data: z.infer<typeof formSchema>) => {
+    mutationFn: async ({ data, confirmDecline, expectedMaxCharge: expectedOverride }: SaveRequest) => {
+      if (selectedPhotos.length === 0 && existingPhotos.length === 0) {
+        throw new Error("Please upload at least one photo of your item");
+      }
+      // Borrow or rent, with something the AI looks at changed: the new maximum charge is worked out (and was on the form) before saving.
+      // The server works it out again from the same details and photos, so what is saved is what the owner saw. Over the cap blocks the save.
+      let expectedMaxCharge: number | null = effectiveValue?.maxCharge ?? null;
+      if (!formLocked && (data.isLendable || data.isRentable) && editValuationDue) {
+        if (valuationTimeoutRef.current) {
+          clearTimeout(valuationTimeoutRef.current);
+          valuationTimeoutRef.current = null;
+        }
+        const latest = await ensureListingValue();
+        if (latest?.borrowRentBlocked) throw new Error(overCapMessage(latest.borrowRentCap));
+        if (latest && Number(latest.maxCharge) > 0) expectedMaxCharge = Number(latest.maxCharge);
+      }
+      if (expectedOverride !== undefined && expectedOverride !== null) expectedMaxCharge = expectedOverride;
       const formData = new FormData();
 
-      // If new photos were uploaded, use them; otherwise keep existing
-      if (selectedPhotos.length > 0) {
-        selectedPhotos.forEach((photo) => {
-          formData.append("photos", photo);
-        });
-      } else if (existingPhotos.length > 0) {
-        formData.append("existingPhotos", JSON.stringify(existingPhotos));
-      }
+      // The photos the owner kept stay, and new ones are added after them (five at most).
+      formData.append("existingPhotos", JSON.stringify(existingPhotos));
+      selectedPhotos.forEach((photo) => {
+        formData.append("photos", photo);
+      });
 
       Object.entries(data).forEach(([key, value]) => {
         if (value !== null && value !== undefined) {
@@ -1653,11 +1725,18 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
 
       // The owner's rental rate and deposit (the deposit is never more than the item is worth). The value itself is the server's:
       // it works it out when borrow or rent is turned on, and again, by itself, when a fallback item's details change.
-      if (data.isRentable && effectiveValue) {
+      // While a request is live the rate and deposit cannot change, so they are not sent.
+      if (data.isRentable && effectiveValue && !formLocked) {
         formData.append("dollarsPrice", String(customRentalRate !== null ? customRentalRate : effectiveValue.rentalWeeklyRate ?? ""));
         const deposit = customRentalDeposit !== null ? customRentalDeposit : effectiveValue.rentalDeposit;
         if (deposit !== null) formData.append("rentalSecurityDeposit", String(Math.min(deposit, effectiveValue.maxCharge)));
       }
+
+      // What the owner saw as the maximum charge: the server works it out again and refuses to save if it came out different.
+      if (!formLocked && (data.isLendable || data.isRentable) && expectedMaxCharge !== null && expectedMaxCharge > 0) {
+        formData.append("expectedMaxCharge", String(expectedMaxCharge));
+      }
+      if (confirmDecline) formData.append("confirmDeclinePending", "true");
 
       const res = await apiRequest(
         "PATCH",
@@ -1679,7 +1758,20 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
       });
       navigate("/my-items");
     },
-    onError: (error: Error) => {
+    onError: (error: Error & { code?: string; count?: number; maxCharge?: number; previousMaxCharge?: number }, request) => {
+      // The server asks first: pending requests would be declined, or the maximum charge came out different from the one the owner saw.
+      if (error.code === "PENDING_REQUESTS_WILL_BE_DECLINED") {
+        setDeclineWarning({ count: Number(error.count ?? pendingRequestCount), request });
+        return;
+      }
+      if (error.code === "VALUATION_CHANGED") {
+        setValuationChange({ maxCharge: Number(error.maxCharge), previous: Number(error.previousMaxCharge), request });
+        return;
+      }
+      if (error.code === "ITEM_LOCKED_ACTIVE_REQUEST") {
+        // A request was accepted while the form was open: show it read-only.
+        queryClient.invalidateQueries({ queryKey: [`/api/items/${editItemId}`] });
+      }
       toast({
         title: "Failed to update item",
         description: error.message,
@@ -1688,9 +1780,55 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
     },
   });
 
+  // Pause and delete (edit mode only). A paused listing stops showing as available until it is resumed; neither is possible while a
+  // request is live, and the server says so.
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const itemPaused = isEditMode && (editItem as any)?.isAvailable === false && !formLocked;
+  const refreshAfterItemChange = () => {
+    queryClient.invalidateQueries({ queryKey: [`/api/items/${editItemId}`] });
+    queryClient.invalidateQueries({ queryKey: ["/api/items"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/my-items"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/nearby-items"] });
+  };
+  const pauseMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/items/${editItemId}/${itemPaused ? "relist" : "pause"}`, {});
+      return res.json();
+    },
+    onSuccess: () => {
+      refreshAfterItemChange();
+      toast({ title: itemPaused ? "Listing resumed" : "Listing paused", description: itemPaused ? "Neighbours can find and request it again." : "Neighbours won't see it until you resume it." });
+    },
+    onError: (error: Error) => {
+      toast({ title: itemPaused ? "Could not resume the listing" : "Could not pause the listing", description: error.message, variant: "destructive" });
+    },
+  });
+  const deleteItemMutation = useMutation({
+    mutationFn: async () => {
+      await apiRequest("DELETE", `/api/items/${editItemId}`);
+    },
+    onSuccess: () => {
+      setShowDeleteDialog(false);
+      refreshAfterItemChange();
+      toast({ title: "Item deleted", description: "It has been removed from your inventory." });
+      navigate("/my-items");
+    },
+    onError: (error: Error) => {
+      setShowDeleteDialog(false);
+      toast({ title: "Could not delete the item", description: error.message, variant: "destructive" });
+    },
+  });
+
   const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files) {
-      const newFiles = Array.from(e.target.files);
+      let newFiles = Array.from(e.target.files);
+      if (isEditMode) {
+        // The saved photos that are kept count too: an item has five at most.
+        const room = Math.max(0, 5 - existingPhotos.length - selectedPhotos.length);
+        if (newFiles.length > room) toast({ title: "Up to 5 photos", description: "Remove a photo to add another.", variant: "destructive" });
+        newFiles = newFiles.slice(0, room);
+        if (newFiles.length === 0) { e.target.value = ""; return; }
+      }
       setSelectedPhotos((prev) => [...prev, ...newFiles]);
 
       // Use FileReader for better iOS compatibility (data URLs instead of blob URLs)
@@ -1734,7 +1872,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
           <div className="flex items-start justify-between gap-1.5 sm:gap-6">
             <div className="flex-1 min-w-0">
               <h1 className="text-lg sm:text-3xl md:text-4xl font-bold mb-0 sm:mb-1 text-black">
-                {isEditMode ? "Edit Your Item" : "List Your Item"}
+                {isEditMode ? "Edit item" : "List Your Item"}
               </h1>
               <p className="text-black/90 text-[11px] sm:text-base">
                 {isEditMode
@@ -1769,12 +1907,17 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
             </div>
           </div>
         )}
+        {formLocked && (
+          <div className="mb-4 flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-800" role="status" data-testid="locked-banner">
+            <p>This item can't be edited while it has an active request.</p>
+          </div>
+        )}
         <Form {...form}>
           <form
             onSubmit={form.handleSubmit((data) => {
               requireCapability("canList", () => {
                 if (isEditMode) {
-                  updateItemMutation.mutate(data);
+                  submitEdit(data);
                 } else {
                   createItemMutation.mutate(data);
                 }
@@ -1782,6 +1925,8 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
             })}
             className="grid grid-cols-1 lg:grid-cols-3 gap-6"
           >
+            {/* Everything the owner can edit; the whole form is read-only (disabled) while the item is locked. */}
+            <fieldset disabled={formLocked} className="contents" data-testid="edit-fields">
             {/* Mobile Photo Section — first on mobile, hidden on desktop */}
             <div className="lg:hidden">
               <Card>
@@ -1866,7 +2011,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                       </div>
                     </div>
                   )}
-                      {!isFromImport && (
+                      {!isFromImport && !isEditMode && (
                       <div className={`flex items-center justify-between p-3 mt-3 rounded-lg bg-teal-50 ${selectedPhotos.length === 0 ? "opacity-50" : ""}`}>
                         <div className="flex items-center gap-2.5">
                           <Sparkles
@@ -1894,7 +2039,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                       )}
                   {(isEditMode || isFromSwap) &&
                     existingPhotos.length > 0 &&
-                    selectedPhotos.length === 0 && (
+                    (isEditMode || selectedPhotos.length === 0) && (
                       <div className="mt-4">
                         <p className="text-sm text-muted-foreground mb-2">
                           {isFromSwap ? "Photos from received item:" : "Current photos:"}
@@ -2035,6 +2180,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                         ? "bg-[#0DCEA1] hover:bg-[#0bb88f] text-black border-[#0DCEA1]"
                                         : "bg-white hover:bg-gray-50"
                                     }`}
+                                    disabled={formLocked}
                                     onClick={() => field.onChange(value)}
                                   >
                                     {value}
@@ -2069,6 +2215,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                       ? "bg-[#0DCEA1] hover:bg-[#0bb88f] text-black border-[#0DCEA1]"
                                       : "bg-white hover:bg-gray-50"
                                   }`}
+                                  disabled={formLocked}
                                   onClick={() => {
                                     field.onChange(cond);
                                   }}
@@ -2122,9 +2269,9 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                         type="button"
                         variant="outline"
                         className={`h-auto min-h-[56px] py-2 px-2 flex flex-col items-center justify-center gap-1 transition-all ${watchIsLendable ? "bg-[#0DCEA1] hover:bg-[#0bb88f] text-black border-[#0DCEA1]" : "bg-white hover:bg-gray-50"} ${watchIsGift ? "opacity-50 cursor-not-allowed" : ""}`}
-                        disabled={watchIsGift}
+                        disabled={watchIsGift || formLocked}
                         onClick={async () => {
-                          if (watchIsGift) return;
+                          if (watchIsGift || formLocked) return;
                           // Borrow and rent use AI to set the value: the one consent is asked for the first time either is picked.
                           if (!watchIsLendable && !(await ensureAiConsent("ai_listings"))) return;
                           form.setValue("isLendable", !watchIsLendable);
@@ -2140,9 +2287,9 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                         type="button"
                         variant="outline"
                         className={`h-auto min-h-[56px] py-2 px-2 flex flex-col items-center justify-center gap-1 transition-all ${watchIsRentable ? "bg-[#0DCEA1] hover:bg-[#0bb88f] text-black border-[#0DCEA1]" : "bg-white hover:bg-gray-50"} ${watchIsGift ? "opacity-50 cursor-not-allowed" : ""}`}
-                        disabled={watchIsGift}
+                        disabled={watchIsGift || formLocked}
                         onClick={async () => {
-                          if (watchIsGift) return;
+                          if (watchIsGift || formLocked) return;
                           if (!watchIsRentable && !(await ensureAiConsent("ai_listings"))) return;
                           form.setValue("isRentable", !watchIsRentable);
                         }}
@@ -2157,9 +2304,9 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                         type="button"
                         variant="outline"
                         className={`h-auto min-h-[56px] py-2 px-2 flex flex-col items-center justify-center gap-1 transition-all ${watchIsSwappable ? "bg-[#0DCEA1] hover:bg-[#0bb88f] text-black border-[#0DCEA1]" : "bg-white hover:bg-gray-50"} ${watchIsGift ? "opacity-50 cursor-not-allowed" : ""}`}
-                        disabled={watchIsGift}
+                        disabled={watchIsGift || formLocked}
                         onClick={() => {
-                          if (!watchIsGift) {
+                          if (!watchIsGift && !formLocked) {
                             form.setValue("isSwappable", !watchIsSwappable);
                           }
                         }}
@@ -2174,7 +2321,9 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                         type="button"
                         variant="outline"
                         className={`h-auto min-h-[56px] py-2 px-2 flex flex-col items-center justify-center gap-1 transition-all ${watchIsGift ? "bg-pink-500 hover:bg-pink-600 text-white border-pink-500" : "bg-white hover:bg-gray-50"}`}
+                        disabled={formLocked}
                         onClick={() => {
+                          if (formLocked) return;
                           const newGiftValue = !watchIsGift;
                           form.setValue("isGift", newGiftValue);
                           if (newGiftValue) {
@@ -2286,7 +2435,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                         type="number"
                                         min="1"
                                         value={rateInputValue}
-                                        disabled={suggestedRate === null && customRentalRate === null}
+                                        disabled={formLocked || (suggestedRate === null && customRentalRate === null)}
                                         onChange={(e) => {
                                           setRentalRateInput(e.target.value);
                                           const val = parseInt(e.target.value);
@@ -2331,7 +2480,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                           max={depositCap ?? undefined}
                                           step="1"
                                           value={depositInputValue}
-                                          disabled={suggestedDeposit === null && customRentalDeposit === null}
+                                          disabled={formLocked || (suggestedDeposit === null && customRentalDeposit === null)}
                                           onChange={(e) => {
                                             setRentalDepositInput(
                                               e.target.value,
@@ -2768,7 +2917,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                       </div>
                     </div>
                   )}
-                      {!isFromImport && (
+                      {!isFromImport && !isEditMode && (
                       <div className={`flex items-center justify-between p-3 mt-3 rounded-lg bg-teal-50 ${selectedPhotos.length === 0 ? "opacity-50" : ""}`}>
                         <div className="flex items-center gap-2.5">
                           <Sparkles
@@ -2798,7 +2947,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                   {/* Show existing photos when editing */}
                   {(isEditMode || isFromSwap) &&
                     existingPhotos.length > 0 &&
-                    selectedPhotos.length === 0 && (
+                    (isEditMode || selectedPhotos.length === 0) && (
                       <div className="mt-4">
                         <p className="text-sm text-muted-foreground mb-2">
                           {isFromSwap ? "Photos from received item:" : "Current photos:"}
@@ -2827,8 +2976,10 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
               </Card>
             </div>
 
-            {/* Submit Button - Same Width as Card Above */}
-            <div className="lg:col-start-2 lg:col-span-2">
+            </fieldset>
+
+            {/* Submit Button - Same Width as Card Above (hidden while the item is locked) */}
+            {!formLocked && <div className="lg:col-start-2 lg:col-span-2">
               <Button
                 type="submit"
                 className="w-full"
@@ -2840,15 +2991,124 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
               >
                 {isEditMode
                   ? updateItemMutation.isPending
-                    ? "Updating..."
-                    : "Update Item"
+                    ? "Saving..."
+                    : "Save changes"
                   : createItemMutation.isPending
                     ? "Listing..."
                     : "List Item"}
               </Button>
-            </div>
+            </div>}
+
+            {isEditMode && (
+              <div className="lg:col-start-2 lg:col-span-2 flex flex-col gap-2 border-t pt-4" data-testid="edit-item-actions">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  data-testid="button-pause-listing"
+                  disabled={pauseMutation.isPending || (formLocked && !itemPaused)}
+                  onClick={() => pauseMutation.mutate()}
+                >
+                  {itemPaused ? "Resume listing" : "Pause listing"}
+                </Button>
+                {formLocked && <p className="text-xs text-amber-700">Can't pause or delete while a request is active.</p>}
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+                  data-testid="button-delete-item"
+                  onClick={() => setShowDeleteDialog(true)}
+                >
+                  Delete item
+                </Button>
+              </div>
+            )}
           </form>
         </Form>
+
+        {isEditMode && (
+          <Dialog open={!!declineWarning} onOpenChange={(open) => { if (!open) setDeclineWarning(null); }}>
+            <DialogContent className="w-full max-w-sm" data-testid="decline-pending-dialog">
+              <DialogHeader>
+                <DialogTitle>Decline pending requests?</DialogTitle>
+                <DialogDescription data-testid="decline-pending-message">
+                  {`Saving these changes will decline ${declineWarning?.count ?? 0} pending request${declineWarning?.count === 1 ? "" : "s"}.`}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="flex gap-2 pt-2">
+                <Button type="button" variant="outline" className="flex-1" data-testid="button-cancel-decline" onClick={() => setDeclineWarning(null)}>Cancel</Button>
+                <Button
+                  type="button"
+                  className="flex-1"
+                  data-testid="button-confirm-decline"
+                  disabled={updateItemMutation.isPending}
+                  onClick={() => {
+                    const request = declineWarning?.request;
+                    setDeclineWarning(null);
+                    if (request) updateItemMutation.mutate({ ...request, confirmDecline: true });
+                  }}
+                >
+                  Save changes
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+        )}
+
+        {isEditMode && (
+          <Dialog open={!!valuationChange} onOpenChange={(open) => { if (!open) setValuationChange(null); }}>
+            <DialogContent className="w-full max-w-sm" data-testid="valuation-changed-dialog">
+              <DialogHeader>
+                <DialogTitle>The maximum charge changed</DialogTitle>
+                <DialogDescription data-testid="valuation-changed-message">
+                  {valuationChange ? `The maximum charge is now ${formatMoney(valuationChange.maxCharge)} (it was ${formatMoney(valuationChange.previous)}). Save with the new value?` : ""}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="flex gap-2 pt-2">
+                <Button type="button" variant="outline" className="flex-1" data-testid="button-cancel-valuation" onClick={() => setValuationChange(null)}>Cancel</Button>
+                <Button
+                  type="button"
+                  className="flex-1"
+                  data-testid="button-confirm-valuation"
+                  disabled={updateItemMutation.isPending}
+                  onClick={() => {
+                    const change = valuationChange;
+                    setValuationChange(null);
+                    if (change) updateItemMutation.mutate({ ...change.request, expectedMaxCharge: change.maxCharge });
+                  }}
+                >
+                  Save with new value
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+        )}
+
+        {isEditMode && (
+          <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
+            <DialogContent className="w-full max-w-sm" data-testid="delete-item-dialog">
+              <DialogHeader>
+                <DialogTitle>Delete this item?</DialogTitle>
+                <DialogDescription>
+                  It will be removed from your inventory and from search. This can't be undone.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="flex gap-2 pt-2">
+                <Button type="button" variant="outline" className="flex-1" onClick={() => setShowDeleteDialog(false)}>Cancel</Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  className="flex-1"
+                  data-testid="button-confirm-delete-item"
+                  disabled={deleteItemMutation.isPending}
+                  onClick={() => deleteItemMutation.mutate()}
+                >
+                  {deleteItemMutation.isPending ? "Deleting..." : "Delete item"}
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+        )}
 
         <Dialog open={showLocationModal} onOpenChange={setShowLocationModal}>
           <DialogContent className="w-full max-w-md">

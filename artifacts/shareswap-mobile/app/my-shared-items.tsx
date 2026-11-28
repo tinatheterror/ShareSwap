@@ -21,6 +21,8 @@ import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/context/AuthContext";
 import { apiGet, apiRequest, photoUrl } from "@/lib/api";
 import { fmtDate } from "@/lib/dateUtils";
+import { formatMoney } from "@/lib/money";
+import { defaultWeeklyRate } from "@/lib/rental-calculator";
 import { shareCoinsForTier, usePricingBands } from "@/lib/pricing-bands";
 import { NotificationBell } from "@/components/NotificationBell";
 import { getInventoryStatus, isListingExpired, type StatusKey, type FilterGroup, type InventoryStatus, type MyItem } from "@/lib/inventoryStatus";
@@ -38,6 +40,8 @@ function getStatusColors(status: InventoryStatus): { bg: string; dot: string } {
   }
 }
 
+
+const SWAP_TIER_LABELS: Record<number, string> = { 1: "Budget Friendly Item", 2: "Everyday Household Item", 3: "Premium Item", 4: "High Value Item" };
 
 const STATUS_ORDER: Record<StatusKey, number> = {
   available: 0, lent_out: 1, rented_out: 2, unavailable: 3, gifted: 4, swapped: 5,
@@ -150,6 +154,14 @@ export default function MySharedItemsScreen() {
     const isExpired = status.status === "unavailable" && isListingExpired(item);
     const firstPhoto = item.photos?.[0] ? photoUrl(item.photos[0]) : undefined;
 
+    // The weekly rent: the owner's own rate, else the server's default for the item's value and category (nothing until the bands load).
+    const ownRent = Number(item.dollarsPrice);
+    const rentWeekly = !item.isRentable
+      ? null
+      : Number.isFinite(ownRent) && ownRent > 0
+        ? Math.round(ownRent)
+        : (Number(item.replacementValue) > 0 ? defaultWeeklyRate(bands, Number(item.replacementValue), item.category) : null);
+
     const caps: string[] = [];
     if (item.isLendable) caps.push("Borrow");
     if (item.isRentable) caps.push("Rent");
@@ -230,12 +242,26 @@ export default function MySharedItemsScreen() {
             </View>
           ) : null}
 
-          {/* Tier / ShareCoins */}
-          {item.tier ? (
-            <View style={[s.tierRow, { backgroundColor: colors.muted }]}>
+          {/* Rates: borrow (ShareCoins) and rent (dollars), each only when the item offers it */}
+          {rentWeekly != null ? (
+            <View style={[s.tierRow, { backgroundColor: colors.muted }]} testID="rate-rent">
+              <Feather name="dollar-sign" size={14} color="#0DCEA1" />
+              <Text style={[s.tierCoins, { color: colors.foreground }]}>{formatMoney(rentWeekly)}</Text>
+              <Text style={[s.tierLabel, { color: colors.mutedForeground }]}> rent/week</Text>
+            </View>
+          ) : null}
+          {item.tier && item.isSwappable ? (
+            <View style={[s.tierRow, { backgroundColor: colors.muted }]} testID="rate-swap">
+              <Feather name="repeat" size={14} color="#0DCEA1" />
+              <Text style={[s.tierCoins, { color: colors.foreground }]}>{shareCoinsForTier(bands, item.tier ?? 1) ?? "—"}</Text>
+              <Text style={[s.tierLabel, { color: colors.mutedForeground }]}> ShareCoins: {SWAP_TIER_LABELS[item.tier] ?? `Tier ${item.tier}`}</Text>
+            </View>
+          ) : null}
+          {item.tier && item.isLendable !== false ? (
+            <View style={[s.tierRow, { backgroundColor: colors.muted }]} testID="rate-borrow">
               <Coins size={14} color="#0DCEA1" strokeWidth={2} />
               <Text style={[s.tierCoins, { color: colors.foreground }]}>{shareCoinsForTier(bands, item.tier ?? 1) ?? "—"}</Text>
-              <Text style={[s.tierLabel, { color: colors.mutedForeground }]}> ShareCoins/week</Text>
+              <Text style={[s.tierLabel, { color: colors.mutedForeground }]}> ShareCoins/week borrow</Text>
               <View style={s.aiBadge}>
                 <Feather name="zap" size={10} color="#f59e0b" />
                 <Text style={s.aiText}>AI</Text>

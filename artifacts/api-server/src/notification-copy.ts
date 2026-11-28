@@ -144,6 +144,10 @@ const FULL_BODY_TYPES = new Set([
   "deposit_hold_released", "deposit_unsecured", "deposit_renewal_failed",
   // The owner's handoff-code warning is one sentence the owner needs whole (the name and the cutoff are in it).
   "handoff_code_warning",
+  // What a requester is told when the owner changed what their pending request was made against.
+  "request_declined_owner_edit",
+  // The sentence a requester gets when the owner changed what their pending request was made against.
+  "request_declined_owner_edit",
   // The return auto-confirm notices carry the hours left and what will happen; the claim response reminder carries the deadline.
   "return_auto_confirm_reminder", "return_auto_confirmed", "security_claim_response_reminder",
 ]);

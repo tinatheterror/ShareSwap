@@ -105,7 +105,6 @@ function EditItemBody({ item }: { item: ItemDetail }) {
   const queryClient = useQueryClient();
   const initial = React.useMemo(() => toFormInitial(item), [item]);
   const form = useItemForm({ mode: "edit", initial });
-  const [paused, setPaused] = React.useState(item.isAvailable === false);
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["/api/my-items"] });
@@ -174,19 +173,6 @@ function EditItemBody({ item }: { item: ItemDetail }) {
     void save();
   }
 
-  // Pause takes the listing off the map and search without deleting it; resuming relists it with no end date.
-  const pauseMutation = useMutation({
-    mutationFn: async () => {
-      if (paused) await apiRequest("POST", `/api/items/${item.id}/relist`, {});
-      else await apiRequest("POST", `/api/items/${item.id}/pause`, {});
-    },
-    onSuccess: () => {
-      setPaused((value) => !value);
-      refresh();
-    },
-    onError: (error: Error) => Alert.alert(paused ? "Couldn't resume the listing" : "Couldn't pause the listing", error.message),
-  });
-
   const deleteMutation = useMutation({
     mutationFn: () => apiRequest("DELETE", `/api/items/${item.id}`),
     onSuccess: () => {
@@ -211,10 +197,8 @@ function EditItemBody({ item }: { item: ItemDetail }) {
         submitLabel="Save changes"
         submitting={saving}
         onSubmit={submit}
-        paused={paused}
-        onPause={() => pauseMutation.mutate()}
         onDelete={confirmDelete}
-        busy={pauseMutation.isPending || deleteMutation.isPending}
+        busy={deleteMutation.isPending}
       />
     </View>
   );

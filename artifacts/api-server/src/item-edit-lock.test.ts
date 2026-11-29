@@ -354,26 +354,6 @@ test("the owner's item view and list say whether the item is locked and how many
   assert.deepEqual([mine.find((i) => i.id === busy)?.editLocked, mine.find((i) => i.id === busy)?.pendingRequestCount], [true, 0]);
 });
 
-test("pause: stops the listing, is refused while a request is live, and needs the owner", async () => {
-  const id = await seedItem();
-  const paused = await owner.post(`/api/items/${id}/pause`, {});
-  assert.equal(paused.status, 200, await paused.clone().text());
-  assert.equal((await db.select().from(items).where(eq(items.id, id)))[0].isAvailable, false);
-  const resumed = await owner.post(`/api/items/${id}/relist`, {});
-  assert.equal(resumed.status, 200);
-  assert.equal((await db.select().from(items).where(eq(items.id, id)))[0].isAvailable, true);
-
-  const busy = await seedItem();
-  await seedRequest(busy);
-  const refused = await owner.post(`/api/items/${busy}/pause`, {});
-  assert.equal(refused.status, 409);
-  assert.equal(((await refused.json()) as { code: string }).code, "ITEM_LOCKED_ACTIVE_REQUEST");
-
-  const stranger = new Client((owner as any).baseUrl);
-  await stranger.fetchCsrfToken();
-  assert.ok([401, 403].includes((await stranger.post(`/api/items/${id}/pause`, {})).status));
-});
-
 test("delete still refuses an item with a live request, including one waiting on a return", async () => {
   const id = await seedItem();
   await seedRequest(id, "RETURN_REQUESTED");

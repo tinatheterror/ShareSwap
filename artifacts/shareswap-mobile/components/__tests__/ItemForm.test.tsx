@@ -99,11 +99,11 @@ describe("Edit item screen", () => {
     expect(tree.root.findAll((n) => n.props.value === "An 18 volt cordless drill with two batteries.").length).toBeGreaterThan(0);
   });
 
-  it("shows Pause listing and Delete item only when editing", async () => {
+  it("shows Delete item only when editing, and no Pause or Resume", async () => {
     const tree = await mountEdit();
-    expect(tree.root.findByProps({ testID: "pause-listing" })).toBeTruthy();
     expect(tree.root.findByProps({ testID: "delete-item" })).toBeTruthy();
-    expect(all(tree)).toContain("Pause listing");
+    expect(tree.root.findAllByProps({ testID: "pause-listing" })).toHaveLength(0);
+    expect(all(tree)).not.toContain("Pause listing");
 
     function CreateHarness() {
       const form = useItemForm({ mode: "create" });
@@ -115,11 +115,6 @@ describe("Edit item screen", () => {
     expect(create.root.findAllByProps({ testID: "delete-item" })).toHaveLength(0);
     expect(all(create)).toContain("ShareScan");
     expect(all(create)).toContain("List Item");
-  });
-
-  it("a paused listing offers Resume listing", async () => {
-    const tree = await mountEdit({ isAvailable: false });
-    expect(all(tree)).toContain("Resume listing");
   });
 
   describe("a locked item (a request was accepted, or the swap or gift is done)", () => {
@@ -139,9 +134,8 @@ describe("Edit item screen", () => {
       expect(tree.root.findByProps({ testID: "readonly-photos" })).toBeTruthy();
     });
 
-    it("keeps Pause listing and Delete item", async () => {
+    it("keeps Delete item", async () => {
       const tree = await mountEdit({ editLocked: true });
-      expect(tree.root.findByProps({ testID: "pause-listing" })).toBeTruthy();
       expect(tree.root.findByProps({ testID: "delete-item" })).toBeTruthy();
     });
 

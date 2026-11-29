@@ -1,10 +1,10 @@
-import { and, eq, inArray } from "drizzle-orm";
-import { db, itemRequests, securityClaims } from "@workspace/db";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { db, itemRequests, items, securityClaims } from "@workspace/db";
 import { ACTIVE_CLAIM_STATUSES } from "./security-claims-service";
 
 /**
  * The request statuses that mean an item is spoken for or out with someone: a pending ask, an accepted or paid one, a handoff, a loan in
- * progress, a return being confirmed or overdue, or anything stuck in a dispute. While any of them exists the owner cannot delete or pause
+ * progress, a return being confirmed or overdue, or anything stuck in a dispute. While any of them exists the owner cannot delete
  * the item. (Editing is locked by a narrower rule, below: from the moment a request is accepted.)
  */
 export const ACTIVE_ITEM_REQUEST_STATUSES = [
@@ -76,7 +76,7 @@ export async function itemEditState(itemId: number): Promise<ItemEditState> {
   return (await itemEditStates([itemId])).get(itemId) ?? { locked: false, pendingCount: 0 };
 }
 
-/** The status of one live request (pending included) on the item, or null when there is none: what deleting and pausing look at. */
+/** The status of one live request (pending included) on the item, or null when there is none: what deleting looks at. */
 export async function activeRequestStatus(itemId: number): Promise<string | null> {
   const [row] = await db
     .select({ status: itemRequests.status })
@@ -119,4 +119,85 @@ export function pendingRequestTriggers(next: TriggerInput, stored: TriggerStored
   if (present(next.dollarsPrice) && !sameNumber(next.dollarsPrice, stored.dollarsPrice)) changed.push("dollarsPrice");
   if (present(next.securityDeposit) && !sameNumber(next.securityDeposit, stored.securityDeposit)) changed.push("securityDeposit");
   return changed;
+}
+
+
+// ── One accepted request per item ────────────────────────────────────────────────────────────────────────────────────────────────
+// A request for an item can still be made while another is accepted, and nothing about availability changes at acceptance. But the owner
+// cannot ACCEPT another one while one is accepted, from its acceptance through its return and any open claim on it.
+
+export const ITEM_HAS_ACCEPTED_REQUEST_CODE = "ITEM_HAS_ACCEPTED_REQUEST";
+export const ITEM_HAS_ACCEPTED_REQUEST_MESSAGE = "You already have an accepted request for this item.";
+/** What the other person is told when they are the one accepting (a counter-proposal): they are not "you" in the owner's sentence. */
+export const ITEM_HAS_ACCEPTED_REQUEST_OTHER_MESSAGE = "This item already has an accepted request. Please try again once it has ended.";
+
+// A transaction or the pool; loosely typed because transactions opened with a narrower schema do not unify with `typeof db`.
+type Executor = typeof db | { select: any; update: any; execute: any };
+
+export class ItemHasAcceptedRequestError extends Error {
+  constructor(public readonly blockingRequestId: number) {
+    super(ITEM_HAS_ACCEPTED_REQUEST_CODE);
+  }
+}
+
+/**
+ * The id of a request that stops another one on this item being accepted, or null: any other request accepted-through-live (every
+ * status that locks editing), or a finished loan (BORROW or RENT, returned) that still has a claim open on it.
+ */
+export async function requestBlockingAccept(itemId: number, exceptRequestId: number | null, exec: Executor = db): Promise<number | null> {
+  const rows = await exec
+    .select({ id: itemRequests.id, status: itemRequests.status, requestType: itemRequests.requestType })
+    .from(itemRequests)
+    .where(and(
+      eq(itemRequests.itemId, itemId),
+      exceptRequestId === null ? sql`true` : ne(itemRequests.id, exceptRequestId),
+      inArray(itemRequests.status, [...EDIT_LOCKING_REQUEST_STATUSES, ...FINISHED_REQUEST_STATUSES]),
+    ));
+  const live = rows.find((r: { id: number; status: string }) => EDIT_LOCKING_REQUEST_STATUSES.includes(r.status));
+  if (live) return live.id;
+  const loans = rows.filter((r: { requestType: string }) => r.requestType === "BORROW" || r.requestType === "RENT");
+  if (loans.length === 0) return null;
+  const [claim] = await exec
+    .select({ requestId: securityClaims.requestId })
+    .from(securityClaims)
+    .where(and(inArray(securityClaims.requestId, loans.map((r: { id: number }) => r.id)), inArray(securityClaims.status, [...ACTIVE_CLAIM_STATUSES])))
+    .limit(1);
+  return claim?.requestId ?? null;
+}
+
+/**
+ * Inside the accepting transaction: lock the item's row (two accepts for one item take turns), then check again, so that two owners'
+ * taps racing cannot both succeed. Throws ItemHasAcceptedRequestError, which rolls the whole accept back.
+ */
+export async function assertNoOtherAcceptedRequest(tx: Executor, itemId: number, requestId: number): Promise<void> {
+  await tx.execute(sql`SELECT 1 FROM ${items} WHERE ${items.id} = ${itemId} FOR UPDATE`);
+  const blocking = await requestBlockingAccept(itemId, requestId, tx);
+  if (blocking !== null) throw new ItemHasAcceptedRequestError(blocking);
+}
+
+/** Of these items, the ones where accepting another request is refused right now (what the Accept button is disabled by). */
+export async function itemIdsBlockingAccept(itemIds: number[]): Promise<Set<number>> {
+  const blocked = new Set<number>();
+  if (itemIds.length === 0) return blocked;
+  const ids = [...new Set(itemIds)];
+  const rows = await db
+    .select({ id: itemRequests.id, itemId: itemRequests.itemId, status: itemRequests.status, requestType: itemRequests.requestType })
+    .from(itemRequests)
+    .where(and(inArray(itemRequests.itemId, ids), inArray(itemRequests.status, [...EDIT_LOCKING_REQUEST_STATUSES, ...FINISHED_REQUEST_STATUSES])));
+  const loans: typeof rows = [];
+  for (const r of rows) {
+    if (r.itemId === null) continue;
+    if (EDIT_LOCKING_REQUEST_STATUSES.includes(r.status)) blocked.add(r.itemId);
+    else if (r.requestType === "BORROW" || r.requestType === "RENT") loans.push(r);
+  }
+  const remaining = loans.filter((r) => r.itemId !== null && !blocked.has(r.itemId));
+  if (remaining.length > 0) {
+    const claims = await db
+      .select({ requestId: securityClaims.requestId })
+      .from(securityClaims)
+      .where(and(inArray(securityClaims.requestId, remaining.map((r) => r.id)), inArray(securityClaims.status, [...ACTIVE_CLAIM_STATUSES])));
+    const open = new Set(claims.map((c) => c.requestId));
+    for (const r of remaining) if (open.has(r.id) && r.itemId !== null) blocked.add(r.itemId);
+  }
+  return blocked;
 }

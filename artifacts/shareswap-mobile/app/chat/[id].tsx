@@ -23,7 +23,7 @@ import { ArrowLeftRight, Shield, Coins, Calendar, CreditCard, Package } from "lu
 import { useColors } from "@/hooks/useColors";
 import { apiGet, apiPost, apiPatch, photoUrl } from "@/lib/api";
 import { fmtCalendarDate, fmtCalendarRange, fmtDate as fmtDateUtil, safeDate } from "@/lib/dateUtils";
-import { REQUEST_DATES_PASSED_MESSAGE, REQUEST_NOT_ACCEPTABLE_NOW_CODE, REQUEST_NOT_ACCEPTABLE_NOW_MESSAGE, acceptBlockedByDates } from "@/lib/requestDates";
+import { ITEM_HAS_ACCEPTED_REQUEST_CODE, ITEM_HAS_ACCEPTED_REQUEST_MESSAGE, REQUEST_DATES_PASSED_MESSAGE, REQUEST_NOT_ACCEPTABLE_NOW_CODE, REQUEST_NOT_ACCEPTABLE_NOW_MESSAGE, acceptBlockedByAcceptedRequest, acceptBlockedByDates } from "@/lib/requestDates";
 import { useAuth } from "@/context/AuthContext";
 import { calcSwap, useTierSC } from "@/components/SwapInventorySelector";
 import { InsufficientShareCoinsModal } from "@/components/InsufficientShareCoinsModal";
@@ -97,6 +97,8 @@ interface ItemRequest {
   status: string;
   requesterId: number;
   startDatePassed?: boolean;
+  /** On a pending request, for its owner: another request on the item is accepted, so this one can't be accepted yet. */
+  acceptBlocked?: boolean;
   /** Server-computed in the request's time zone (GET /api/requests); clients only show them. */
   isOverdue?: boolean;
   isEarlyReturn?: boolean;
@@ -487,6 +489,8 @@ export default function ChatScreen() {
   const isBorrower =
     lifecycle?.lifecycle.role === "borrower" ||
     !!(request && request.requesterId === user?.id);
+  // One accepted request at a time: while another request on this item is accepted, the owner's Accept is disabled.
+  const acceptBlockedByOther = !!request && isOwner && acceptBlockedByAcceptedRequest(request, allRequests);
   // Counter proposed to ME (I must respond)
   const hasPendingCounter =
     request?.negotiationStatus === "counter_proposed" &&
@@ -532,6 +536,8 @@ export default function ChatScreen() {
         );
       } else if (e?.code === "ITEM_NO_LONGER_AVAILABLE") {
         Alert.alert("Item no longer available", e.itemName ? `"${e.itemName}" has already been swapped or given away.` : e.message);
+      } else if (e?.code === ITEM_HAS_ACCEPTED_REQUEST_CODE) {
+        Alert.alert("Can't accept this request", e.error || e.message || ITEM_HAS_ACCEPTED_REQUEST_MESSAGE);
       } else if (e?.code === REQUEST_NOT_ACCEPTABLE_NOW_CODE) {
         // The server's own words, which say nothing about why (see api-server/src/sharecoin-funds.ts).
         Alert.alert("Can't accept right now", e.error || e.message || REQUEST_NOT_ACCEPTABLE_NOW_MESSAGE);
@@ -610,6 +616,8 @@ export default function ChatScreen() {
         );
       } else if (e?.code === "ITEM_NO_LONGER_AVAILABLE") {
         Alert.alert("Item no longer available", e.itemName ? `"${e.itemName}" has already been swapped or given away.` : e.message);
+      } else if (e?.code === ITEM_HAS_ACCEPTED_REQUEST_CODE) {
+        Alert.alert("Can't accept this request", e.error || e.message || ITEM_HAS_ACCEPTED_REQUEST_MESSAGE);
       } else if (e?.code === REQUEST_NOT_ACCEPTABLE_NOW_CODE) {
         Alert.alert("Can't accept right now", e.error || e.message || REQUEST_NOT_ACCEPTABLE_NOW_MESSAGE);
       } else if (e?.code === "BORROW_LIMIT_REACHED") {
@@ -1084,9 +1092,11 @@ export default function ChatScreen() {
                 </View>
                 <View style={card.btnRow}>
                   <Pressable
-                    style={[card.btn, { backgroundColor: PRIMARY, borderColor: PRIMARY, flex: 1 }]}
+                    testID="accept-counter"
+                    style={[card.btn, { backgroundColor: PRIMARY, borderColor: PRIMARY, flex: 1, opacity: acceptBlockedByOther ? 0.45 : 1 }]}
                     onPress={() => acceptCounterMutation.mutate()}
-                    disabled={anyMutating}
+                    disabled={anyMutating || acceptBlockedByOther}
+                    accessibilityState={{ disabled: anyMutating || acceptBlockedByOther }}
                   >
                     {acceptCounterMutation.isPending
                       ? <ActivityIndicator size="small" color="#fff" />
@@ -1139,10 +1149,11 @@ export default function ChatScreen() {
                     {/* When the dates have passed there is no Accept at all: the message below stands in its place. */}
                     {!acceptBlockedByDates(request) && (
                       <Pressable
-                        style={[card.btn, { backgroundColor: PRIMARY, borderColor: PRIMARY, flex: 1 }]}
+                        testID="accept-request"
+                        style={[card.btn, { backgroundColor: PRIMARY, borderColor: PRIMARY, flex: 1, opacity: acceptBlockedByOther ? 0.45 : 1 }]}
                         onPress={() => acceptMutation.mutate()}
-                        disabled={anyMutating}
-                        accessibilityState={{ disabled: anyMutating }}
+                        disabled={anyMutating || acceptBlockedByOther}
+                        accessibilityState={{ disabled: anyMutating || acceptBlockedByOther }}
                       >
                         {acceptMutation.isPending
                           ? <ActivityIndicator size="small" color="#fff" />
@@ -1192,6 +1203,11 @@ export default function ChatScreen() {
                   </Pressable>
                 )}
               </View>
+            )}
+            {acceptBlockedByOther && !acceptBlockedByDates(request) && (
+              <Text testID="accept-blocked-message" style={[card.counterBannerText, { color: "#b45309" }]}>
+                {ITEM_HAS_ACCEPTED_REQUEST_MESSAGE}
+              </Text>
             )}
             {isOwner && acceptBlockedByDates(request) &&
               !hasPendingCounter && !iSentCounter && (

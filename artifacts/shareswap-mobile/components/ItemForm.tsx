@@ -78,7 +78,7 @@ export const EDIT_LOCKED_MESSAGE = "This item can't be edited while it has an ac
 /**
  * All the state and rules of the list-an-item form, shared by "List an item" (mode "create") and "Edit item" (mode "edit", pre-filled
  * from `initial`). The screens only add what is theirs: the create screen its choice menu, import and wishlist match; the edit screen its
- * loading, pause and delete.
+ * loading and delete.
  */
 export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initial?: ItemFormInitial }) {
   const isEdit = mode === "edit";
@@ -653,8 +653,6 @@ export function ItemForm({
   onSubmit,
   submitting,
   showShareScan = false,
-  paused = false,
-  onPause,
   onDelete,
   busy = false,
 }: {
@@ -665,8 +663,6 @@ export function ItemForm({
   submitting: boolean;
   /** ShareScan (generate the listing from photos) is for listing a new item only. */
   showShareScan?: boolean;
-  paused?: boolean;
-  onPause?: () => void;
   onDelete?: () => void;
   busy?: boolean;
 }) {
@@ -1210,16 +1206,6 @@ export function ItemForm({
 
           {mode === "edit" ? (
             <View style={{ gap: 10, marginTop: 8 }}>
-              <Pressable
-                testID="pause-listing"
-                accessibilityRole="button"
-                style={[wf.outlineBtn, { borderColor: colors.border, opacity: busy ? 0.6 : 1 }]}
-                onPress={onPause}
-                disabled={busy}
-              >
-                <Feather name={paused ? "play" : "pause"} size={16} color={colors.foreground} />
-                <Text style={{ fontSize: 14, fontFamily: "Inter_500Medium", color: colors.foreground }}>{paused ? "Resume listing" : "Pause listing"}</Text>
-              </Pressable>
               <Pressable
                 testID="delete-item"
                 accessibilityRole="button"

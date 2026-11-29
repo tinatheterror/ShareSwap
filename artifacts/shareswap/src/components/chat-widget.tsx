@@ -1,3 +1,4 @@
+import { ACCEPT_BLOCKED_MESSAGE, AcceptBlockedNote, ITEM_HAS_ACCEPTED_REQUEST_CODE, isAcceptBlocked } from "@/components/accept-blocked";
 import React, { useState, useEffect, useRef } from "react";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
@@ -167,6 +168,8 @@ function parseLocalDate(dateStr: string): Date {
 
 interface ItemRequest {
   id: number;
+  /** Owner only, pending requests: another request on the item is accepted (or its claim is open), so this one cannot be accepted yet. */
+  acceptBlocked?: boolean;
   itemId: number;
   requesterId: number;
   requestType: string;
@@ -691,6 +694,13 @@ export function ChatWidget() {
           description: error.itemName ? `"${error.itemName}" has already been swapped or given away.` : error.message,
           variant: "destructive",
         });
+      } else if (error?.code === ITEM_HAS_ACCEPTED_REQUEST_CODE) {
+        toast({
+          title: "Can't accept yet",
+          description: error.error || error.message || ACCEPT_BLOCKED_MESSAGE,
+          variant: "destructive",
+        });
+        qc.invalidateQueries({ queryKey: ["/api/requests"] });
       } else if (error?.code === REQUEST_NOT_ACCEPTABLE_NOW_CODE) {
         // The server's own words, which say nothing about why (see api-server/src/sharecoin-funds.ts).
         toast({
@@ -1302,6 +1312,8 @@ export function ChatWidget() {
     const iTermsAccepted = request.negotiationStatus === "terms_accepted" && request.status === "PENDING";
     // Start day already passed: the API refuses to accept (directly or a counter), so do not offer it.
     const acceptDisabledByDates = acceptBlockedByDates(request);
+    // Another request on this item is accepted (or its claim is open): the owner's Accept stays off until it ends.
+    const acceptDisabledByOther = isAcceptBlocked(request);
 
     // Show the most recent counter terms when one is pending; otherwise show base request terms.
     // After acceptance the counter dates are promoted into startDate/endDate so those remain correct.
@@ -1479,10 +1491,14 @@ export function ChatWidget() {
                     // The server checks whoever would pay (with its own rounding) and answers with the Not Enough ShareCoins modal.
                     respondToCounterMutation.mutate({ requestId: request.id, accept: true });
                   }}
-                  disabled={respondToCounterMutation.isPending}
+                  disabled={respondToCounterMutation.isPending || acceptDisabledByOther}
+                  data-testid={`button-accept-counter-${request.id}`}
                 >
                   Accept
                 </Button>
+              )}
+              {acceptDisabledByOther && (
+                <AcceptBlockedNote requestId={request.id} />
               )}
               {(request.counterRound ?? 0) < 2 && request.requestType !== "GIFT" && (
                 <Button
@@ -1520,10 +1536,14 @@ export function ChatWidget() {
                   size="sm"
                   className="flex-1 h-9 text-sm font-semibold bg-green-600 hover:bg-green-700"
                   onClick={() => handleAcceptClick(request)}
-                  disabled={acceptMutation.isPending}
+                  disabled={acceptMutation.isPending || acceptDisabledByOther}
+                  data-testid={`button-accept-${request.id}`}
                 >
                   {acceptMutation.isPending ? "Confirming…" : "Confirm & Accept"}
                 </Button>
+              )}
+              {isOwner && iTermsAccepted && acceptDisabledByOther && !acceptDisabledByDates && (
+                <AcceptBlockedNote requestId={request.id} />
               )}
               {isOwner && iTermsAccepted && acceptDisabledByDates && (
                 <p className="text-[10px] text-amber-700 w-full">{REQUEST_DATES_PASSED_MESSAGE}</p>
@@ -1537,10 +1557,14 @@ export function ChatWidget() {
                       size="sm"
                       className="flex-1 h-9 text-sm font-semibold bg-green-600 hover:bg-green-700"
                       onClick={() => handleAcceptClick(request)}
-                      disabled={acceptMutation.isPending}
+                      disabled={acceptMutation.isPending || acceptDisabledByOther}
+                      data-testid={`button-accept-${request.id}`}
                     >
                       {acceptMutation.isPending ? "Accepting…" : "Accept"}
                     </Button>
+                  )}
+                  {acceptDisabledByOther && !acceptDisabledByDates && (
+                    <AcceptBlockedNote requestId={request.id} />
                   )}
                   {(request.counterRound ?? 0) < 2 && request.requestType !== "GIFT" && (
                     <Button

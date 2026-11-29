@@ -96,6 +96,11 @@ async function createPendingRequest(
     counterStartDate?: string;
   } = {},
 ) {
+  // An owner can only accept one request at a time: a loop that accepts several in a row ends the earlier one first.
+  await db.update(itemRequests).set({ status: "CANCELLED" }).where(and(
+    eq(itemRequests.itemId, itemId),
+    inArray(itemRequests.status, ["ACCEPTED", "DEPOSIT_CONFIRMED", "AWAITING_HANDOFF_CONFIRM", "IN_PROGRESS"]),
+  ));
   const [request] = await db
     .insert(itemRequests)
     .values({

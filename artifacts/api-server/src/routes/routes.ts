@@ -13,7 +13,7 @@ import * as uberDirect from "../uber-direct";
 import { randomBytes } from "crypto";
 import { setupAuth, hashPassword, comparePasswords, accountIsBlocked } from "../auth";
 import { trustDepositDiscountPercent } from "../trust-deposit-discount";
-import { ACTIVE_ITEM_REQUEST_STATUSES, activeRequestStatus, itemEditState, itemEditStates, ITEM_LOCKED_ACTIVE_REQUEST_CODE, ITEM_LOCKED_ACTIVE_REQUEST_MESSAGE, OWNER_EDIT_DECLINE_MESSAGE, PENDING_REQUEST_STATUS, PENDING_REQUESTS_DECLINE_CODE, pendingDeclineWarning, pendingRequestTriggers, VALUATION_CHANGED_CODE } from "../item-active-requests";
+import { ACTIVE_ITEM_REQUEST_STATUSES, activeRequestStatus, itemEditState, itemEditStates, ITEM_LOCKED_ACTIVE_REQUEST_CODE, ITEM_LOCKED_ACTIVE_REQUEST_MESSAGE, OWNER_EDIT_DECLINE_MESSAGE, PENDING_REQUEST_STATUS, PENDING_REQUESTS_DECLINE_CODE, pendingDeclineWarning, pendingRequestTriggers, VALUATION_CHANGED_CODE, ITEM_HAS_ACCEPTED_REQUEST_CODE, ITEM_HAS_ACCEPTED_REQUEST_MESSAGE, ITEM_HAS_ACCEPTED_REQUEST_OTHER_MESSAGE, ItemHasAcceptedRequestError, assertNoOtherAcceptedRequest, itemIdsBlockingAccept, requestBlockingAccept } from "../item-active-requests";
 import { CANCELLATION_FLAG_THRESHOLD, CANCELLATION_FLAG_WINDOW_DAYS, listCancellationFlags } from "../cancellation-flags";
 import { db, pool, PLATFORM_CURRENCY , walletTransactions} from "@workspace/db";
 import { currencyForNewCharge, recordCurrency, stampPaymentCurrency } from "../payment-currency";
@@ -116,6 +116,7 @@ import {
   type RequestExpirySweepResult,
 } from "../request-expiry-service";
 import { SWEEP_WATCHDOG_EVERY_MS, SWEEP_WATCHDOG_JOB, checkSweepHeartbeats } from "../sweep-watchdog";
+import { holdItemForOpenClaim, releaseItemAfterClaimClosed, setItemAvailableUnlessClaimOpen } from "../item-claim-availability";
 import { giftedItemIds, isItemPassedOn, ITEM_PASSED_ON_CODE, ITEM_PASSED_ON_MESSAGE, notPassedOnItemSql } from "../passed-on-items";
 import { findReservationConflict, heldItemIdSet, ITEM_ALREADY_COMMITTED_CODE, ITEM_ALREADY_COMMITTED_MESSAGE } from "../swap-reservation";
 import { handoffDeadlineLabel, requestExpiredError, REQUEST_EXPIRED_CODE } from "../request-expiry-copy";
@@ -5404,26 +5405,6 @@ Respond with ONLY the category name, nothing else.`
     }
   });
 
-  // Pause a listing: it stops showing as available until the owner relists it (POST /api/items/:itemId/relist). Refused while a request is live.
-  app.post("/api/items/:itemId/pause", requireEmailVerified, csrfProtection, async (req: any, res) => {
-    const itemId = parseInt(req.params.itemId);
-    if (isNaN(itemId)) return res.status(400).json({ error: "Invalid item ID" });
-    try {
-      const [item] = await db.select({ ownerId: items.ownerId, isDeleted: items.isDeleted }).from(items).where(eq(items.id, itemId)).limit(1);
-      if (!item || item.isDeleted) return res.status(404).json({ error: "Item not found" });
-      if (item.ownerId !== req.user.id) return res.status(403).json({ error: "Not your item" });
-      if (await isItemPassedOn(itemId)) return res.status(409).json({ error: ITEM_PASSED_ON_MESSAGE, code: ITEM_PASSED_ON_CODE });
-      if ((await activeRequestStatus(itemId)) !== null) {
-        return res.status(409).json({ code: ITEM_LOCKED_ACTIVE_REQUEST_CODE, error: "Can't pause while a request is active." });
-      }
-      await db.update(items).set({ isAvailable: false, updatedAt: new Date() }).where(eq(items.id, itemId));
-      return res.json({ success: true });
-    } catch (err) {
-      console.error("Error pausing item:", err);
-      return res.status(500).json({ error: "Failed to pause item" });
-    }
-  });
-
   // Returns active booking windows for an item so the request form can block those dates
   app.get("/api/items/:itemId/booked-dates", async (req, res) => {
     const itemId = parseInt(req.params.itemId);
@@ -7224,7 +7205,12 @@ Respond with ONLY the category name, nothing else.`
       )
       .orderBy(desc(itemRequests.createdAt));
 
+    // The owner's Accept button is disabled for a pending request while another request on the same item is accepted (or its claim is open).
+    const acceptBlockedItems = await itemIdsBlockingAccept(
+      rawRows.filter((r) => r.status === "PENDING" && r.itemOwnerId === req.user!.id && r.itemId !== null).map((r) => r.itemId as number),
+    );
     const requests = rawRows.map((r) => ({
+      acceptBlocked: r.status === "PENDING" && r.itemOwnerId === req.user!.id && r.itemId !== null && acceptBlockedItems.has(r.itemId),
       id: r.id,
       itemId: r.itemId,
       requesterId: r.requesterId,
@@ -7442,25 +7428,12 @@ Respond with ONLY the category name, nothing else.`
       }
     }
 
-    // Block acceptance if the item is currently physically out with another neighbour
-    if (status === "ACCEPTED") {
-      const physicallyOutStatuses = ["IN_PROGRESS", "HANDOFF_CONFIRMED", "AWAITING_HANDOFF_CONFIRM", "HANDOFF_DISPUTED", "DISPUTED"];
-      const [activeOut] = await db
-        .select({ id: itemRequests.id, status: itemRequests.status })
-        .from(itemRequests)
-        .where(
-          and(
-            eq(itemRequests.itemId, request.items.id),
-            ne(itemRequests.id, requestId),
-            sql`${itemRequests.status} = ANY(ARRAY[${sql.raw(physicallyOutStatuses.map(s => `'${s}'`).join(","))}])`
-          )
-        )
-        .limit(1);
-
-      if (activeOut) {
-        return res.status(409).json({
-          error: "This item is currently out with a neighbour. You can only accept new requests once it has been returned safely.",
-        });
+    // One accepted request per item: while another request on this item is accepted (through its handoff, loan and return, and any open
+    // claim on it) the owner cannot accept this one. Requests can still be made; they wait as pending.
+    if (status === "ACCEPTED" && request.item_requests.status !== "ACCEPTED") {
+      const blocking = await requestBlockingAccept(request.items.id, requestId);
+      if (blocking !== null) {
+        return res.status(409).json({ code: ITEM_HAS_ACCEPTED_REQUEST_CODE, error: ITEM_HAS_ACCEPTED_REQUEST_MESSAGE, conflictingRequestId: blocking, itemId: request.items.id });
       }
     }
 
@@ -7512,11 +7485,15 @@ Respond with ONLY the category name, nothing else.`
     // lock on the payer's row. If they cannot be reserved after all (another accept got there first) nothing was changed.
     let updatedRequest: typeof itemRequests.$inferSelect;
     if (status === "ACCEPTED") {
-      const accepted = await acceptWithFunds({
+      let accepted: Awaited<ReturnType<typeof acceptWithFunds<typeof itemRequests.$inferSelect>>>;
+      try {
+        accepted = await acceptWithFunds({
         request: request.item_requests,
         item: request.items,
         borrowAllowance: true,
         commit: async (tx) => {
+          // Two accepts for one item take turns on the item's row, so both cannot succeed.
+          await assertNoOtherAcceptedRequest(tx, request.items.id, requestId);
           const [row] = await tx
             .update(itemRequests)
             .set({ status, ...counterPromotionFields, acceptedAt: new Date() })
@@ -7524,7 +7501,13 @@ Respond with ONLY the category name, nothing else.`
             .returning();
           return row ?? null;
         },
-      });
+        });
+      } catch (error) {
+        if (error instanceof ItemHasAcceptedRequestError) {
+          return res.status(409).json({ code: ITEM_HAS_ACCEPTED_REQUEST_CODE, error: ITEM_HAS_ACCEPTED_REQUEST_MESSAGE, conflictingRequestId: error.blockingRequestId, itemId: request.items.id });
+        }
+        throw error;
+      }
       if (!accepted.ok) {
         const block = await acceptFailureResponse({ reason: accepted.reason, actorId: req.user.id, request: request.item_requests, item: request.items });
         return res.status(block.status).json(block.body);
@@ -8208,11 +8191,14 @@ Respond with ONLY the category name, nothing else.`
       let updated: typeof itemRequests.$inferSelect;
       if (requestAccepted) {
         // The accept reserves the payer's ShareCoins in the same transaction (sharecoin-funds.ts).
-        const accepted = await acceptWithFunds({
+        let accepted: Awaited<ReturnType<typeof acceptWithFunds<typeof itemRequests.$inferSelect>>>;
+        try {
+          accepted = await acceptWithFunds({
           request: request.item_requests,
           item: request.items,
           borrowAllowance: true,
           commit: async (tx) => {
+            if (request.item_requests.status !== "ACCEPTED") await assertNoOtherAcceptedRequest(tx, request.items.id, requestId);
             const [row] = await tx
               .update(itemRequests)
               .set(termsFields)
@@ -8220,7 +8206,13 @@ Respond with ONLY the category name, nothing else.`
               .returning();
             return row ?? null;
           },
-        });
+          });
+        } catch (error) {
+          if (error instanceof ItemHasAcceptedRequestError) {
+            return res.status(409).json({ code: ITEM_HAS_ACCEPTED_REQUEST_CODE, error: ITEM_HAS_ACCEPTED_REQUEST_OTHER_MESSAGE, conflictingRequestId: error.blockingRequestId, itemId: request.items.id });
+          }
+          throw error;
+        }
         if (!accepted.ok) {
           const block = await acceptFailureResponse({ reason: accepted.reason, actorId: req.user.id, request: request.item_requests, item: request.items });
           return res.status(block.status).json(block.body);
@@ -10892,6 +10884,8 @@ Respond with ONLY the category name, nothing else.`
             settlementStartDeadlineAt: new Date(decisionDeadline.getTime() - OVERDUE_POLICY.CAPTURE_OPERATION_SAFETY_BUFFER_MINUTES * 60_000),
           }).where(eq(itemRequests.id, requestId));
         }
+        // A loan that already came back keeps its item unavailable until this claim is resolved.
+        await holdItemForOpenClaim(tx, requestId);
         await tx.insert(requestLifecycleEvents).values({ requestId, eventType: "CLAIM_OPENED", actorId: req.user.id, idempotencyKey: `claim-opened-${created.id}`, details: { claimId: created.id } });
         return created;
       });
@@ -11001,6 +10995,8 @@ Respond with ONLY the category name, nothing else.`
     } catch (error: any) { return res.status(error.status || 500).json({ error: error.message || "Could not decide claim" }); }
     if (!claim) return res.status(409).json({ error: "Claim is not eligible for decision" });
     if (!approved) {
+      // The claim is resolved (not upheld): the item can be listed again once nothing else holds it.
+      await releaseItemAfterClaimClosed(db, claim.requestId).catch((error) => console.error("Could not make the item available after a rejected claim:", error));
       try { await releaseRejectedClaim(claim.id, stripe as any); }
       catch (error: any) { return res.status(409).json({ error: error.message || "Claim rejected but the deposit return requires review" }); }
     }
@@ -13910,7 +13906,7 @@ Respond with ONLY the category name, nothing else.`
             : isNull(itemRequests.depositPaymentIntentId),
         )).returning({ id: itemRequests.id });
         if (!finalized) return res.status(409).json({ message: "Deposit operation was superseded" });
-        await db.update(items).set({ isAvailable: true }).where(eq(items.id, request.item_requests.itemId));
+        await setItemAvailableUnlessClaimOpen(db, request.item_requests.itemId!, request.item_requests.id);
         notifyAvailabilitySubscribers(request.item_requests.itemId, request.items.name).catch(() => {});
       } else if (action === "release_deposit") {
         const terminalClaim = await claimDepositTerminalAction(requestId, "cancel");
@@ -13952,7 +13948,7 @@ Respond with ONLY the category name, nothing else.`
             : isNull(itemRequests.depositPaymentIntentId),
         )).returning({ id: itemRequests.id });
         if (!finalized) return res.status(409).json({ message: "Deposit operation was superseded" });
-        await db.update(items).set({ isAvailable: true }).where(eq(items.id, request.item_requests.itemId));
+        await setItemAvailableUnlessClaimOpen(db, request.item_requests.itemId!, request.item_requests.id);
         notifyAvailabilitySubscribers(request.item_requests.itemId, request.items.name).catch(() => {});
       } else {
         return res.status(400).json({ message: "Unknown action" });

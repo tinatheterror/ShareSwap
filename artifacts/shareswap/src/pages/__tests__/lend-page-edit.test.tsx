@@ -5,7 +5,7 @@ import { TEST_BANDS } from "@/lib/test-bands";
 
 // Edit item is the List an Item form, filled in. What differs: the title and button, no ShareScan, the whole form is read-only from the
 // moment a request is accepted, pending requests are declined only after the owner confirms, the value is worked out again (and shown)
-// when what the AI looks at changes, and pause and delete sit at the bottom.
+// when what the AI looks at changes, and delete sits at the bottom.
 
 const mocks = vi.hoisted(() => ({
   apiRequest: vi.fn(),
@@ -77,30 +77,24 @@ describe("Edit item", () => {
     expect(screen.getByDisplayValue("A two burner stove, works perfectly")).toBeTruthy();
   });
 
-  it("the list form still says List Your Item, shows ShareScan, and has no pause or delete", async () => {
+  it("the list form still says List Your Item, shows ShareScan, and has no delete", async () => {
     mocks.search = "";
     mount(savedItem());
     expect(await screen.findByText("List Your Item")).toBeTruthy();
     expect(screen.getAllByText("ShareScan").length).toBeGreaterThan(0);
-    expect(screen.queryByTestId("button-pause-listing")).toBeNull();
     expect(screen.queryByTestId("button-delete-item")).toBeNull();
   });
 
-  it("has Pause listing and Delete item at the bottom; a paused listing offers Resume listing", async () => {
+  it("has Delete item at the bottom of the edit form, and no Pause listing", async () => {
     mount(savedItem());
-    expect((await screen.findByTestId("button-pause-listing")).textContent).toBe("Pause listing");
-    expect(screen.getByTestId("button-delete-item").textContent).toBe("Delete item");
-    cleanup();
-    mount(savedItem({ isAvailable: false }));
-    expect((await screen.findByTestId("button-pause-listing")).textContent).toBe("Resume listing");
+    expect((await screen.findByTestId("button-delete-item")).textContent).toBe("Delete item");
+    expect(screen.queryByTestId("button-pause-listing")).toBeNull();
+    expect(screen.queryByText(/pause/i)).toBeNull();
   });
 
-  it("pauses through the server, and deleting asks first, then removes the item", async () => {
+  it("deleting asks first, then removes the item", async () => {
     mount(savedItem());
-    fireEvent.click(await screen.findByTestId("button-pause-listing"));
-    await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledWith("POST", "/api/items/7/pause", {}));
-
-    fireEvent.click(screen.getByTestId("button-delete-item"));
+    fireEvent.click(await screen.findByTestId("button-delete-item"));
     expect(await screen.findByTestId("delete-item-dialog")).toBeTruthy();
     expect(mocks.apiRequest).not.toHaveBeenCalledWith("DELETE", "/api/items/7");
     fireEvent.click(screen.getByTestId("button-confirm-delete-item"));
@@ -129,8 +123,7 @@ describe("Edit item", () => {
     expect(screen.getByDisplayValue("Camping stove").closest("fieldset[disabled]")).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
     expect(screen.queryByText("ShareScan")).toBeNull();
-    // Pause and Delete follow the server's live-request rules and stay at the bottom.
-    expect((screen.getByTestId("button-pause-listing") as HTMLButtonElement).disabled).toBe(true);
+    // Delete follows the server's live-request rules and stays at the bottom.
     expect(screen.getByTestId("button-delete-item")).toBeTruthy();
     // The old per-field messages are gone.
     expect(screen.queryAllByTestId("locked-message")).toHaveLength(0);

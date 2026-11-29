@@ -1,3 +1,4 @@
+import { setItemAvailableUnlessClaimOpen } from "./item-claim-availability";
 import { refundableDepositCents } from "./deposit-charge";
 import { randomUUID } from "node:crypto";
 import {
@@ -889,9 +890,8 @@ async function finalizeReturn(
     )).returning();
     if (!updated) throw new Error("Request changed before the return could complete");
 
-    await tx.update(items)
-      .set({ isAvailable: true, updatedAt: now })
-      .where(eq(items.id, row.item.id));
+    // Back on the shelf, unless a claim on this loan is still open: then it waits until the claim is resolved.
+    await setItemAvailableUnlessClaimOpen(tx, row.item.id, requestId, { updatedAt: now });
 
     const itemName = row.item.name.length > 20 ? `${row.item.name.slice(0, 20)}…` : row.item.name;
     const isInPerson = row.request.depositMethod === "in_person";

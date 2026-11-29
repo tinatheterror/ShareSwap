@@ -1780,29 +1780,14 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
     },
   });
 
-  // Pause and delete (edit mode only). A paused listing stops showing as available until it is resumed; neither is possible while a
-  // request is live, and the server says so.
+  // Delete (edit mode only). It is not possible while a request is live, and the server says so.
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-  const itemPaused = isEditMode && (editItem as any)?.isAvailable === false && !formLocked;
   const refreshAfterItemChange = () => {
     queryClient.invalidateQueries({ queryKey: [`/api/items/${editItemId}`] });
     queryClient.invalidateQueries({ queryKey: ["/api/items"] });
     queryClient.invalidateQueries({ queryKey: ["/api/my-items"] });
     queryClient.invalidateQueries({ queryKey: ["/api/nearby-items"] });
   };
-  const pauseMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", `/api/items/${editItemId}/${itemPaused ? "relist" : "pause"}`, {});
-      return res.json();
-    },
-    onSuccess: () => {
-      refreshAfterItemChange();
-      toast({ title: itemPaused ? "Listing resumed" : "Listing paused", description: itemPaused ? "Neighbours can find and request it again." : "Neighbours won't see it until you resume it." });
-    },
-    onError: (error: Error) => {
-      toast({ title: itemPaused ? "Could not resume the listing" : "Could not pause the listing", description: error.message, variant: "destructive" });
-    },
-  });
   const deleteItemMutation = useMutation({
     mutationFn: async () => {
       await apiRequest("DELETE", `/api/items/${editItemId}`);
@@ -3001,17 +2986,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
 
             {isEditMode && (
               <div className="lg:col-start-2 lg:col-span-2 flex flex-col gap-2 border-t pt-4" data-testid="edit-item-actions">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full"
-                  data-testid="button-pause-listing"
-                  disabled={pauseMutation.isPending || (formLocked && !itemPaused)}
-                  onClick={() => pauseMutation.mutate()}
-                >
-                  {itemPaused ? "Resume listing" : "Pause listing"}
-                </Button>
-                {formLocked && <p className="text-xs text-amber-700">Can't pause or delete while a request is active.</p>}
+                {formLocked && <p className="text-xs text-amber-700">Can't delete while a request is active.</p>}
                 <Button
                   type="button"
                   variant="outline"

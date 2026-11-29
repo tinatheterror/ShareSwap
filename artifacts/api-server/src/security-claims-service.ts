@@ -1,3 +1,4 @@
+import { releaseItemAfterClaimClosed } from "./item-claim-availability";
 import { depositRefundAmount } from "./deposit-charge";
 
 /** `{ amount }` when a refund names an amount (a charge that included a processing fee refunds the deposit only), otherwise nothing: refund it all. */
@@ -373,6 +374,7 @@ export async function finalizeDisputeReleaseToBorrower(
       .returning({ id: securityClaims.id, ownerId: securityClaims.ownerId, borrowerId: securityClaims.borrowerId });
     const amount = Number(request.depositCapturedAmount ?? request.trustDepositAmount ?? 0);
     const stamp = claimResolvedStamp({ refunded: amount, awarded: 0, captured: depositWasCharged(request) });
+    if (closed.length > 0) await releaseItemAfterClaimClosed(tx, request.id);
     for (const claim of closed) {
       await insertClaimChatEvent(tx, claim, request.id, stamp.content, {
         ...stamp.metadata, claimId: claim.id, cardLast4: request.depositCardLast4, depositMode: request.depositMode,
@@ -603,6 +605,7 @@ async function finalizeApprovedSettlement(args: {
     await tx.update(securityClaims).set({
       status: "SETTLED", settlementStatus: manualPayout ? "MANUAL_REVIEW" : "SETTLED", manualReviewReason: manualPayout ? AWARD_PAYOUT_MANUAL_REASON : null, updatedAt: completedAt,
     }).where(and(eq(securityClaims.id, claim.id), eq(securityClaims.status, "PROCESSING")));
+    await releaseItemAfterClaimClosed(tx, request.id);
     await tx.update(itemRequests).set({
       depositStatus: "settled", depositReleasedAt: completedAt, depositRefundedAmount: refundAmount.toFixed(2), depositRetainedAmount: amount.toFixed(2),
       depositRenewalStatus: null, depositOperationToken: null, depositOperationType: null,

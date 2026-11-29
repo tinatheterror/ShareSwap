@@ -1,5 +1,5 @@
 import { Feather } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import React from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
@@ -8,6 +8,15 @@ import { ItemForm, declinePendingMessage, useItemForm, type ItemFormInitial } fr
 import { useColors } from "@/hooks/useColors";
 import { apiGet, apiRequest } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
+
+/**
+ * Leave the edit screen. Going back needs somewhere to go back to: opened straight from a link or after a page reload there is no screen
+ * before this one, and a plain back does nothing. Then the owner's list of items is where they land.
+ */
+function leaveEdit(router: { back: () => void; replace: (href: never) => void; canGoBack?: () => boolean }) {
+  if (router.canGoBack?.() ?? true) router.back();
+  else router.replace("/my-shared-items" as never);
+}
 
 /** What GET /api/items/:id returns to the owner that the edit form needs. Everything is optional: the server fills what it has. */
 interface ItemDetail {
@@ -103,7 +112,7 @@ function EditItemBody({ item }: { item: ItemDetail }) {
       result?.borrowRentPending
         ? "Your item has been updated. We can't estimate its value right now, so borrowing and renting stay off. We'll let you know when it's been valued."
         : "Your item has been updated.",
-      [{ text: "OK", onPress: () => router.back() }],
+      [{ text: "OK", onPress: () => leaveEdit(router) }],
     );
   };
 
@@ -189,6 +198,17 @@ export default function EditItemScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const colors = useColors();
+  const navigation = useNavigation();
+  // The header's own back button, so it works with no history too (see leaveEdit).
+  React.useEffect(() => {
+    navigation.setOptions({
+      headerLeft: () => (
+        <Pressable onPress={() => leaveEdit(router)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back" testID="edit-back">
+          <Feather name="chevron-left" size={26} color={colors.foreground} />
+        </Pressable>
+      ),
+    });
+  }, [navigation, router, colors.foreground]);
   const { data: item, isLoading, isError } = useQuery<ItemDetail>({
     queryKey: [`/api/items/${id}`],
     queryFn: () => apiGet<ItemDetail>(`/api/items/${id}`),
@@ -211,7 +231,7 @@ export default function EditItemScreen() {
         <View style={styles.centered}>
           <Feather name="alert-circle" size={40} color={colors.mutedForeground} />
           <Text style={[styles.errorText, { color: colors.mutedForeground }]}>Couldn't load item</Text>
-          <Pressable style={[styles.backBtn, { backgroundColor: colors.primary }]} onPress={() => router.back()}>
+          <Pressable style={[styles.backBtn, { backgroundColor: colors.primary }]} onPress={() => leaveEdit(router)}>
             <Text style={[styles.backBtnText, { color: colors.primaryForeground }]}>Go Back</Text>
           </Pressable>
         </View>

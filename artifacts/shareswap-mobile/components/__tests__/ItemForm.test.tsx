@@ -8,8 +8,9 @@ import { ItemForm, useItemForm } from "../ItemForm";
 
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock("expo-image-picker", () => ({}));
-const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn() };
-jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => ({ id: "7" }), useFocusEffect: () => {} }));
+const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => true) };
+const mockSetOptions = jest.fn();
+jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => ({ id: "7" }), useFocusEffect: () => {}, useNavigation: () => ({ setOptions: mockSetOptions }) }));
 jest.mock("@expo/vector-icons", () => {
   const React = require("react");
   const { View } = require("react-native");
@@ -98,6 +99,23 @@ describe("Edit item screen", () => {
     const name = tree.root.findAll((n) => n.props.value === "Cordless drill")[0];
     expect(name).toBeTruthy();
     expect(tree.root.findAll((n) => n.props.value === "An 18 volt cordless drill with two batteries.").length).toBeGreaterThan(0);
+  });
+
+  it("the header's back button goes back, and goes to my items when there is no screen to go back to", async () => {
+    mockRouter.back.mockClear(); mockRouter.replace.mockClear();
+    await mountEdit();
+    const options = mockSetOptions.mock.calls[mockSetOptions.mock.calls.length - 1][0] as { headerLeft: () => { props: { onPress: () => void; accessibilityLabel: string } } };
+    const back = options.headerLeft();
+    expect(back.props.accessibilityLabel).toBe("Back");
+    mockRouter.canGoBack.mockReturnValue(true);
+    back.props.onPress();
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    mockRouter.canGoBack.mockReturnValue(false);
+    back.props.onPress();
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(mockRouter.replace).toHaveBeenCalledWith("/my-shared-items");
+    mockRouter.canGoBack.mockReturnValue(true);
   });
 
   it("shows Delete item only when editing, and no Pause or Resume", async () => {

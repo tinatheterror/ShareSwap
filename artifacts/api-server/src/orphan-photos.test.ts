@@ -172,6 +172,24 @@ test("a successful save keeps what it uploaded", async () => {
   assert.deepEqual((await db.select({ photos: items.photos }).from(items).where(eq(items.id, id)))[0].photos, [`/uploads/${created[0]}`]);
 });
 
+// ── A photo the server cannot accept is a 400 that says so, not "something went wrong on our side" ─────────
+
+test("a photo of an unsupported type is refused with a 400 and a message, and nothing is saved or left behind", async () => {
+  const kept = plantFile(1_000, "kept-type");
+  const id = await seedItem([kept.url]);
+  const beforeFiles = filesNow();
+  const body = await editForm(0, [kept.url]);
+  body.append("photos", new Blob([new Uint8Array([1, 2, 3])], { type: "application/octet-stream" }), "photo-0.jpg");
+  const refused = await owner.patchForm(`/api/items/${id}`, body);
+  assert.equal(refused.status, 400);
+  const answer = (await refused.json()) as { code: string; error: string; referenceId?: string };
+  assert.equal(answer.code, "INVALID_IMAGE_TYPE");
+  assert.match(answer.error, /application\/octet-stream/);
+  assert.equal(answer.referenceId, undefined, "it is not a server error");
+  assert.deepEqual(newFilesSince(beforeFiles), []);
+  assert.deepEqual((await db.select({ photos: items.photos }).from(items).where(eq(items.id, id)))[0].photos, [kept.url]);
+});
+
 // ── The daily sweep ─────────────────────────────────────────────────────────────────────────────────────────
 
 const old = (ms: number) => Date.now() - ORPHAN_PHOTO_MIN_AGE_MS - ms;

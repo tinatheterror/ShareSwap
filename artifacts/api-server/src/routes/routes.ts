@@ -1118,7 +1118,11 @@ const upload = multer({
     if (allowedMimeTypes.includes(mimeType) && allowedExtensions.includes(ext)) {
       cb(null, true);
     } else {
-      cb(new Error('Invalid file type. Only JPEG, PNG, GIF, and WebP images are allowed.'));
+      // A refusal of the file, not a server fault: the person is told what was wrong (a 400), not "something went wrong on our side".
+      const refusal = new Error(`That photo can't be used (${mimeType || "unknown type"}). Use a JPEG, PNG, GIF or WebP image.`) as Error & { status: number; code: string };
+      refusal.status = 400;
+      refusal.code = "INVALID_IMAGE_TYPE";
+      cb(refusal);
     }
   },
 });

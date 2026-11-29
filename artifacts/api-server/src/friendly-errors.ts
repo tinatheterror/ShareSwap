@@ -60,11 +60,15 @@ export function errorShield(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-type HttpishError = Error & { status?: number; statusCode?: number; type?: string };
+type HttpishError = Error & { status?: number; statusCode?: number; type?: string; code?: string };
+
+/** A refusal of an uploaded photo's type: the message names what was wrong, so it is shown as it is. */
+export const INVALID_IMAGE_TYPE_CODE = "INVALID_IMAGE_TYPE";
 
 /** Pure: status and message for an error that reached the final handler. Exported for tests. */
 export function describeUncaught(err: HttpishError): { status: number; message: string } {
   const status = err.status ?? err.statusCode;
+  if (err.code === INVALID_IMAGE_TYPE_CODE) return { status: 400, message: err.message };
   if (err.type === "entity.too.large" || status === 413) return { status: 413, message: "That upload is too large. Try a smaller file." };
   if (err.type === "entity.parse.failed" || err.type === "encoding.unsupported" || status === 400) {
     return { status: 400, message: "We couldn't read that request. Please try again." };
@@ -88,6 +92,6 @@ export function installErrorHandlers(app: Express) {
     if (status >= 500) return res.status(status).json({ error: message });
     // A 4xx from a parser or middleware: log it quietly, keep the friendly text.
     logger.warn({ method: req.method, path: req.originalUrl?.split("?")[0], status, errType: err.type }, "[error] request refused");
-    return res.status(status).json({ error: message });
+    return res.status(status).json({ error: message, ...(err.code === INVALID_IMAGE_TYPE_CODE ? { code: INVALID_IMAGE_TYPE_CODE } : {}) });
   });
 }

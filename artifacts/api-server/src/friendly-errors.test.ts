@@ -116,5 +116,8 @@ test("shieldBody and describeUncaught are pure", () => {
     referenceId: "SS-00000000",
   });
   assert.equal(describeUncaught(new Error("boom")).status, 500);
+  // A photo of a type the server does not accept is a refusal of the file (400 with its own words), not a server fault.
+  const refusal = Object.assign(new Error("That photo can't be used (image/heic). Use a JPEG, PNG, GIF or WebP image."), { status: 400, code: "INVALID_IMAGE_TYPE" });
+  assert.deepEqual(describeUncaught(refusal), { status: 400, message: refusal.message });
   assert.equal(describeUncaught(Object.assign(new Error("x"), { status: 418 })).status, 418);
 });

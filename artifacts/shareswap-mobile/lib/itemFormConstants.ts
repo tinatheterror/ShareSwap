@@ -190,6 +190,37 @@ export const maxChargeInfo = (who: "borrower" | "renter") => `This is the most y
 export const LOW_CONFIDENCE_NOTE = "Low-confidence estimate. Add brand, model, details or clearer photos to improve the estimate.";
 
 
+/**
+ * The photo as a browser uploads it: a file the server accepts is labelled JPEG, PNG, GIF or WebP. A blob read from a picked photo can come
+ * back with no type, or a type the server refuses (octet-stream, HEIC, AVIF); the server then answers with a refusal. A browser that can
+ * decode the image re-encodes it as JPEG. A blob with no useful type is labelled by what the picker said it was. A real image in a format
+ * the browser cannot decode (HEIC in most browsers) is refused here, with a message, instead of being sent mislabelled.
+ */
+export async function webUploadBlob(blob: Blob, asset: ImagePicker.ImagePickerAsset): Promise<Blob> {
+  const type = (blob.type || "").toLowerCase();
+  const normalized = type === "image/jpg" ? "image/jpeg" : type;
+  if ((ALLOWED_MIME as readonly string[]).includes(normalized)) return normalized === blob.type ? blob : new Blob([blob], { type: normalized });
+  try {
+    const bitmap = await createImageBitmap(blob);
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+    const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+    if (jpeg) return jpeg;
+  } catch {
+    // The browser cannot decode it: fall through to the picker's own label.
+  }
+  // A real image in a format the server cannot read (HEIC from an iPhone, AVIF, ...) must not be relabelled as JPEG: the server would fail
+  // to decode it and the photo would be lost. Say so now, while the owner can pick another photo.
+  const reported = (type || (asset.mimeType ?? "")).toLowerCase();
+  if (reported.startsWith("image/") && !(ALLOWED_MIME as readonly string[]).includes(reported) && reported !== "image/jpg") {
+    throw new Error(`This photo is in a format (${reported.replace("image/", "").toUpperCase()}) that can't be uploaded from a browser. Use a JPEG, PNG or WebP photo instead.`);
+  }
+  // No type, or a generic one (octet-stream): label it by what the picker or the file name says.
+  return new Blob([blob], { type: getImageMimeType(asset) });
+}
+
 export async function appendImageUpload(
   formData: FormData,
   fieldName: string,
@@ -199,11 +230,13 @@ export async function appendImageUpload(
 ) {
   const filename = getImageFilename(asset, index, prefix);
   if (Platform.OS === "web") {
-    const blob = await fetch(asset.uri).then((response) => {
+    const picked = await fetch(asset.uri).then((response) => {
       if (!response.ok) throw new Error("Could not read the selected photo.");
       return response.blob();
     });
-    formData.append(fieldName, blob, filename);
+    const blob = await webUploadBlob(picked, asset);
+    const ext = blob.type === "image/jpeg" ? "jpg" : blob.type.split("/")[1] || "jpg";
+    formData.append(fieldName, blob, `${prefix}-${index}.${ext}`);
     return;
   }
 

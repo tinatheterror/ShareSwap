@@ -205,6 +205,41 @@ export async function deleteFromStorage(urlOrKey: string): Promise<void> {
   }
 }
 
+/** A public image (item photo, profile photo, ...) as stored, and when it was uploaded. */
+export interface StoredImage { url: string; uploadedAt: number }
+
+// uploadToStorage names a file `<name>-<milliseconds><ext>` (Object Storage key `images/...`, or a random name under ./uploads).
+const UPLOAD_TIMESTAMP = /-(\d{13})(\.[A-Za-z0-9]+)?$/;
+
+/**
+ * Every public image in storage with the time it was uploaded: the `images/` keys in Object Storage and the files in ./uploads (the
+ * local fallback). The upload time comes from the file name; a local file without one uses its modified time, and an Object
+ * Storage key without one is left out, so it can never be treated as old. Private files are never listed.
+ */
+export async function listPublicImages(): Promise<StoredImage[]> {
+  const found: StoredImage[] = [];
+  const storageClient = await getClient();
+  if (storageClient) {
+    const result = await storageClient.list({ prefix: "images/" });
+    if (!result.ok) throw new Error(`Could not list Object Storage images: ${result.error?.message ?? "unknown error"}`);
+    for (const object of result.value) {
+      const stamp = UPLOAD_TIMESTAMP.exec(object.name)?.[1];
+      if (stamp) found.push({ url: `/storage/${object.name}`, uploadedAt: Number(stamp) });
+    }
+  }
+  if (fs.existsSync(uploadsDir)) {
+    for (const name of fs.readdirSync(uploadsDir)) {
+      const full = path.join(uploadsDir, name);
+      let stat: fs.Stats;
+      try { stat = fs.statSync(full); } catch { continue; }
+      if (!stat.isFile()) continue;
+      const stamp = UPLOAD_TIMESTAMP.exec(name)?.[1];
+      found.push({ url: `/uploads/${name}`, uploadedAt: stamp ? Number(stamp) : stat.mtimeMs });
+    }
+  }
+  return found;
+}
+
 export async function getFromStorage(storageKey: string): Promise<Buffer | null> {
   const storageClient = await getClient();
   if (!storageClient) return null;

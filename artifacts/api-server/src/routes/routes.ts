@@ -44,7 +44,8 @@ import { publicUserGuard } from "../public-user-guard";
 import { banUser, removeItem, restoreItem, unbanUser } from "../moderation-service";
 import { log } from "../vite";
 import multer from "multer";
-import { uploadToStorage } from "../storage";
+import { uploadToStorage, deleteFromStorage } from "../storage";
+import { cleanupOrphanPhotos } from "../orphan-photo-cleanup";
 import { bufferToCleanDataUrl, sniffImageType, stripDataUrl, UnsupportedImageError } from "../image-metadata";
 import path from "path";
 import * as express from "express";
@@ -140,7 +141,7 @@ import { shouldRunBackgroundJobs } from "../background-jobs-gate";
 import { backgroundJobs } from "../background-jobs-registry";
 import { startRequestExpirySweepTimer } from "../request-expiry-timer";
 import { guardedJob } from "../guarded-job";
-import { ACCOUNT_DELETION_JOB, HANDOFF_DEADLINES_JOB, REQUEST_EXPIRY_JOB, resolveAccountDeletionEnvMode, createReadRunRecorder, resolveJobSwitch, resolveReadExpiryPolicy, timerRunRecorder } from "../job-switches";
+import { ORPHAN_PHOTO_CLEANUP_JOB, resolveOrphanPhotoCleanupEnvMode, ACCOUNT_DELETION_JOB, HANDOFF_DEADLINES_JOB, REQUEST_EXPIRY_JOB, resolveAccountDeletionEnvMode, createReadRunRecorder, resolveJobSwitch, resolveReadExpiryPolicy, timerRunRecorder } from "../job-switches";
 import { CANCELLABLE_REQUEST_TYPES, cancelBorrowRentRequest, requestCancelledNotice } from "../cancel-service";
 import { depositMethodRejection } from "../deposit-method-rules";
 import {
@@ -4404,12 +4405,23 @@ Respond with ONLY the category name, nothing else.`
         return res.status(400).json({ code: "TOO_MANY_PHOTOS", error: `An item can have up to ${MAX_ITEM_PHOTOS} photos.` });
       }
 
+      // The photos are stored before the rest of the save is known to succeed (the owner may still cancel the "will decline N pending
+      // requests" warning, the value may have changed, the save may fail). When the response is anything but a success, the files this
+      // attempt stored are deleted again, so nothing is left attached to nothing. A file the item already had is never touched.
+      const storedThisAttempt: string[] = [];
+      let itemSaved = false;
+      res.on("close", () => {
+        // Once the item row is saved the photos are attached to it, whatever happens to the response (a dropped connection included).
+        if (itemSaved) return;
+        for (const url of storedThisAttempt) void deleteFromStorage(url).catch((error) => console.error("[Item Update] could not discard", url, error));
+      });
       if (files && files.length > 0) {
         // Upload new photos to object storage, after the kept ones
         photoUrls = [...(keptPhotos ?? [])];
         for (const file of files) {
           try {
             const storageUrl = await uploadToStorage(file.buffer, file.originalname);
+            storedThisAttempt.push(storageUrl);
             photoUrls.push(storageUrl);
             console.log(`[Item Update] Photo uploaded: ${file.originalname} -> ${storageUrl}`);
           } catch (error) {
@@ -4585,6 +4597,7 @@ Respond with ONLY the category name, nothing else.`
         }
         return saved;
       });
+      itemSaved = true;
       for (const request of declined) {
         Promise.resolve(sendPushToUser(request.requesterId, {
           title: "Request declined", body: OWNER_EDIT_DECLINE_MESSAGE,
@@ -11908,6 +11921,22 @@ Respond with ONLY the category name, nothing else.`
       });
       void runAccountDeletionSweep();
       backgroundJobs.setInterval(() => void runAccountDeletionSweep(), 60 * 60 * 1000);
+
+      // Daily: public photos older than 24 hours that nothing in the database mentions (a failed save, a cancelled warning, photos an
+      // owner removed). ORPHAN_PHOTO_CLEANUP_MODE is the default when no job_switches row exists, and it is a dry run unless set to live.
+      const orphanPhotoMode = resolveOrphanPhotoCleanupEnvMode(process.env.ORPHAN_PHOTO_CLEANUP_MODE);
+      if (orphanPhotoMode !== "off") console.log(`[orphan-photos] cleanup mode: ${orphanPhotoMode}`);
+      const runOrphanPhotoCleanup = guardedJob({
+        name: ORPHAN_PHOTO_CLEANUP_JOB,
+        envMode: orphanPhotoMode,
+        supportsDryRun: true,
+        run: async (mode) => {
+          const result = await cleanupOrphanPhotos({ dryRun: mode !== "live" });
+          return `mode=${mode} listed=${result.listed} old=${result.old} orphans=${result.orphans} deleted=${result.deleted} failed=${result.failed} deferred=${result.deferred}`;
+        },
+      });
+      backgroundJobs.setTimeout(() => void runOrphanPhotoCleanup(), 5 * 60 * 1000);
+      backgroundJobs.setInterval(() => void runOrphanPhotoCleanup(), 24 * 60 * 60 * 1000);
     }, 30 * 1000);
   }
 

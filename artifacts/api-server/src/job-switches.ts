@@ -28,6 +28,17 @@ export function resolveAccountDeletionEnvMode(raw: string | undefined): JobMode 
   return parseSwitchMode(raw?.trim().toLowerCase()) ?? "off";
 }
 
+/** Deletes public photos older than 24 hours that nothing in the database mentions (orphan-photo-cleanup.ts). Daily. */
+export const ORPHAN_PHOTO_CLEANUP_JOB = "orphan-photo-cleanup";
+
+/**
+ * ORPHAN_PHOTO_CLEANUP_MODE=live|dry-run|off. Unset or unrecognised is a dry run: it logs the files it would delete and deletes nothing,
+ * until a job_switches row (or this variable) says live. Deleting files cannot be undone, so it is never live by default.
+ */
+export function resolveOrphanPhotoCleanupEnvMode(raw: string | undefined): JobMode {
+  return parseSwitchMode(raw?.trim().toLowerCase()) ?? "dry-run";
+}
+
 export type SwitchQuery = (text: string, params: unknown[]) => Promise<{ rows: any[] }>;
 
 const poolQuery: SwitchQuery = async (text, params) => {

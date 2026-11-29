@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { eq, inArray } from "drizzle-orm";
-import { db, itemRequests, items, messages, notifications, pool, requestLifecycleEvents, securityClaims, shareCoinHolds, users } from "@workspace/db";
+import { db, itemRequests, items, messages, notifications, pool, requestLifecycleEvents, securityClaims, shareCoinHolds, users, verifications } from "@workspace/db";
 import { hashPassword } from "./auth.js";
 import { Client, startApp } from "./auth-test-client.js";
 import { declineRequestsForGoneItems } from "./item-availability.js";
@@ -20,6 +20,7 @@ const userIds: number[] = [];
 const itemIds: number[] = [];
 const requestIds: number[] = [];
 let close: () => Promise<void>;
+let baseUrl: string;
 let owner: Client;
 let ownerId: number;
 let requesterId: number;
@@ -30,12 +31,15 @@ before(async () => {
   const rows = await db.insert(users).values([
     { username: `${UNIQUE}-owner`, displayName: "Olive Owner", password, emailVerified: true },
     { username: `${UNIQUE}-req`, displayName: "Remy Requester", password, emailVerified: true, subscriptionTier: "member", shareCoins: "1000.00" },
-    { username: `${UNIQUE}-req2`, displayName: "Rae Requester", password, emailVerified: true, subscriptionTier: "member", shareCoins: "1000.00" },
+    { username: `${UNIQUE}-req2`, displayName: "Rae Requester", password, emailVerified: true, subscriptionTier: "member", stripePaymentMethodId: `pm_${UNIQUE}_req2`, shareCoins: "1000.00" },
   ]).returning({ id: users.id });
   [ownerId, requesterId, otherRequesterId] = rows.map((r) => r.id);
   userIds.push(...rows.map((r) => r.id));
+  // A borrow request needs a fully verified requester (an approved ID check and a card): the real request route is used below.
+  await db.insert(verifications).values([{ userId: otherRequesterId, status: "approved" }] as any);
   const app = await startApp();
   close = app.close;
+  baseUrl = app.baseUrl;
   owner = new Client(app.baseUrl);
   await owner.fetchCsrfToken();
   assert.equal((await owner.post("/api/login", { username: `${UNIQUE}-owner`, password: PASSWORD })).status, 200);
@@ -57,6 +61,7 @@ after(async () => {
       await db.delete(items).where(inArray(items.id, itemIds));
     }
     await db.delete(notifications).where(inArray(notifications.userId, userIds));
+    await db.delete(verifications).where(inArray(verifications.userId, userIds));
     await db.delete(users).where(inArray(users.id, userIds));
   } finally {
     await close();
@@ -259,4 +264,37 @@ test("a completed borrow or rent declines nothing: the other pending requests st
   const rented = await seedRequest(item, "RETURNED", "RENT", otherRequesterId);
   assert.deepEqual(await declineRequestsForGoneItems(rented), []);
   assert.equal(await statusOf(waiting), "PENDING");
+});
+
+test("a user can still make a request for an item that has an accepted one, and the owner can accept it once the first one ends", async () => {
+  const item = await seedItem();
+  const first = await seedRequest(item, "PENDING", "BORROW", requesterId);
+  assert.equal((await accept(first)).status, 200);
+  assert.equal(await availableOf(item), true, "nothing about the item changed at acceptance");
+
+  // Someone else asks for it through the real request route, with the first request accepted.
+  const second = new Client(baseUrl);
+  await second.fetchCsrfToken();
+  assert.equal((await second.post("/api/login", { username: `${UNIQUE}-req2`, password: PASSWORD })).status, 200);
+  await second.fetchCsrfToken();
+  const day = (n: number) => new Date(Date.now() + n * DAY).toISOString().slice(0, 10);
+  const created = await second.post(`/api/items/${item}/request`, { requestType: "BORROW", startDate: day(30), endDate: day(37), depositMethod: "in_person", replacementValueAcknowledged: true });
+  assert.ok(created.status < 300, `the request was refused: ${created.status} ${await created.clone().text()}`);
+  const [row] = await db.select().from(itemRequests).where(eq(itemRequests.itemId, item)).then((rows) => rows.filter((r) => r.requesterId === otherRequesterId));
+  assert.ok(row, "the new request exists");
+  requestIds.push(row.id);
+  assert.equal(row.status, "PENDING");
+
+  // While the first is accepted the owner cannot accept the new one.
+  const blocked = await accept(row.id);
+  assert.equal(blocked.status, 409);
+  assert.equal(((await blocked.json()) as { code: string }).code, ITEM_HAS_ACCEPTED_REQUEST_CODE);
+  assert.equal(await statusOf(row.id), "PENDING");
+
+  // Once the first one ends, the owner can accept it.
+  await db.update(itemRequests).set({ status: "COMPLETED" }).where(eq(itemRequests.id, first));
+  const accepted = await accept(row.id);
+  assert.equal(accepted.status, 200, await accepted.clone().text());
+  // An in-person deposit moves straight on from ACCEPTED to DEPOSIT_CONFIRMED: either way it is accepted now.
+  assert.ok(["ACCEPTED", "DEPOSIT_CONFIRMED"].includes(await statusOf(row.id)));
 });

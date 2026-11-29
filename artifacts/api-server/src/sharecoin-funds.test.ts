@@ -271,16 +271,16 @@ test("once the payer can afford it again, the blocked person is told it can be a
   await setCoins(requesterId, 3);
   assert.equal((await owner.patch(`/api/requests/${swap.id}`, { status: "ACCEPTED" })).status, 409);
 
-  await notifyUnblockedRequests({ notify: true });
+  await notifyUnblockedRequests({ notify: true, onlyRequestIds: requestIds });
   assert.deepEqual((await notesFor(ownerId, swap.id)).filter((n) => n.type === "request_acceptable"), [], "still short: nothing yet");
 
   await setCoins(requesterId, 50);
-  assert.ok((await notifyUnblockedRequests({ notify: true })) >= 1);
+  assert.ok((await notifyUnblockedRequests({ notify: true, onlyRequestIds: requestIds })) >= 1);
   const ready = (await notesFor(ownerId, swap.id)).filter((n) => n.type === "request_acceptable");
   assert.equal(ready.length, 1);
   assert.equal(ready[0].message, `You can now accept the request for "${swap.ownerItem.name}".`);
   assert.doesNotMatch(`${ready[0].title} ${ready[0].message}`.replace(swap.ownerItem.name, ""), /ShareCoin|requester|payer|short|balance|\d/i);
-  await notifyUnblockedRequests({ notify: true });
+  await notifyUnblockedRequests({ notify: true, onlyRequestIds: requestIds });
   assert.equal((await notesFor(ownerId, swap.id)).filter((n) => n.type === "request_acceptable").length, 1, "not repeated");
 
   const accepted = await owner.patch(`/api/requests/${swap.id}`, { status: "ACCEPTED" });
@@ -305,13 +305,13 @@ test("by default (FUNDS_UNBLOCKED_NOTICE off) no 'You can now accept' notice is 
     assert.equal(nudges.length, 1, "the payer's 'more ShareCoins needed' nudge is not part of this switch");
 
     await setCoins(requesterId, 50);
-    assert.equal(await notifyUnblockedRequests(), 0, "nothing sent");
+    assert.equal(await notifyUnblockedRequests({ onlyRequestIds: requestIds }), 0, "nothing sent");
     assert.deepEqual((await notesFor(ownerId, swap.id)).filter((n) => n.type === "request_acceptable"), []);
 
     const closed = await db.select().from(requestLifecycleEvents).where(and(eq(requestLifecycleEvents.requestId, swap.id), eq(requestLifecycleEvents.eventType, "FUNDS_UNBLOCKED")));
     assert.equal(closed.length, 1, "the block is closed, so switching the notice on later never announces it");
     assert.deepEqual((closed[0].details as { notified: boolean }).notified, false);
-    assert.equal(await notifyUnblockedRequests({ notify: true }), 0, "an old block is not announced after the notice is switched on");
+    assert.equal(await notifyUnblockedRequests({ notify: true, onlyRequestIds: requestIds }), 0, "an old block is not announced after the notice is switched on");
 
     await clearCooldowns();
     assert.equal((await owner.patch(`/api/requests/${swap.id}`, { status: "ACCEPTED" })).status, 200, "and it can be accepted");

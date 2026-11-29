@@ -307,14 +307,18 @@ export async function recordFundsBlock(
  */
 export const fundsUnblockedNoticeEnabled = (env: NodeJS.ProcessEnv = process.env) => envFlagOn(env.FUNDS_UNBLOCKED_NOTICE);
 
-export async function notifyUnblockedRequests(options: { now?: Date; exec?: Executor; notify?: boolean } = {}): Promise<number> {
+export async function notifyUnblockedRequests(options: { now?: Date; exec?: Executor; notify?: boolean; /** Only these requests' blocks (tests, so a run does not touch another file's rows); absent means every block, as the server job does. */ onlyRequestIds?: readonly number[] } = {}): Promise<number> {
   const exec = options.exec ?? db;
   const notify = options.notify ?? fundsUnblockedNoticeEnabled();
   const since = new Date((options.now ?? new Date()).getTime() - 14 * 24 * 3_600_000);
   const blocks = await exec
     .select()
     .from(requestLifecycleEvents)
-    .where(and(eq(requestLifecycleEvents.eventType, FUNDS_BLOCKED_EVENT), gte(requestLifecycleEvents.createdAt, since)))
+    .where(and(
+      eq(requestLifecycleEvents.eventType, FUNDS_BLOCKED_EVENT),
+      gte(requestLifecycleEvents.createdAt, since),
+      ...(options.onlyRequestIds ? [inArray(requestLifecycleEvents.requestId, [...options.onlyRequestIds])] : []),
+    ))
     .limit(500);
   if (blocks.length === 0) return 0;
 

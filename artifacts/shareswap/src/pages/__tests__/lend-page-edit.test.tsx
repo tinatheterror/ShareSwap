@@ -165,6 +165,18 @@ describe("Edit item", () => {
     expect((patches()[0][2] as FormData).get("confirmDeclinePending")).toBe("true");
   }, 20_000);
 
+  it("after a save the item's own cached copy is refreshed, so the next Edit shows the new details", async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    try {
+      mount(savedItem());
+      await screen.findByText("Edit item");
+      await edit("Camping stove", "Camping stove, two burner");
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => expect(patches()).toHaveLength(1), { timeout: 8000 });
+      await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["/api/items/7"] }), { timeout: 8000 });
+    } finally { invalidate.mockRestore(); }
+  }, 20_000);
+
   it("a name or category change alone does not warn, and neither does a form with no pending requests", async () => {
     mount(savedItem({ pendingRequestCount: 2 }));
     await screen.findByText("Edit item");

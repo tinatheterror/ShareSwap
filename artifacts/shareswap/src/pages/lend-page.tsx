@@ -1747,6 +1747,9 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
       return result;
     },
     onSuccess: () => {
+      // The item itself is cached under its own key (/api/items/<id>, with no refetch on focus). Without this the next Edit opens the old
+      // details, so the changes look unsaved, and saving again would put the old details back.
+      queryClient.invalidateQueries({ queryKey: [`/api/items/${editItemId}`] });
       queryClient.invalidateQueries({ queryKey: ["/api/items"] });
       queryClient.invalidateQueries({ queryKey: ["/api/my-items"] });
       queryClient.invalidateQueries({ queryKey: ["/api/nearby-items"] });

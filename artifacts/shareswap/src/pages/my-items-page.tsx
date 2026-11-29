@@ -506,9 +506,7 @@ export default function MyItemsPage() {
                         <div className="flex items-center justify-between gap-2 mt-2 p-2 bg-amber-50 rounded-lg border border-amber-200">
                           <div>
                             <p className="text-xs font-medium text-amber-800">
-                              Listing expired
-                            </p>
-                            <p className="text-[10px] text-amber-600">
+                              Listing expired ·{" "}
                               {new Date(
                                 item.listingExpiresAt,
                               ).toLocaleDateString("en-US", {

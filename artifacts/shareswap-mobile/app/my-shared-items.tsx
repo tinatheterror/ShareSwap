@@ -277,12 +277,9 @@ export default function MySharedItemsScreen() {
             >
               <View style={{ flex: 1 }}>
                 {isExpired ? (
-                  <>
-                    <Text style={s.relistTitle}>Listing expired</Text>
-                    <Text style={s.relistSub}>
-                      {fmtDate(item.listingExpiresAt, { month: "short", day: "numeric", year: "numeric" })}
-                    </Text>
-                  </>
+                  <Text style={s.relistTitle}>
+                    Listing expired · {fmtDate(item.listingExpiresAt, { month: "short", day: "numeric", year: "numeric" })}
+                  </Text>
                 ) : (
                   <Text style={[s.relistTitle, { color: colors.mutedForeground }]}>Ready to share again?</Text>
                 )}

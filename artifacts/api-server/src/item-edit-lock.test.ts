@@ -442,3 +442,14 @@ test("photos: new files without existingPhotos replace the photos, as older clie
   assert.equal(photos.length, 1);
   assert.ok(!photos.includes("/uploads/old-1.jpg"));
 });
+
+test("saving an edit never changes whether the item is available, whatever the form sends", async () => {
+  for (const available of [true, false]) {
+    const id = await seedItem({ isAvailable: available });
+    const sent = await owner.patch(`/api/items/${id}`, form({ dollarsPrice: "15", isAvailable: String(!available) }));
+    assert.equal(sent.status, 200, await sent.clone().text());
+    const row = (await db.select().from(items).where(eq(items.id, id)))[0];
+    assert.equal(row.isAvailable, available, `edit of an item that was ${available ? "available" : "unavailable"}`);
+    assert.equal(Number(row.dollarsPrice), 15);
+  }
+});

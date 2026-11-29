@@ -2,6 +2,8 @@ import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { pool } from "@workspace/db";
 import { rederiveVerifiedConditionRatings } from "./condition-rating-repair";
+import { ACTIVE_ITEM_REQUEST_STATUSES } from "./item-active-requests";
+import { ACTIVE_CLAIM_STATUSES } from "./security-claims-service";
 
 const migrationRelativePaths = [
   "lib/db/scripts/0002_deposit_renewal_columns.sql",
@@ -597,6 +599,50 @@ export async function ensureClaimBorrowerEvidenceColumn() {
   await runMigrationFile(CLAIM_BORROWER_EVIDENCE_FILE);
 }
 
+export const CLEAR_PAUSED_ITEMS_MARKER = "migration:clear-paused-items";
+
+/**
+ * One-off: the Pause listing feature was removed (2026-11-29), so an item it left unavailable has no way back except Relist. This makes
+ * available again every item that is unavailable for no other reason: not deleted, not expired, not removed by moderators, not swapped or
+ * given away, its owner active (not deactivated, banned, deleted or deleting), no live request and no open claim on it. The marker row
+ * makes it run once; the update is also harmless to repeat. Returns the ids it changed.
+ */
+export async function clearLeftoverPausedItems(): Promise<number[]> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const marker = await client.query(
+      `INSERT INTO scheduled_job_runs (job_name, last_started_at, last_success_at, last_status, run_count)
+       VALUES ($1, now(), now(), 'ok', 1) ON CONFLICT (job_name) DO NOTHING RETURNING job_name`,
+      [CLEAR_PAUSED_ITEMS_MARKER],
+    );
+    if (marker.rowCount === 0) { await client.query("ROLLBACK"); return []; }
+    const { rows } = await client.query(
+      `UPDATE items SET is_available = true, updated_at = now()
+        WHERE is_available = false AND is_deleted = false
+          AND moderation_status = 'visible'
+          AND (listing_expires_at IS NULL OR listing_expires_at > now())
+          AND COALESCE(is_swapped, false) = false
+          AND NOT EXISTS (SELECT 1 FROM item_requests g WHERE g.item_id = items.id AND g.request_type = 'GIFT' AND g.status IN ('COMPLETED', 'COMPLETED_EARLY'))
+          AND EXISTS (SELECT 1 FROM users u WHERE u.id = items.owner_id AND COALESCE(u.account_status, 'active') = 'active' AND u.deletion_requested_at IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM item_requests r WHERE r.item_id = items.id AND r.status = ANY($1))
+          AND NOT EXISTS (SELECT 1 FROM security_claims c JOIN item_requests cr ON cr.id = c.request_id WHERE cr.item_id = items.id AND c.status = ANY($2))
+        RETURNING id`,
+      [[...ACTIVE_ITEM_REQUEST_STATUSES], [...ACTIVE_CLAIM_STATUSES]],
+    );
+    const ids = rows.map((r: { id: number }) => r.id).sort((a: number, b: number) => a - b);
+    await client.query(`UPDATE scheduled_job_runs SET state = $2::jsonb WHERE job_name = $1`, [CLEAR_PAUSED_ITEMS_MARKER, JSON.stringify({ itemIds: ids })]);
+    await client.query("COMMIT");
+    console.log(`[startup-migrations] paused items: made ${ids.length} leftover paused item(s) available again${ids.length ? `: ${ids.join(", ")}` : ""}`);
+    return ids;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 export async function applyStartupMigrations() {
   for (const relativePath of migrationRelativePaths) {
     await runMigrationFile(relativePath);
@@ -632,4 +678,5 @@ export async function applyStartupMigrations() {
   await ensureScheduledJobRunsTable();
   await ensureJobSwitchesTable();
   await ensureJobSwitchesAttributionConstraint();
+  await clearLeftoverPausedItems();
 }

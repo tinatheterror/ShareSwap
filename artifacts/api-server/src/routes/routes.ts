@@ -1012,6 +1012,7 @@ export async function checkAndAwardAchievements(userId: number) {
 
 // Initialize Stripe - will be loaded from connector
 import { getUncachableStripeClient, getStripePublishableKey } from "../stripe.server";
+import { completeVerificationIfReady } from "../verification-completion";
 import { subscriptionWebhookHandler, type SubscriptionWebhookDeps } from "../subscription-webhook";
 import { DISPUTE_WEBHOOK_PATH, SUBSCRIPTION_WEBHOOK_PATH, isServerToServerPath } from "../server-to-server-routes";
 import { disputeWebhookHandler } from "../dispute-webhook";
@@ -2904,72 +2905,21 @@ export function registerRoutes(
           })
           .where(eq(verifications.id, verification.id));
 
-        const VERIFICATION_TRUST_BOOST = 50;
-        const [currentUser] = await db
-          .select({ stripePaymentMethodId: users.stripePaymentMethodId })
-          .from(users)
-          .where(eq(users.id, userId));
-
-        const hasPaymentMethod = !!currentUser?.stripePaymentMethodId;
-
-        const verifiedScore = sql<number>`LEAST(500, COALESCE(reputation_score, 0) + ${VERIFICATION_TRUST_BOOST})`;
-        await db
-          .update(users)
-          .set({
-            isVerified: hasPaymentMethod,
-            verifiedAt: hasPaymentMethod ? new Date() : null,
-            fullName: fullName || undefined,
-            trustScore: verifiedScore,
-            reputationLevel: trustLevelForSqlScore(verifiedScore),
-          })
-          .where(eq(users.id, userId));
-
-        await db.insert(reputationActivities).values({
-          userId,
-          activityType: "VERIFICATION_APPROVED",
-          points: VERIFICATION_TRUST_BOOST,
-          description: "Identity verified via Persona (ID + selfie match)",
-        });
-
-        const VERIFICATION_SHARECOIN_REWARD = 5;
-        await db.insert(shareCoinsTransactions).values({
-          userId,
-          amount: VERIFICATION_SHARECOIN_REWARD.toString(),
-          description: "Profile Verification Bonus",
-          transactionType: "EARNED",
-        });
-
-        await db
-          .update(users)
-          .set({
-            shareCoins: sql`share_coins + ${VERIFICATION_SHARECOIN_REWARD}`,
-          })
-          .where(eq(users.id, userId));
-
-        console.log(`✅ Persona verification approved for user ${userId}`);
-
-        await db.insert(notifications).values([
-          {
-            userId,
-            type: "sharecoin_earned",
-            title: `+${VERIFICATION_SHARECOIN_REWARD} ShareCoins Earned`,
-            message: `+${VERIFICATION_SHARECOIN_REWARD} ShareCoins for completing identity verification.`,
-            isRead: false,
-          },
-          {
-            userId,
-            type: "trust_score_changed",
-            title: `Trust Score +${VERIFICATION_TRUST_BOOST}`,
-            message: "ID verification approved",
-            isRead: false,
-          },
-        ]);
-        await checkAndAwardAchievements(userId);
+        // Approving the ID earns nothing by itself: the badge and the reward come when a saved card is also on file (verification-completion.ts).
+        if (fullName) await db.update(users).set({ fullName }).where(eq(users.id, userId));
+        const completion = await completeVerificationIfReady(userId);
+        if (completion.rewarded) await checkAndAwardAchievements(userId);
+        console.log(`✅ Persona verification approved for user ${userId}${completion.verified ? " (fully verified)" : " (waiting for a saved card)"}`);
 
         res.json({
           success: true,
           status: "approved",
-          message: "Verified! Trust score boost and 5 ShareCoins awarded.",
+          fullyVerified: completion.verified,
+          message: completion.rewarded
+            ? "Verified! Trust score boost and 5 ShareCoins awarded."
+            : completion.verified
+              ? "Identity verified."
+              : "ID approved. Add a card to finish verification and earn your reward.",
         });
       } else if (personaStatus === "completed") {
         await db
@@ -12979,17 +12929,7 @@ Respond with ONLY the category name, nothing else.`
       }
       await attachAsDefault(stripeInstance, setupCustomerId, paymentMethod, user?.existingPaymentMethodId);
 
-      // Check if user has approved ID verification
-      const [idVerification] = await db
-        .select({ status: verifications.status })
-        .from(verifications)
-        .where(eq(verifications.userId, req.user.id))
-        .orderBy(desc(verifications.createdAt))
-        .limit(1);
-      
-      const hasApprovedId = idVerification?.status === 'approved';
-      
-      // Update user with payment method details and potentially verify
+      // Save the card; with an approved ID already on file this completes verification (and pays the reward once).
       await db
         .update(users)
         .set({
@@ -12999,10 +12939,10 @@ Respond with ONLY the category name, nothing else.`
           paymentMethodExpMonth: paymentMethod.card.exp_month,
           paymentMethodExpYear: paymentMethod.card.exp_year,
           paymentMethodAddedAt: new Date(),
-          // Set verified if both ID and payment method are now satisfied
-          ...(hasApprovedId && { isVerified: true, verifiedAt: new Date() }),
         })
         .where(eq(users.id, req.user.id));
+      const completion = await completeVerificationIfReady(req.user.id);
+      if (completion.rewarded) await checkAndAwardAchievements(req.user.id);
 
       res.json({
         success: true,
@@ -13070,17 +13010,7 @@ Respond with ONLY the category name, nothing else.`
       // billing portal and subscriptions use it, and detach the card it replaces.
       await attachAsDefault(stripeInstance, saveCustomerId, paymentMethod, user.existingPaymentMethodId);
 
-      // Check if user has approved ID verification
-      const [idVerification] = await db
-        .select({ status: verifications.status })
-        .from(verifications)
-        .where(eq(verifications.userId, req.user.id))
-        .orderBy(desc(verifications.createdAt))
-        .limit(1);
-      
-      const hasApprovedId = idVerification?.status === 'approved';
-      
-      // Update user with payment method details and potentially verify
+      // Save the card; with an approved ID already on file this completes verification (and pays the reward once).
       await db
         .update(users)
         .set({
@@ -13090,10 +13020,10 @@ Respond with ONLY the category name, nothing else.`
           paymentMethodExpMonth: paymentMethod.card.exp_month,
           paymentMethodExpYear: paymentMethod.card.exp_year,
           paymentMethodAddedAt: new Date(),
-          // Set verified if both ID and payment method are now satisfied
-          ...(hasApprovedId && { isVerified: true, verifiedAt: new Date() }),
         })
         .where(eq(users.id, req.user.id));
+      const completion = await completeVerificationIfReady(req.user.id);
+      if (completion.rewarded) await checkAndAwardAchievements(req.user.id);
 
       res.json({
         success: true,

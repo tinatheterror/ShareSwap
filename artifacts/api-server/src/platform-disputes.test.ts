@@ -515,7 +515,7 @@ const upload = async (client: Client, bytes: string) => {
 test("evidence photos: the owner uploads, only the uploader and admins can read them, and the URL is unguessable and not public", async () => {
   await anonymous.fetchCsrfToken();
   assert.equal((await anonymous.postForm("/api/uploads/dispute-evidence", photoForm("x"))).status, 401);
-  assert.equal((await owner.postForm("/api/uploads/dispute-evidence", photoForm("x", "evil.html", "text/html"))).status, 500, "only images");
+  assert.equal((await owner.postForm("/api/uploads/dispute-evidence", photoForm("x", "evil.html", "text/html"))).status, 400, "only images");
 
   const url = await upload(owner, "private-bytes");
   const token = privateTokenOf(url)!;

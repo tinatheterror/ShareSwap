@@ -84,3 +84,54 @@ test("an approved ID with a card on file gets the badge, and can borrow and rent
   const me = (await (await clients.withcard.get("/api/user")).json()) as any;
   assert.deepEqual([me.isVerified, me.canBorrow, me.canRent], [true, true, true]);
 });
+
+// ── The reward: nothing for one half, everything once for both ───────────────────────────────────────────────────────────────────
+const ledger = async (who: string) => {
+  const [u] = await db.select({ coins: users.shareCoins, score: users.trustScore, isVerified: users.isVerified }).from(users).where(eq(users.id, ids[who]));
+  const coins = await db.select().from(shareCoinsTransactions).where(eq(shareCoinsTransactions.userId, ids[who]));
+  const activities = await db.select().from(reputationActivities).where(eq(reputationActivities.userId, ids[who]));
+  const notes = await db.select().from(notifications).where(eq(notifications.userId, ids[who]));
+  return { user: u, coins: coins.filter((c) => c.description === "Profile Verification Bonus").length, activities: activities.filter((a) => a.activityType === "VERIFICATION_APPROVED").length, notes: notes.map((n) => n.type).sort() };
+};
+
+test("an approved ID alone pays no reward and sends no notification", async () => {
+  const l = await ledger("nocard");
+  assert.deepEqual([l.user.isVerified, l.coins, l.activities, l.notes], [false, 0, 0, []]);
+});
+
+test("an approved ID plus a card pays the badge, +5 ShareCoins, the trust boost and the notifications once", async () => {
+  const l = await ledger("withcard");
+  // The achievements check that follows the reward adds its own badge notification (the "verified member" achievement).
+  assert.deepEqual([l.user.isVerified, l.coins, l.activities, l.notes], [true, 1, 1, ["badge_earned", "sharecoin_earned"]]);
+  assert.ok(Number(l.user.coins) >= 5, "the +5 (the achievement can add a little more)");
+  assert.equal(Number(l.user.score), 50);
+});
+
+test("a card saved after the ID completes verification and pays once; saving again, or removing and re-adding the card, pays nothing more", async () => {
+  const { completeVerificationIfReady } = await import("./verification-completion.js");
+  assert.deepEqual(await completeVerificationIfReady(ids.nocard), { verified: false, rewarded: false }, "no card yet");
+  await db.update(users).set({ stripePaymentMethodId: "pm_test_card_2" }).where(eq(users.id, ids.nocard));
+  assert.deepEqual(await completeVerificationIfReady(ids.nocard), { verified: true, rewarded: true });
+  assert.deepEqual(await completeVerificationIfReady(ids.nocard), { verified: true, rewarded: false });
+  let l = await ledger("nocard");
+  assert.deepEqual([l.user.isVerified, l.coins, l.activities, l.notes], [true, 1, 1, ["sharecoin_earned"]]);
+  assert.equal(Number(l.user.coins), 5);
+  assert.equal(Number(l.user.score), 50);
+
+  await db.update(users).set({ stripePaymentMethodId: null, isVerified: false }).where(eq(users.id, ids.nocard));
+  await db.update(users).set({ stripePaymentMethodId: "pm_test_card_3" }).where(eq(users.id, ids.nocard));
+  assert.deepEqual(await completeVerificationIfReady(ids.nocard), { verified: true, rewarded: false });
+  l = await ledger("nocard");
+  assert.deepEqual([l.user.isVerified, l.coins, l.activities], [true, 1, 1]);
+  assert.equal(Number(l.user.coins), 5);
+});
+
+test("two requests finishing the second half at once pay once", async () => {
+  const { completeVerificationIfReady } = await import("./verification-completion.js");
+  const [row] = await db.insert(users).values({ username: `${unique}-race`, password: "x", emailVerified: true, stripePaymentMethodId: "pm_race" } as any).returning();
+  ids.race = row.id;
+  await db.insert(verifications).values({ userId: row.id, status: "approved", idNumber: "x", personaStatus: "approved" } as any);
+  const results = await Promise.all([completeVerificationIfReady(row.id), completeVerificationIfReady(row.id), completeVerificationIfReady(row.id)]);
+  assert.equal(results.filter((r) => r.rewarded).length, 1);
+  assert.equal((await ledger("race")).coins, 1);
+});

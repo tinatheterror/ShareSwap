@@ -58,3 +58,6 @@ playwright-report/
 # Pasted/scratch uploads
 attached_assets/image_*.png
 attached_assets/development/
+
+# Empty Expo stub that tooling recreates at the repo root; the real config is artifacts/shareswap-mobile/app.json
+/app.json

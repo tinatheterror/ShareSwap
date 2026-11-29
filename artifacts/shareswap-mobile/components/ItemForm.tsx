@@ -2,7 +2,8 @@ import { Feather } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
-import { ActivityIndicator, Alert, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { showAlert } from "@/lib/showAlert";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Sparkles } from "lucide-react-native";
 import { useColors } from "@/hooks/useColors";
@@ -265,7 +266,7 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
       if (place) setLocality(place);
       if (!data.latitude && !place) throw new Error("no location");
     } catch {
-      Alert.alert("Could Not Find Location", "Please enter your postal code manually.");
+      showAlert("Could Not Find Location", "Please enter your postal code manually.");
     } finally {
       setIsLoadingLocation(false);
     }
@@ -275,7 +276,7 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
     if (totalPhotos >= 5) return;
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
-      Alert.alert("Permission needed", "Please allow photo access to add a picture of your item.");
+      showAlert("Permission needed", "Please allow photo access to add a picture of your item.");
       return;
     }
     const remaining = 5 - totalPhotos;
@@ -521,7 +522,7 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
   async function handleAiAutofill() {
     const urls = photoDataUrls();
     if (urls.length === 0) {
-      Alert.alert("ShareScan", "Add a photo from your library or camera first.");
+      showAlert("ShareScan", "Add a photo from your library or camera first.");
       setAiScanEnabled(false);
       return;
     }
@@ -540,9 +541,9 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
         if (mapped) setOriginalValue(mapped);
       }
       setAutofillTick((n) => n + 1);
-      Alert.alert("Listing details generated", "Review and edit before publishing.");
+      showAlert("Listing details generated", "Review and edit before publishing.");
     } catch {
-      Alert.alert("Couldn't generate listing details. Try again.");
+      showAlert("Couldn't generate listing details. Try again.");
       setAiScanEnabled(false);
     } finally {
       setIsAiGenerating(false);
@@ -1183,7 +1184,7 @@ export function ItemForm({
             style={[styles.submitBtn, { backgroundColor: colors.primary, opacity: submitting ? 0.7 : 1 }]}
             onPress={() => {
               if (isLocked(user, "canList")) {
-                Alert.alert("Verify your email first", `Please verify your email address to ${mode === "edit" ? "edit" : "list"} items.`, [
+                showAlert("Verify your email first", `Please verify your email address to ${mode === "edit" ? "edit" : "list"} items.`, [
                   { text: "Not now", style: "cancel" },
                   { text: "Verify email", onPress: () => router.push("/verify-email-prompt" as never) },
                 ]);

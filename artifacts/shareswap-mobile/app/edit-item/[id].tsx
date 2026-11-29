@@ -2,7 +2,8 @@ import { Feather } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import React from "react";
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { showAlert } from "@/lib/showAlert";
 import { ItemForm, declinePendingMessage, useItemForm, type ItemFormInitial } from "@/components/ItemForm";
 import { useColors } from "@/hooks/useColors";
 import { apiGet, apiRequest } from "@/lib/api";
@@ -97,7 +98,7 @@ function EditItemBody({ item }: { item: ItemDetail }) {
 
   const saved = (result: { borrowRentPending?: boolean } | undefined) => {
     refresh();
-    Alert.alert(
+    showAlert(
       "Saved!",
       result?.borrowRentPending
         ? "Your item has been updated. We can't estimate its value right now, so borrowing and renting stay off. We'll let you know when it's been valued."
@@ -118,14 +119,14 @@ function EditItemBody({ item }: { item: ItemDetail }) {
       const failure = error as Error & { code?: string; count?: number; maxCharge?: number; previousMaxCharge?: number };
       if (failure.code === "PENDING_REQUESTS_WILL_BE_DECLINED") {
         const count = Number(failure.count) || form.pendingRequestCount || 1;
-        Alert.alert("Decline pending requests?", declinePendingMessage(count), [
+        showAlert("Decline pending requests?", declinePendingMessage(count), [
           { text: "Cancel", style: "cancel" },
           { text: "Save changes", onPress: () => void save({ ...options, confirmDeclinePending: true }) },
         ]);
       } else if (failure.code === "VALUATION_CHANGED" && Number.isFinite(Number(failure.maxCharge))) {
         const next = Number(failure.maxCharge);
         const before = Number(failure.previousMaxCharge);
-        Alert.alert(
+        showAlert(
           "Maximum charge changed",
           `The maximum charge is now ${formatMoney(Math.round(next))}${Number.isFinite(before) ? ` (it was ${formatMoney(Math.round(before))})` : ""}. Save with the new value?`,
           [
@@ -135,7 +136,7 @@ function EditItemBody({ item }: { item: ItemDetail }) {
         );
       } else {
         // The server's own words are shown, including "This item can't be edited while it has an active request." when it refuses.
-        Alert.alert("Couldn't save changes", failure.message);
+        showAlert("Couldn't save changes", failure.message);
       }
     } finally {
       setSaving(false);
@@ -145,7 +146,7 @@ function EditItemBody({ item }: { item: ItemDetail }) {
   // Before saving a change that declines the requests still waiting, say so.
   function submit() {
     if (form.pendingRequestCount > 0 && form.affectsPendingRequests()) {
-      Alert.alert("Decline pending requests?", declinePendingMessage(form.pendingRequestCount), [
+      showAlert("Decline pending requests?", declinePendingMessage(form.pendingRequestCount), [
         { text: "Cancel", style: "cancel" },
         { text: "Save changes", onPress: () => void save({ confirmDeclinePending: true }) },
       ]);
@@ -160,11 +161,11 @@ function EditItemBody({ item }: { item: ItemDetail }) {
       refresh();
       router.replace("/my-shared-items" as never);
     },
-    onError: (error: Error) => Alert.alert("Couldn't delete the item", error.message),
+    onError: (error: Error) => showAlert("Couldn't delete the item", error.message),
   });
 
   const confirmDelete = () =>
-    Alert.alert("Delete this item?", "This permanently removes the listing. It can't be undone.", [
+    showAlert("Delete this item?", "This permanently removes the listing. It can't be undone.", [
       { text: "Keep it", style: "cancel" },
       { text: "Delete", style: "destructive", onPress: () => deleteMutation.mutate() },
     ]);

@@ -2,10 +2,8 @@ import { Feather } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import React from "react";
-import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { ItemForm, declinePendingMessage, useItemForm, type ItemFormInitial } from "@/components/ItemForm";
-import { NotificationBell } from "@/components/NotificationBell";
 import { useColors } from "@/hooks/useColors";
 import { apiGet, apiRequest } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
@@ -80,23 +78,6 @@ function toFormInitial(item: ItemDetail): ItemFormInitial {
     editLocked: !!item.editLocked,
     pendingRequestCount: Number(item.pendingRequestCount) || 0,
   };
-}
-
-function Header({ onBack }: { onBack: () => void }) {
-  const colors = useColors();
-  const insets = useSafeAreaInsets();
-  const topPad = Platform.OS === "web" ? 67 : insets.top;
-  return (
-    <View style={[styles.header, { paddingTop: topPad + 12, backgroundColor: colors.primary }]}>
-      <View style={styles.headerRow}>
-        <Pressable onPress={onBack} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back">
-          <Feather name="chevron-left" size={24} color={colors.foreground} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.foreground, flex: 1 }]}>Edit item</Text>
-        <NotificationBell />
-      </View>
-    </View>
-  );
 }
 
 function EditItemBody({ item }: { item: ItemDetail }) {
@@ -190,7 +171,6 @@ function EditItemBody({ item }: { item: ItemDetail }) {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <Header onBack={() => router.back()} />
       <ItemForm
         form={form}
         mode="edit"
@@ -217,7 +197,6 @@ export default function EditItemScreen() {
   if (isLoading) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <Header onBack={() => router.back()} />
         <View style={styles.centered}>
           <ActivityIndicator size="large" color={colors.primary} />
         </View>
@@ -228,7 +207,6 @@ export default function EditItemScreen() {
   if (isError || !item) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <Header onBack={() => router.back()} />
         <View style={styles.centered}>
           <Feather name="alert-circle" size={40} color={colors.mutedForeground} />
           <Text style={[styles.errorText, { color: colors.mutedForeground }]}>Couldn't load item</Text>
@@ -246,9 +224,6 @@ export default function EditItemScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: { paddingHorizontal: 16, paddingBottom: 14 },
-  headerRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  headerTitle: { fontSize: 20, fontFamily: "Inter_700Bold" },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 },
   errorText: { fontSize: 15, fontFamily: "Inter_500Medium" },
   backBtn: { borderRadius: 12, paddingHorizontal: 22, paddingVertical: 12 },

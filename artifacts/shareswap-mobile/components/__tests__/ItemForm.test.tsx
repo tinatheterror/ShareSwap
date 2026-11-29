@@ -88,10 +88,11 @@ beforeEach(() => {
 });
 
 describe("Edit item screen", () => {
-  it("is the list form, pre-filled, with the edit title and button and no ShareScan", async () => {
+  it("is the list form, pre-filled, with the save button and no ShareScan, and no header of its own (the navigation header says Edit item)", async () => {
     const tree = await mountEdit();
     const t = all(tree);
-    for (const s of ["Edit item", "Save changes", "What are you sharing?", "Features and Details", "Original Price", "Condition", "Neighbours can", "Availability Period", "Borrow It", "Rent It"]) expect(t).toContain(s);
+    for (const s of ["Save changes", "What are you sharing?", "Features and Details", "Original Price", "Condition", "Neighbours can", "Availability Period", "Borrow It", "Rent It"]) expect(t).toContain(s);
+    expect(t).not.toContain("Edit item");
     expect(t).not.toContain("ShareScan");
     expect(t).not.toContain("List Item");
     const name = tree.root.findAll((n) => n.props.value === "Cordless drill")[0];

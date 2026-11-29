@@ -96,6 +96,13 @@ function RootLayoutNav() {
         }}
       />
       <Stack.Screen
+        name="edit-item/[id]"
+        options={{
+          title: "Edit item",
+          headerBackTitle: "Back",
+        }}
+      />
+      <Stack.Screen
         name="profile/[id]"
         options={{
           title: "Profile",

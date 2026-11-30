@@ -43,6 +43,7 @@ import { WishlistFulfillmentPopup } from "@/components/wishlist-fulfillment-popu
 import { TutorialTooltip } from "@/components/tutorial-tooltip";
 import { UserBadges } from "@/components/user-badges";
 import { WishlistFormDialog } from "@/components/wishlist-form-dialog";
+import { LocationSetupModal } from "@/components/location-setup-modal";
 
 interface ItemWithDistance extends SelectItem {
   distance?: number;
@@ -113,6 +114,9 @@ const inferCategory = (itemName: string): string => {
   return "Home & Kitchen";
 };
 
+/** The steps "Search a wider area" takes, in kilometres. */
+const WIDER_RADII = [5, 10, 25, 50, 100, 200];
+
 export default function BorrowPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [userLocation, setUserLocation] = useState<{
@@ -162,38 +166,18 @@ export default function BorrowPage() {
     enabled: !!user,
   });
 
-  // Load saved location preferences from user profile
+  // The member's saved location: the centre of their postal area, set when they chose it (never read from the device or their IP).
   useEffect(() => {
-    if (!userPostalCode) {
-      const savedLocation = user?.defaultCity || user?.defaultPostalCode;
-      if (savedLocation) {
-        setUserPostalCode(savedLocation);
-      }
+    if (user?.defaultLatitude != null && user?.defaultLongitude != null) {
+      setUserLocation({ lat: Number(user.defaultLatitude), lon: Number(user.defaultLongitude) });
+    }
+    if (user?.defaultCity || user?.defaultPostalCode) {
+      setUserPostalCode(user.defaultCity || user.defaultPostalCode || "");
     }
     if (user?.locationRadius) {
       setRadius(user.locationRadius);
     }
-  }, [user?.defaultPostalCode, user?.defaultCity, user?.locationRadius]);
-
-  // Save location to user profile mutation
-  const saveLocationMutation = useMutation({
-    mutationFn: ({
-      location,
-      radius: r,
-    }: {
-      location: string;
-      radius: number;
-    }) => {
-      return apiRequest("POST", "/api/user/location", {
-        city: location,
-        postalCode: location,
-        radius: r,
-      });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/user"] });
-    },
-  });
+  }, [user?.defaultLatitude, user?.defaultLongitude, user?.defaultPostalCode, user?.defaultCity, user?.locationRadius]);
 
   // Add to wishlist mutation
   const addWishlistMutation = useMutation({
@@ -218,145 +202,20 @@ export default function BorrowPage() {
     },
   });
 
-  // GPS disabled
-  useEffect(() => {
-    if (false && "geolocation" in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        async (position) => {
-          const { latitude, longitude } = position.coords;
-          setUserLocation({
-            lat: latitude,
-            lon: longitude,
-          });
-
-          // Get postal code from coordinates - try BigDataCloud first, then Nominatim
-          let postcode: string | null = null;
-
-          // Try BigDataCloud first (better postal code coverage, no API key needed)
-          try {
-            const bdcResponse = await fetch(
-              `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`,
-            );
-            if (bdcResponse.ok) {
-              const bdcData = await bdcResponse.json();
-              postcode = bdcData.postcode || null;
-            }
-          } catch (e) {
-            console.log("BigDataCloud failed, trying Nominatim...");
-          }
-
-          // Fallback to OpenStreetMap Nominatim if BigDataCloud didn't return postal code
-          if (!postcode) {
-            try {
-              const response = await fetch(
-                `https://nominatim.openstreetmap.org/reverse?lat=${latitude}&lon=${longitude}&format=json&addressdetails=1`,
-                {
-                  headers: {
-                    "User-Agent": "ShareSwap/1.0",
-                  },
-                },
-              );
-              if (response.ok) {
-                const data = await response.json();
-                postcode =
-                  data.address?.postcode || data.address?.postal_code || null;
-              }
-            } catch (error) {
-              console.error("Error getting postal code:", error);
-            }
-          }
-
-          if (postcode) {
-            setUserPostalCode(postcode);
-          } else {
-            console.log("Could not determine postal code from coordinates");
-          }
-        },
-        async (error: GeolocationPositionError) => {
-          console.log(
-            "Geolocation error, falling back to saved location:",
-            error.message,
-          );
-
-          // Fall back to geocoding user's saved postal code or city
-          if (user?.defaultPostalCode || user?.defaultCity) {
-            const query = user.defaultCity || user.defaultPostalCode || "";
-            try {
-              const response = await fetch(
-                `/api/geo/geocode?query=${encodeURIComponent(query)}`,
-              );
-              if (response.ok) {
-                const data = await response.json();
-                if (data.lat && data.lon) {
-                  setUserLocation({ lat: data.lat, lon: data.lon });
-                  setUserPostalCode(
-                    user.defaultCity || user.defaultPostalCode || "",
-                  );
-                  console.log("Using geocoded saved location:", data);
-                  return; // Success - no error message needed
-                }
-              }
-            } catch (e) {
-              console.log("Geocoding failed:", e);
-            }
-          }
-
-          // Only show error if we couldn't fall back to saved location
-          if (
-            error.code === 1 &&
-            !user?.defaultPostalCode &&
-            !user?.defaultCity
-          ) {
-            toast({
-              title: "Location Needed",
-              description:
-                "Enable location or set your city in settings for nearby items.",
-              variant: "default",
-            });
-          }
-        },
-        {
-          enableHighAccuracy: false,
-          timeout: 30000,
-          maximumAge: 600000,
-        },
-      );
-    }
-  }, []);
-
-  // Query for nearby items (location-based)
+  // Items within the member's radius of their area (an empty answer stays empty: the page offers a wider search instead).
   const {
     data: nearbyItems = [],
     error: nearbyError,
     isLoading: nearbyLoading,
   } = useQuery<ItemWithDistance[]>({
-    queryKey: userLocation
-      ? ["/api/items/nearby", userLocation.lat, userLocation.lon, radius]
-      : ["/api/items", "all"],
+    queryKey: ["/api/items/nearby", userLocation?.lat ?? null, userLocation?.lon ?? null, radius],
+    enabled: !!userLocation,
     queryFn: async () => {
-      if (userLocation) {
-        const response = await fetch(
-          `/api/items/nearby?latitude=${userLocation.lat}&longitude=${userLocation.lon}&radius=${radius}`,
-        );
-        if (!response.ok) {
-          console.error("Nearby items API failed, falling back to all items");
-          const fallbackResponse = await fetch("/api/items");
-          if (!fallbackResponse.ok) throw new Error("Failed to fetch items");
-          return fallbackResponse.json();
-        }
-        const nearbyData = await response.json();
-        // If no nearby items found (e.g. items lack coordinates), fall back to all items
-        if (nearbyData.length === 0) {
-          const fallbackResponse = await fetch("/api/items");
-          if (!fallbackResponse.ok) throw new Error("Failed to fetch items");
-          return fallbackResponse.json();
-        }
-        return nearbyData;
-      } else {
-        const response = await fetch("/api/items");
-        if (!response.ok) throw new Error("Failed to fetch items");
-        return response.json();
-      }
+      const response = await fetch(
+        `/api/items/nearby?latitude=${userLocation!.lat}&longitude=${userLocation!.lon}&radius=${radius}`,
+      );
+      if (!response.ok) throw new Error("Failed to fetch nearby items");
+      return response.json();
     },
     retry: 1,
   });
@@ -379,15 +238,22 @@ export default function BorrowPage() {
   const error = nearbyError;
   const isLoading = searchQuery ? allItemsLoading : nearbyLoading;
 
-  // Query for gift items (free items)
+  // Free items within the same radius
   const { data: giftItems = [] } = useQuery<ItemWithDistance[]>({
-    queryKey: ["/api/items", "gifts"],
+    queryKey: ["/api/items/nearby", "gifts", userLocation?.lat ?? null, userLocation?.lon ?? null, radius],
+    enabled: !!userLocation,
     queryFn: async () => {
-      const response = await fetch("/api/items?type=gift");
+      const response = await fetch(
+        `/api/items/nearby?latitude=${userLocation!.lat}&longitude=${userLocation!.lon}&radius=${radius}&type=gift`,
+      );
       if (!response.ok) throw new Error("Failed to fetch gift items");
       return response.json();
     },
   });
+
+  // Distances are between postal areas, so they are shown as approximate.
+  const placeLabel = (item: ItemWithDistance) =>
+    `${item.city || userPostalCode || "Nearby"}${typeof item.distance === "number" ? ` · ~${Math.max(1, Math.round(item.distance))} km` : ""}`;
 
   const filteredItems = items.filter((item) => {
     if (!searchQuery) return true;
@@ -817,7 +683,7 @@ export default function BorrowPage() {
                       <div className="flex items-center gap-1 md:gap-2 text-slate-700">
                         <MapPin className="h-3 w-3 md:h-4 md:w-4" />
                         <span className="text-xs md:text-sm">
-                          {item.city || userPostalCode || "Nearby"}
+                          {placeLabel(item)}
                         </span>
                       </div>
                       <div className="flex items-center gap-1 md:gap-2 text-xs md:text-sm text-slate-700">
@@ -858,6 +724,24 @@ export default function BorrowPage() {
                 {filteredItems.length} available
               </Badge>
               <div className="flex-1 h-px bg-gradient-to-r from-teal-200 to-transparent"></div>
+            </div>
+          )}
+          {!searchQuery && userLocation && !nearbyLoading && nearbyItems.length === 0 && (
+            <div className="flex flex-col items-center justify-center py-16" data-testid="nothing-nearby">
+              <div className="rounded-2xl p-8 max-w-md w-full text-center bg-white border">
+                <MapPin className="h-8 w-8 mx-auto mb-3 text-teal-600" />
+                <h3 className="text-xl font-bold mb-2 text-slate-800">Nothing within {radius} km</h3>
+                <p className="text-gray-600 mb-4">No one has shared an item that close yet.</p>
+                {WIDER_RADII.some((km) => km > radius) && (
+                  <Button
+                    className="bg-teal-600 hover:bg-teal-700 text-white"
+                    data-testid="search-wider"
+                    onClick={() => setRadius(WIDER_RADII.find((km) => km > radius)!)}
+                  >
+                    Search a wider area
+                  </Button>
+                )}
+              </div>
             </div>
           )}
           {isLoading && searchQuery ? (
@@ -1198,7 +1082,7 @@ export default function BorrowPage() {
                         <div className="flex items-center gap-1 md:gap-2 text-slate-700">
                           <MapPin className="h-3 w-3 md:h-4 md:w-4" />
                           <span className="text-xs md:text-sm">
-                            {item.city || userPostalCode || "Nearby"}
+                            {placeLabel(item)}
                           </span>
                         </div>
 
@@ -1303,55 +1187,13 @@ export default function BorrowPage() {
           )}
         </div>
 
-        <Dialog open={showLocationModal} onOpenChange={setShowLocationModal}>
-          <DialogContent className="w-full max-w-md">
-            <DialogHeader>
-              <DialogTitle>Change location</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div>
-                <label className="text-sm text-muted-foreground">
-                  Search by city.
-                </label>
-                <Input
-                  value={userPostalCode}
-                  onChange={(e) => setUserPostalCode(e.target.value)}
-                  placeholder="Enter your city (e.g. Toronto)"
-                  className="mt-1"
-                />
-              </div>
-              <div>
-                <label className="text-sm text-muted-foreground">Radius</label>
-                <select
-                  value={radius}
-                  onChange={(e) => setRadius(Number(e.target.value))}
-                  className="w-full mt-1 rounded-md border border-input bg-background px-3 py-2"
-                >
-                  <option value={8}>8 kilometers</option>
-                  <option value={25}>25 kilometers</option>
-                  <option value={40}>40 kilometers</option>
-                  <option value={72}>72 kilometers</option>
-                  <option value={100}>100 kilometers</option>
-                </select>
-              </div>
-            </div>
-            <Button
-              className="w-full mt-2"
-              onClick={() => {
-                if (user && userPostalCode) {
-                  saveLocationMutation.mutate({
-                    location: userPostalCode,
-                    radius,
-                  });
-                }
-                setUserLocation(null);
-                setShowLocationModal(false);
-              }}
-            >
-              Apply
-            </Button>
-          </DialogContent>
-        </Dialog>
+        <LocationSetupModal
+          open={showLocationModal}
+          initialPostalCode={user?.defaultPostalCode}
+          initialRadius={user?.locationRadius}
+          onCancel={() => setShowLocationModal(false)}
+          onComplete={() => setShowLocationModal(false)}
+        />
 
         <WishlistFulfillmentPopup
           isOpen={showWishlistPopup}

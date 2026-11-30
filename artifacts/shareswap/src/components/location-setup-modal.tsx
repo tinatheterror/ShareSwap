@@ -15,43 +15,99 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
+export const NOT_IN_CANADA_MESSAGE = "ShareSwap is only available in Canada for now.";
+
 interface LocationSetupModalProps {
   open: boolean;
   onComplete: () => void;
+  /** Given when the member is changing a saved location; the first-time setup cannot be dismissed. */
+  onCancel?: () => void;
+  initialPostalCode?: string | null;
+  initialRadius?: number | null;
 }
 
-interface GeoLocation {
-  city: string;
-  postalCode: string;
-  lat: number;
-  lon: number;
+interface PostalArea {
+  fsa: string;
+  name: string;
+  province: string;
 }
+
+/** The first three characters count; a whole postal code is accepted too. Anything else is not worth asking the server about yet. */
+export function postalLookupKey(input: string): string | null {
+  const cleaned = input.toUpperCase().replace(/[\s-]+/g, "");
+  return cleaned.length === 3 || cleaned.length === 6 ? cleaned : null;
+}
+
+// Letter, digit, letter. D, F, I, O, Q and U are never used in a postal code; W and Z never start one.
+const FSA_PATTERN = /^[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z]$/;
+
+/**
+ * What to tell someone whose postal code cannot be looked up yet (null when it can, or when there is nothing to say).
+ * Three or more characters that do not start like a Canadian postal code (a ZIP code, a UK postcode) are "Canada only";
+ * a Canadian-looking start with the wrong length just needs fixing.
+ */
+export function postalInputProblem(input: string): string | null {
+  const cleaned = input.toUpperCase().replace(/[\s-]+/g, "");
+  if (cleaned.length < 3 || postalLookupKey(input) !== null) return null;
+  return FSA_PATTERN.test(cleaned.slice(0, 3)) ? "Enter the first three characters of your postal code, like V6B." : NOT_IN_CANADA_MESSAGE;
+}
+
+const RADIUS_CHOICES = [
+  { value: "5", label: "Near me (5 km)" },
+  { value: "25", label: "My city (25 km)" },
+  { value: "50", label: "My region (50 km)" },
+];
 
 export function LocationSetupModal({
   open,
   onComplete,
+  onCancel,
+  initialPostalCode,
+  initialRadius,
 }: LocationSetupModalProps) {
-  const [locationInput, setLocationInput] = useState("");
-  const [radiusOption, setRadiusOption] = useState("25");
-  const [isDetecting, setIsDetecting] = useState(true);
-  const [detectedLocation, setDetectedLocation] = useState<GeoLocation | null>(
-    null,
-  );
+  const [postalInput, setPostalInput] = useState(initialPostalCode ?? "");
+  const [radiusOption, setRadiusOption] = useState(String(initialRadius ?? 25));
+  const [area, setArea] = useState<PostalArea | null>(null);
   const [error, setError] = useState("");
+  const [isChecking, setIsChecking] = useState(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
+  // Look the area up as soon as the first three characters (or a whole postal code) are typed, and show its name to confirm.
+  useEffect(() => {
+    const key = postalLookupKey(postalInput);
+    setArea(null);
+    if (!key) {
+      setError(postalInputProblem(postalInput) ?? "");
+      return;
+    }
+    let cancelled = false;
+    setIsChecking(true);
+    setError("");
+    (async () => {
+      try {
+        const response = await apiRequest("GET", `/api/geo/postal/${encodeURIComponent(key)}`);
+        if (cancelled) return;
+        setArea((await response.json()) as PostalArea);
+      } catch {
+        if (!cancelled) setError(NOT_IN_CANADA_MESSAGE);
+      } finally {
+        if (!cancelled) setIsChecking(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [postalInput]);
+
   const saveLocationMutation = useMutation({
-    mutationFn: async (data: {
-      city: string;
-      postalCode: string;
-      radius: number;
-    }) => {
+    mutationFn: async (data: { postalCode: string; radius: number }) => {
       const response = await apiRequest("POST", "/api/user/location", data);
       return response.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/user"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/items"] });
       toast({
         title: "Location saved",
         description: "We'll show you items nearby!",
@@ -67,54 +123,21 @@ export function LocationSetupModal({
     },
   });
 
-  useEffect(() => {
-    if (open) {
-      detectLocation();
-    }
-  }, [open]);
-
-  const detectLocation = async () => {
-    setIsDetecting(true);
-    setError("");
-
-    try {
-      const response = await fetch("/api/geo/detect");
-      if (response.ok) {
-        const data = await response.json();
-        if (data.city || data.postalCode) {
-          setDetectedLocation(data);
-          setLocationInput(data.city || data.postalCode || "");
-        }
-      }
-    } catch (err) {
-      console.log("IP location detection failed, user will enter manually");
-    } finally {
-      setIsDetecting(false);
-    }
-  };
-
   const handleContinue = () => {
-    const trimmedInput = locationInput.trim();
-
-    if (!trimmedInput) {
-      setError("Please enter your city.");
+    if (!area) {
+      setError(postalInput.trim() ? NOT_IN_CANADA_MESSAGE : "Please enter your postal code.");
       return;
     }
-
     setError("");
-
-    saveLocationMutation.mutate({
-      city: trimmedInput,
-      postalCode: detectedLocation?.postalCode || "",
-      radius: parseInt(radiusOption),
-    });
+    saveLocationMutation.mutate({ postalCode: area.fsa, radius: parseInt(radiusOption) });
   };
 
   return (
-    <Dialog open={open} onOpenChange={() => {}}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onCancel?.(); }}>
       <DialogContent
         className="sm:max-w-md"
-        onPointerDownOutside={(e) => e.preventDefault()}
+        onPointerDownOutside={(e) => { if (!onCancel) e.preventDefault(); }}
+        onEscapeKeyDown={(e) => { if (!onCancel) e.preventDefault(); }}
       >
         <DialogHeader className="text-center">
           <div className="mx-auto mb-4 h-16 w-16 rounded-full bg-gradient-to-br from-teal-500 to-teal-600 flex items-center justify-center">
@@ -124,38 +147,38 @@ export function LocationSetupModal({
             Find items near you
           </DialogTitle>
           <DialogDescription className="text-center text-gray-600">
-            We only use your location to show nearby neighbours. Your address is
-            kept secure.
+            We only use the area of your postal code to show nearby neighbours.
+            Your address is kept secure.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-6 py-4">
           <div className="space-y-2">
-            <Label htmlFor="location" className="text-sm font-medium">
-              Your city
+            <Label htmlFor="postal-code" className="text-sm font-medium">
+              Postal code
             </Label>
             <div className="relative">
               <Input
-                id="location"
-                placeholder="Enter your city (e.g. Toronto)"
-                value={locationInput}
-                onChange={(e) => {
-                  setLocationInput(e.target.value);
-                  setError("");
-                }}
+                id="postal-code"
+                data-testid="location-postal-code"
+                placeholder="First three characters (e.g. V6B)"
+                autoComplete="postal-code"
+                autoCapitalize="characters"
+                maxLength={7}
+                value={postalInput}
+                onChange={(e) => setPostalInput(e.target.value.toUpperCase())}
                 className={error ? "border-red-500" : ""}
-                disabled={isDetecting}
               />
-              {isDetecting && (
+              {isChecking && (
                 <div className="absolute right-3 top-1/2 -translate-y-1/2">
                   <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
                 </div>
               )}
             </div>
-            {error && <p className="text-sm text-red-500">{error}</p>}
-            {detectedLocation && !isDetecting && (
-              <p className="text-sm text-teal-600">
-                Location detected automatically
+            {error && <p className="text-sm text-red-500" data-testid="location-error">{error}</p>}
+            {area && !isChecking && (
+              <p className="text-sm text-teal-700" data-testid="location-area">
+                {area.name}, {area.province}
               </p>
             )}
           </div>
@@ -167,36 +190,20 @@ export function LocationSetupModal({
               onValueChange={setRadiusOption}
               className="space-y-2"
             >
-              <div className="flex items-center space-x-3 rounded-lg border p-3 cursor-pointer hover:bg-gray-50 transition-colors">
-                <RadioGroupItem value="5" id="near" />
-                <Label
-                  htmlFor="near"
-                  className="flex-1 cursor-pointer font-normal"
+              {RADIUS_CHOICES.map((choice) => (
+                <div
+                  key={choice.value}
+                  className={`flex items-center space-x-3 rounded-lg border p-3 cursor-pointer hover:bg-gray-50 transition-colors ${radiusOption === choice.value ? "border-teal-500 bg-teal-50" : ""}`}
                 >
-                  Near me (5 km)
-                </Label>
-              </div>
-              <div className="flex items-center space-x-3 rounded-lg border p-3 cursor-pointer hover:bg-gray-50 transition-colors border-teal-500 bg-teal-50">
-                <RadioGroupItem value="25" id="city" />
-                <Label
-                  htmlFor="city"
-                  className="flex-1 cursor-pointer font-normal"
-                >
-                  My city (25 km)
-                </Label>
-                <span className="text-xs text-teal-600 font-medium">
-                  Recommended
-                </span>
-              </div>
-              <div className="flex items-center space-x-3 rounded-lg border p-3 cursor-pointer hover:bg-gray-50 transition-colors">
-                <RadioGroupItem value="50" id="region" />
-                <Label
-                  htmlFor="region"
-                  className="flex-1 cursor-pointer font-normal"
-                >
-                  My region (50 km)
-                </Label>
-              </div>
+                  <RadioGroupItem value={choice.value} id={`radius-${choice.value}`} />
+                  <Label htmlFor={`radius-${choice.value}`} className="flex-1 cursor-pointer font-normal">
+                    {choice.label}
+                  </Label>
+                  {choice.value === "25" && (
+                    <span className="text-xs text-teal-600 font-medium">Recommended</span>
+                  )}
+                </div>
+              ))}
             </RadioGroup>
           </div>
 
@@ -207,7 +214,7 @@ export function LocationSetupModal({
 
         <Button
           onClick={handleContinue}
-          disabled={saveLocationMutation.isPending || isDetecting}
+          disabled={saveLocationMutation.isPending || isChecking || !area}
           className="w-full bg-teal-600 hover:bg-teal-700"
         >
           {saveLocationMutation.isPending ? (

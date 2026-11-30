@@ -175,7 +175,7 @@ const baseFormSchema = z
 
 const formSchema = baseFormSchema.refine(
   (data) => {
-    return data.postalCode || (data.latitude && data.longitude);
+    return !!data.postalCode;
   },
   {
     message: "Location is required - please enter a postal code",
@@ -427,7 +427,6 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
   const [selectedPhotos, setSelectedPhotos] = useState<File[]>([]);
   const [photoPreviewUrls, setPhotoPreviewUrls] = useState<string[]>([]);
   const [existingPhotos, setExistingPhotos] = useState<string[]>([]);
-  const [isLoadingLocation, setIsLoadingLocation] = useState(false);
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [detectedLocality, setDetectedLocality] = useState<string>("");
   const [matchedWishlists, setMatchedWishlists] = useState<any[]>([]);
@@ -688,36 +687,11 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
   // Requests only asked for: changing what they were made against declines them, after the owner confirms.
   const pendingRequestCount = isEditMode ? Number((editItem as any)?.pendingRequestCount ?? 0) : 0;
 
-  // Auto-detect location on page load if not already set
+  // Start with the member's saved postal area. The server places the listing at that area's centre; nothing is looked up here.
   useEffect(() => {
-    const currentPostalCode = form.getValues("postalCode");
-    if (!currentPostalCode) {
-      // First try user's saved location preferences
-      if (user?.defaultPostalCode) {
-        form.setValue("postalCode", user.defaultPostalCode);
-        if (user?.defaultCity) {
-          setDetectedLocality(user.defaultCity);
-        }
-        // Geocode the postal code to get coordinates
-        const geocodePostalCode = async () => {
-          try {
-            const response = await fetch(
-              `/api/geo/geocode?query=${encodeURIComponent(user.defaultPostalCode || "")}`,
-            );
-            if (response.ok) {
-              const data = await response.json();
-              if (data.lat && data.lon) {
-                form.setValue("latitude", data.lat);
-                form.setValue("longitude", data.lon);
-              }
-            }
-          } catch (e) {
-            console.log("Geocoding saved postal code failed:", e);
-          }
-        };
-        geocodePostalCode();
-        // GPS disabled — no fallback to browser geolocation
-      }
+    if (!form.getValues("postalCode") && user?.defaultPostalCode) {
+      form.setValue("postalCode", user.defaultPostalCode);
+      if (user.defaultCity) setDetectedLocality(user.defaultCity);
     }
   }, [user?.defaultPostalCode, user?.defaultCity]);
 
@@ -872,29 +846,6 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
       }, 100);
       if (item.photos && item.photos.length > 0) {
         setExistingPhotos(item.photos);
-      }
-      // If we have coordinates but no address, reverse geocode to get the address
-      if (lat && lng && !item.address) {
-        (async () => {
-          try {
-            const response = await fetch(
-              `https://api-bdc.net/data/reverse-geocode?latitude=${lat}&longitude=${lng}&localityLanguage=en&key=bdc_4ab1a85e94d34be09afcd6d3c03f8bd3`,
-            );
-            if (response.ok) {
-              const data = await response.json();
-              const postcode = data.postcode || "";
-              const locality = data.locality || data.city || "";
-              if (postcode) {
-                form.setValue("postalCode", postcode);
-              }
-              if (locality) {
-                setDetectedLocality(locality);
-              }
-            }
-          } catch (e) {
-            console.log("Reverse geocoding for edit failed");
-          }
-        })();
       }
     }
   }, [editItem, isEditMode]);
@@ -1474,96 +1425,6 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
       setMatchedWishlists([]);
     }
   }, [form.watch("name"), allWishlists]);
-
-  const getCurrentLocation = async () => {
-    setIsLoadingLocation(true);
-
-    let latitude: number | null = null;
-    let longitude: number | null = null;
-    let postcode: string | null = null;
-    let locality: string | null = null;
-    let region: string | null = null;
-
-    // Step 1: GPS disabled — skip browser geolocation
-
-    // Step 2: Fallback to IP-based geolocation if browser geolocation failed
-    if (!latitude && !longitude) {
-      try {
-        console.log("Trying IP-based geolocation...");
-        const ipResponse = await fetch(
-          "https://api.bigdatacloud.net/data/reverse-geocode-client",
-        );
-        if (ipResponse.ok) {
-          const ipData = await ipResponse.json();
-          console.log("IP geolocation response:", ipData);
-
-          if (ipData.latitude && ipData.longitude) {
-            latitude = ipData.latitude;
-            longitude = ipData.longitude;
-          }
-          postcode = ipData.postcode || null;
-          locality = ipData.locality || ipData.city || null;
-          region = ipData.principalSubdivision || null;
-        } else {
-          console.log("IP geolocation failed with status:", ipResponse.status);
-        }
-      } catch (e) {
-        console.log("IP-based geolocation failed:", e);
-      }
-    }
-
-    // Step 3: If we have coordinates but no postal code, try reverse geocoding
-    if (latitude && longitude && !postcode) {
-      try {
-        const bdcResponse = await fetch(
-          `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`,
-        );
-        if (bdcResponse.ok) {
-          const bdcData = await bdcResponse.json();
-          console.log("Reverse geocode response:", bdcData);
-          postcode = bdcData.postcode || postcode;
-          locality = bdcData.locality || bdcData.city || locality;
-          region = bdcData.principalSubdivision || region;
-        }
-      } catch (e) {
-        console.log("Reverse geocoding failed");
-      }
-    }
-
-    // Step 4: Determine success - coordinates OR city/region is enough
-    const hasCoordinates = latitude !== null && longitude !== null;
-    const hasLocation = hasCoordinates || locality || region;
-
-    if (hasLocation) {
-      // Save coordinates if we have them
-      if (hasCoordinates) {
-        form.setValue("latitude", latitude!);
-        form.setValue("longitude", longitude!);
-      }
-
-      // Save postal code if we have it (enhancement, not required)
-      if (postcode) {
-        form.setValue("postalCode", postcode);
-      }
-
-      // Save locality for display
-      const displayLocality = locality || region || "";
-      if (displayLocality) {
-        setDetectedLocality(displayLocality);
-      }
-
-      // No toast - auto-fill silently, UI shows the detected location
-    } else {
-      // Only show error if we truly have nothing (low confidence)
-      toast({
-        title: "Could Not Find Location",
-        description: "Please enter your postal code manually.",
-        variant: "destructive",
-      });
-    }
-
-    setIsLoadingLocation(false);
-  };
 
   const queryClient = useQueryClient();
 
@@ -3096,32 +2957,18 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
             <div className="space-y-4">
               <div>
                 <label className="text-sm text-muted-foreground">
-                  Search by city, neighbourhood or ZIP code.
+                  Postal code: the first three characters are enough (e.g. V6B).
                 </label>
                 <Input
                   value={form.watch("postalCode")}
                   onChange={(e) => {
-                    form.setValue("postalCode", e.target.value);
-                    form.setValue("latitude", undefined);
-                    form.setValue("longitude", undefined);
+                    form.setValue("postalCode", e.target.value.toUpperCase());
                     setDetectedLocality("");
                   }}
-                  placeholder="Enter location"
+                  placeholder="Postal code (e.g. V6B)"
                   className="mt-1"
                 />
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={getCurrentLocation}
-                disabled={isLoadingLocation}
-                className="w-full"
-              >
-                <MapPin className="h-4 w-4 mr-2" />
-                {isLoadingLocation
-                  ? "Getting Location..."
-                  : "Use Current Location"}
-              </Button>
             </div>
             <Button
               className="w-full mt-2"

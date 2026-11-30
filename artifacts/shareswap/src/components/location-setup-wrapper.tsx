@@ -9,7 +9,7 @@ export function LocationSetupWrapper() {
   const [location] = useLocation();
 
   useEffect(() => {
-    if (!isLoading && user && !user.hasCompletedLocationSetup && location !== "/auth") {
+    if (!isLoading && user && (!user.hasCompletedLocationSetup || user.defaultLatitude == null) && location !== "/auth") {
       setShowModal(true);
     }
   }, [user, isLoading, location]);

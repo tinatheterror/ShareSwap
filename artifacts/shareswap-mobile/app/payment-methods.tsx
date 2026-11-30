@@ -96,6 +96,7 @@ export default function PaymentMethodsScreen() {
         if (user) {
           refetch();
           queryClient.invalidateQueries({ queryKey: ["user-profile"] });
+          queryClient.invalidateQueries({ queryKey: ["/api/user-profile"] });
         }
       }
       appState.current = next;
@@ -141,6 +142,7 @@ export default function PaymentMethodsScreen() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["payment-method"] });
       queryClient.invalidateQueries({ queryKey: ["user-profile"] });
+          queryClient.invalidateQueries({ queryKey: ["/api/user-profile"] });
       setRemoveModalOpen(false);
       setRemoveBlockReason(null);
       Alert.alert("Card removed", "Your payment method has been removed.");
@@ -198,7 +200,7 @@ export default function PaymentMethodsScreen() {
             </View>
 
             <Text style={[styles.cardDesc, { color: colors.mutedForeground }]}>
-              Used for rental payments, security deposits, and damage reimbursements
+              Used for rental payments, security deposits, processing fees, damage or non-return charges, and subscriptions
             </Text>
 
             <View style={[styles.sep, { backgroundColor: colors.border }]} />
@@ -250,7 +252,7 @@ export default function PaymentMethodsScreen() {
             <View style={[styles.infoBox, { backgroundColor: "#eff6ff", borderColor: "#bfdbfe" }]}>
               <Feather name="shield" size={14} color="#3b82f6" />
               <Text style={styles.infoBoxText}>
-                Your card is used for rental payments, security deposits when borrowing items, and any damage reimbursements if applicable.
+                Your card is used for rental payments, security deposits when borrowing items, processing fees, damage or non-return charges if applicable, and subscriptions.
               </Text>
             </View>
 
@@ -307,7 +309,7 @@ export default function PaymentMethodsScreen() {
         )}
 
         <Text style={[styles.footnote, { color: colors.mutedForeground, textAlign: "center", marginTop: 8 }]}>
-          Your card is securely handled by Stripe. It may be used for refundable deposits, paid transactions, subscriptions, or reimbursements when applicable.
+          Your card is stored securely by Stripe. ShareSwap never sees your full card number. You're only charged when a payment is due.
         </Text>
       </ScrollView>
 

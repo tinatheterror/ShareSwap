@@ -256,8 +256,8 @@ export default function PaymentMethodsPage() {
               </div>
 
               <p className="text-sm text-gray-600 mb-6">
-                Used for rental payments, security deposits, and damage
-                reimbursements
+                Used for rental payments, security deposits, processing fees,
+                damage or non-return charges, and subscriptions
               </p>
 
               <Separator className="my-4" />
@@ -315,7 +315,8 @@ export default function PaymentMethodsPage() {
                 <Shield className="h-4 w-4 text-blue-500" />
                 <AlertDescription className="text-blue-600 text-xs">
                   Your card is used for rental payments, security deposits when
-                  borrowing items, and any damage reimbursements if applicable.
+                  borrowing items, processing fees, damage or non-return
+                  charges if applicable, and subscriptions.
                 </AlertDescription>
               </Alert>
 
@@ -366,10 +367,7 @@ export default function PaymentMethodsPage() {
         )}
 
         <p className="text-xs text-gray-400 text-center mt-6">
-          Your card is securely handled by our payment provider. It may be used
-          for refundable deposits, paid transactions, subscriptions, or
-          reimbursements when applicable. You're only charged when a payment is
-          required.
+          Your card is stored securely by Stripe. ShareSwap never sees your full card number. You're only charged when a payment is due.
         </p>
 
         <Dialog

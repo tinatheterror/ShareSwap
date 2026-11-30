@@ -16,17 +16,12 @@ export const emptyFixtureRecords = {
 export type FixtureRecordCounts = typeof emptyFixtureRecords;
 
 /**
- * Called first by every spec. Besides stubbing the reminder check, it tells the page the first-visit tutorial was already
- * seen (the app keeps that in localStorage under hasSeenTutorial_<userId>). Dismissing the tutorial after the page loads
- * is a race: it can appear a moment after any check for it, and its overlay then swallows the click on the dialog under it.
+ * Called first by every spec. It stubs the reminder check. The first-run tour is kept out of the way by the fixture itself: the users
+ * the owner-return fixture creates already have onboarding_tutorial_completed_at set (the flag lives on the account, shared by web and
+ * mobile), so there is nothing to dismiss. Dismissing the tour after the page loads is a race: it can appear a moment after any check
+ * for it, and its overlay then swallows the click on the dialog under it.
  */
 export async function suppressReturnReminderChecks(page: Page) {
-  await page.addInitScript(() => {
-    const getItem = Storage.prototype.getItem;
-    Storage.prototype.getItem = function (this: Storage, key: string) {
-      return typeof key === "string" && key.startsWith("hasSeenTutorial_") ? "true" : getItem.call(this, key);
-    };
-  });
   await page.route("**/api/notifications/check-return-reminders", async (route) => {
     await route.fulfill({
       status: 200,

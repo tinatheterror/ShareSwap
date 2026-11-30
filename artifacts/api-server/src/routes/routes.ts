@@ -2406,6 +2406,8 @@ export function registerRoutes(
                 emailVerified: true,
                 isVerified: true,
                 hasCompletedLocationSetup: true,
+                // Already seen the first-run tour, so it does not cover the page under test.
+                onboardingTutorialCompletedAt: new Date(),
                 defaultPostalCode: "V6B", defaultCity: "Vancouver", defaultLatitude: "49.278800", defaultLongitude: "-123.113900",
                 shareCoins: "20",
                 // Already agreed to the current Terms, so the acceptance screen does not cover the page under test.
@@ -2422,6 +2424,8 @@ export function registerRoutes(
                 emailVerified: true,
                 isVerified: true,
                 hasCompletedLocationSetup: true,
+                // Already seen the first-run tour, so it does not cover the page under test.
+                onboardingTutorialCompletedAt: new Date(),
                 defaultPostalCode: "V6B", defaultCity: "Vancouver", defaultLatitude: "49.278800", defaultLongitude: "-123.113900",
                 shareCoins: "20",
                 // Already agreed to the current Terms, so the acceptance screen does not cover the page under test.
@@ -3020,6 +3024,17 @@ export function registerRoutes(
       console.error("Error saving location:", error);
       res.status(500).json({ error: "Failed to save location" });
     }
+  });
+
+  // The first-run tour: finished or skipped (completed: true), or asked for again from Help & FAQ (completed: false). One flag on the
+  // account, so the web and the mobile app agree.
+  app.post("/api/user/onboarding-tutorial", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    const completed = req.body?.completed;
+    if (typeof completed !== "boolean") return res.status(400).json({ error: "completed must be true or false" });
+    const completedAt = completed ? new Date() : null;
+    await db.update(users).set({ onboardingTutorialCompletedAt: completedAt }).where(eq(users.id, req.user.id));
+    return res.json({ success: true, onboardingTutorialCompletedAt: completedAt });
   });
 
   // ── Notification Preferences ─────────────────────────────────────────────

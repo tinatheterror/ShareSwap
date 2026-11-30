@@ -599,6 +599,18 @@ export async function ensureClaimBorrowerEvidenceColumn() {
   await runMigrationFile(CLAIM_BORROWER_EVIDENCE_FILE);
 }
 
+const ONBOARDING_TUTORIAL_FILE = "lib/db/scripts/0045_onboarding_tutorial.sql";
+
+/** users.onboarding_tutorial_completed_at (0045): every user query selects the whole row, so a missing column would fail them; the file is idempotent. */
+export async function ensureOnboardingTutorialColumn() {
+  const { rows } = await pool.query(
+    `SELECT count(*)::int AS present FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'onboarding_tutorial_completed_at'`,
+  );
+  if (rows[0]?.present === 1) return;
+  await runMigrationFile(ONBOARDING_TUTORIAL_FILE);
+}
+
 const POSTAL_AREAS_FILE = "lib/db/scripts/0043_postal_areas_and_user_coordinates.sql";
 const POSTAL_AREAS_SEED_FILE = "lib/db/scripts/0044_postal_areas_seed.sql";
 /** A seeded table has about 1,650 areas; fewer than this means it is missing or was only partly filled. */
@@ -836,6 +848,7 @@ export async function applyStartupMigrations() {
   await ensureJobSwitchesTable();
   await ensureJobSwitchesAttributionConstraint();
   await clearLeftoverPausedItems();
+  await ensureOnboardingTutorialColumn();
   await ensurePostalAreas();
   await repairLocationsToPostalAreas();
   await snapListingsToPostalAreas();

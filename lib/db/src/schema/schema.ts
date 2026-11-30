@@ -79,6 +79,7 @@ export const users = pgTable("users", {
   locationRadius: integer("location_radius").default(25), // Search radius in km (5, 25, or custom)
   defaultLatitude: numeric("default_latitude", { precision: 10, scale: 6 }), // Centre of their postal area, set with the location (never typed or sent by the client)
   defaultLongitude: numeric("default_longitude", { precision: 10, scale: 6 }),
+  onboardingTutorialCompletedAt: timestamp("onboarding_tutorial_completed_at"), // When they finished or skipped the first-run tour (null: not yet, or replaying); one flag for web and mobile
   hasCompletedLocationSetup: boolean("has_completed_location_setup").default(false), // Track if user completed location setup
   subscriptionTier: text("subscription_tier").default("free"), // 'free', 'member', 'pro'
   stripeSubscriptionId: text("stripe_subscription_id"),

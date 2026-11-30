@@ -105,7 +105,7 @@ export async function applyDemoAccount(input: { email: string; password?: string
       emailVerified: true, email, displayName: "Demo Reviewer", fullName: "Demo Reviewer", authProvider: "local", accountStatus: "active",
       termsAcceptedAt: now, termsVersion: TERMS_VERSION, ageConfirmedAt: now, ageRegion: DEMO_REGION,
       isVerified: true, verifiedAt: now, hasSeenVerificationNudge: true, hasCompletedFirstBorrow: true,
-      defaultCity: "Toronto", defaultPostalCode: "M5V 2T6", hasCompletedLocationSetup: true,
+      defaultCity: "Downtown Toronto", defaultPostalCode: "M5V", defaultLatitude: "43.640400", defaultLongitude: "-79.399500", hasCompletedLocationSetup: true,
       subscriptionTier: "member", stripeCustomerId: links.customerId, stripeSubscriptionId: links.subscriptionId, stripeSubscriptionStatus: stripe.subscriptionStatus,
       stripePaymentMethodId: stripe.card.stripePaymentMethodId, paymentMethodLast4: stripe.card.paymentMethodLast4, paymentMethodBrand: stripe.card.paymentMethodBrand,
       paymentMethodExpMonth: stripe.card.paymentMethodExpMonth, paymentMethodExpYear: stripe.card.paymentMethodExpYear, paymentMethodAddedAt: now,
@@ -129,7 +129,7 @@ export async function applyDemoAccount(input: { email: string; password?: string
       [lender] = await tx.insert(users).values({
         username: lenderName, handle: code, referralCode: code, displayName: "Demo Lender", fullName: "Demo Lender", authProvider: "local", password: null,
         email: null, accountStatus: "active", termsAcceptedAt: now, termsVersion: TERMS_VERSION, ageConfirmedAt: now, ageRegion: DEMO_REGION,
-        defaultCity: "Toronto", hasCompletedLocationSetup: true, hasCompletedFirstLend: true, hasCompletedFirstListing: true,
+        defaultCity: "Downtown Toronto", defaultPostalCode: "M5V", defaultLatitude: "43.640400", defaultLongitude: "-79.399500", hasCompletedLocationSetup: true, hasCompletedFirstLend: true, hasCompletedFirstListing: true,
       }).returning();
     }
     let [item] = await tx.select().from(items).where(and(eq(items.ownerId, lender.id), eq(items.name, DEMO_ITEM_NAME))).limit(1);

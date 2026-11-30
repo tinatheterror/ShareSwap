@@ -77,6 +77,8 @@ export const users = pgTable("users", {
   defaultPostalCode: text("default_postal_code"), // Saved location for browsing
   defaultCity: text("default_city"), // Saved city for browsing
   locationRadius: integer("location_radius").default(25), // Search radius in km (5, 25, or custom)
+  defaultLatitude: numeric("default_latitude", { precision: 10, scale: 6 }), // Centre of their postal area, set with the location (never typed or sent by the client)
+  defaultLongitude: numeric("default_longitude", { precision: 10, scale: 6 }),
   hasCompletedLocationSetup: boolean("has_completed_location_setup").default(false), // Track if user completed location setup
   subscriptionTier: text("subscription_tier").default("free"), // 'free', 'member', 'pro'
   stripeSubscriptionId: text("stripe_subscription_id"),
@@ -1535,3 +1537,13 @@ export const requestRefunds = pgTable("request_refunds", {
 }));
 
 export type SelectRequestRefund = typeof requestRefunds.$inferSelect;
+
+// Canadian forward sortation areas (the first three characters of a postal code), seeded from GeoNames (CC-BY 4.0) by 0044.
+// Location setup and listings look an area up here; there is no outside geocoder.
+export const postalAreas = pgTable("postal_areas", {
+  fsa: varchar("fsa", { length: 3 }).primaryKey(),
+  name: text("name").notNull(),
+  province: varchar("province", { length: 2 }).notNull(),
+  latitude: numeric("latitude", { precision: 10, scale: 6 }).notNull(),
+  longitude: numeric("longitude", { precision: 10, scale: 6 }).notNull(),
+});

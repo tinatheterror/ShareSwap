@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import app from "./app.js";
 import { registerRoutes } from "./routes/routes.js";
-import { ensureJobSwitchesTable, ensureScheduledJobRunsTable } from "./startup-migrations.js";
+import { ensureJobSwitchesTable, ensurePostalAreas, ensureScheduledJobRunsTable } from "./startup-migrations.js";
 
 /** Cookie-keeping HTTP client for tests that drive the whole app (app.ts + registerRoutes) over a real socket. */
 export class Client {
@@ -72,6 +72,7 @@ export class Client {
 export async function startApp(options: Parameters<typeof registerRoutes>[1] = {}) {
   await ensureScheduledJobRunsTable();
   await ensureJobSwitchesTable();
+  await ensurePostalAreas();
   const server = registerRoutes(app, { startBackgroundJobs: false, ...options });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();

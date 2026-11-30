@@ -63,6 +63,9 @@ test("a column whose name says it is personal is never kept as it is", () => {
   const allowed = new Set<string>([
     // A keyed HMAC-SHA256 of the email, not the address; the key lives in the environment, so the hash cannot be reversed from the database.
     "banned_email_hashes.email_hash",
+    // The centre point of a public postal area from the GeoNames catalogue: reference data about places, not about any account.
+    "postal_areas.latitude",
+    "postal_areas.longitude",
   ]);
   for (const [table, entry] of Object.entries(DELETION_MANIFEST)) {
     for (const column of entry.keep) {

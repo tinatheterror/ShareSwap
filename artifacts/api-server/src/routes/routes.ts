@@ -31,6 +31,7 @@ import { eq, and, or, desc, asc, sql, gte, lt, ne, isNull, isNotNull, inArray, n
 import { alias } from "drizzle-orm/pg-core";
 import { WebSocket, WebSocketServer } from "ws";
 import { connectedClients } from "../ws-registry";
+import { MAX_RADIUS_KM, MIN_RADIUS_KM, NOT_IN_CANADA_MESSAGE, areaFromPostalInput, normalizeRadius, resolveItemLocation } from "../postal-areas";
 import { accountIsPubliclyVisible, accountVisibleSql, blockedBetweenSql, publiclyVisibleItem, reviewVisibleSql, usersAreBlocked } from "../content-visibility";
 import { blockUser, listBlockedUsers, unblockUser } from "../blocks-service";
 import { createReport, listReports, reportQueueStats, resolveReport } from "../reports-service";
@@ -2405,6 +2406,7 @@ export function registerRoutes(
                 emailVerified: true,
                 isVerified: true,
                 hasCompletedLocationSetup: true,
+                defaultPostalCode: "V6B", defaultCity: "Vancouver", defaultLatitude: "49.278800", defaultLongitude: "-123.113900",
                 shareCoins: "20",
                 // Already agreed to the current Terms, so the acceptance screen does not cover the page under test.
                 termsAcceptedAt: new Date(),
@@ -2420,6 +2422,7 @@ export function registerRoutes(
                 emailVerified: true,
                 isVerified: true,
                 hasCompletedLocationSetup: true,
+                defaultPostalCode: "V6B", defaultCity: "Vancouver", defaultLatitude: "49.278800", defaultLongitude: "-123.113900",
                 shareCoins: "20",
                 // Already agreed to the current Terms, so the acceptance screen does not cover the page under test.
                 termsAcceptedAt: new Date(),
@@ -2974,103 +2977,45 @@ export function registerRoutes(
     }
   });
 
-  // IP-based location detection
-  app.get("/api/geo/detect", async (req, res) => {
-    try {
-      // Get client IP from various headers
-      const clientIp = req.headers["x-forwarded-for"]?.toString().split(",")[0] || 
-                       req.headers["x-real-ip"]?.toString() || 
-                       req.socket.remoteAddress || "";
-      
-      // Use ip-api.com for free IP geolocation (no API key required)
-      const response = await fetch(`http://ip-api.com/json/${clientIp}?fields=status,city,zip,lat,lon,regionName`);
-      const data = await response.json();
-      
-      if (data.status === "success") {
-        res.json({
-          city: data.city || data.regionName || "",
-          postalCode: data.zip || "",
-          lat: data.lat,
-          lon: data.lon,
-        });
-      } else {
-        // Fallback: return empty but valid response
-        res.json({
-          city: "",
-          postalCode: "",
-          lat: null,
-          lon: null,
-        });
-      }
-    } catch (error) {
-      console.error("Error detecting location:", error);
-      res.json({
-        city: "",
-        postalCode: "",
-        lat: null,
-        lon: null,
-      });
-    }
+  // The first three characters of a Canadian postal code, looked up in our own table (no outside geocoder, no IP lookup).
+  // Returns the area's name so the member can confirm it is theirs.
+  app.get("/api/geo/postal/:code", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    const area = await areaFromPostalInput(req.params.code);
+    if (!area) return res.status(404).json({ code: "NOT_IN_CANADA", error: NOT_IN_CANADA_MESSAGE });
+    res.json({ fsa: area.fsa, name: area.name, province: area.province });
   });
 
-  // Geocode a postal code or city name to coordinates
-  app.get("/api/geo/geocode", async (req, res) => {
-    try {
-      const { query } = req.query;
-      
-      if (!query || typeof query !== "string") {
-        return res.status(400).json({ error: "Query parameter required" });
-      }
-
-      // Use Nominatim for free geocoding (OpenStreetMap)
-      const response = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=1`,
-        {
-          headers: {
-            "User-Agent": "ShareSwap/1.0",
-          },
-        }
-      );
-      const data = await response.json();
-
-      if (data && data.length > 0) {
-        res.json({
-          lat: parseFloat(data[0].lat),
-          lon: parseFloat(data[0].lon),
-          displayName: data[0].display_name,
-        });
-      } else {
-        res.json({ lat: null, lon: null, displayName: null });
-      }
-    } catch (error) {
-      console.error("Error geocoding:", error);
-      res.json({ lat: null, lon: null, displayName: null });
-    }
-  });
-
-  // Save user location preferences
+  // Save the member's location: a Canadian postal area and a search radius. The area's centre point is saved with it,
+  // looked up here; coordinates sent by the client are never used.
   app.post("/api/user/location", async (req, res) => {
     if (!req.isAuthenticated()) {
       return res.sendStatus(401);
     }
 
     try {
-      const { city, postalCode, radius } = req.body;
+      const { postalCode, radius } = req.body ?? {};
+      const area = await areaFromPostalInput(postalCode);
+      if (!area) return res.status(422).json({ code: "NOT_IN_CANADA", error: NOT_IN_CANADA_MESSAGE });
+      const radiusKm = normalizeRadius(radius);
+      if (radiusKm === null) return res.status(400).json({ error: `Choose a radius between ${MIN_RADIUS_KM} and ${MAX_RADIUS_KM} km.` });
       const userId = req.user.id;
 
       await db
         .update(users)
         .set({
-          defaultCity: city || null,
-          defaultPostalCode: postalCode || null,
-          locationRadius: radius || 25,
+          defaultCity: area.name,
+          defaultPostalCode: area.fsa,
+          defaultLatitude: area.latitude.toString(),
+          defaultLongitude: area.longitude.toString(),
+          locationRadius: radiusKm,
           hasCompletedLocationSetup: true,
         })
         .where(eq(users.id, userId));
 
-      console.log(`[Location] User ${userId} saved location: ${city || postalCode}, radius: ${radius}km`);
+      console.log(`[Location] User ${userId} saved location: ${area.fsa}, radius: ${radiusKm}km`);
 
-      res.json({ success: true });
+      res.json({ success: true, fsa: area.fsa, name: area.name, province: area.province, radius: radiusKm });
     } catch (error) {
       console.error("Error saving location:", error);
       res.status(500).json({ error: "Failed to save location" });
@@ -4086,11 +4031,10 @@ Respond with ONLY the category name, nothing else.`
         }
       }
 
-      // Parse location data
-      const latitude = req.body.latitude ? parseFloat(req.body.latitude) : null;
-      const longitude = req.body.longitude
-        ? parseFloat(req.body.longitude)
-        : null;
+      // The listing sits at its postal area's centre (or the owner's saved area); coordinates the client sends are ignored.
+      const location = await resolveItemLocation(req.body.postalCode, req.user.id);
+      if (!location) return res.status(422).json({ code: "NOT_IN_CANADA", error: NOT_IN_CANADA_MESSAGE });
+      const { latitude, longitude } = location;
 
       // Parse boolean flags
       const isLendable = req.body.isLendable === "true";
@@ -4168,9 +4112,9 @@ Respond with ONLY the category name, nothing else.`
       photos: photoUrls,
       latitude: latitude?.toString() || null,
       longitude: longitude?.toString() || null,
-      address: req.body.address,
-      city: req.body.city,
-      state: req.body.state,
+      address: location.address,
+      city: location.city ?? req.body.city,
+      state: location.state ?? req.body.state,
       country: req.body.country,
       isLendable: liveLendable,
       isSwappable,
@@ -4389,9 +4333,12 @@ Respond with ONLY the category name, nothing else.`
         photoUrls = keptPhotos;
       }
 
-      // Parse location data
-      const latitude = req.body.latitude ? parseFloat(req.body.latitude) : null;
-      const longitude = req.body.longitude ? parseFloat(req.body.longitude) : null;
+      // A new postal code moves the listing to that area; without one it stays put (and a listing with no coordinates yet takes its owner's).
+      const typedPostalCode = typeof req.body.postalCode === "string" ? req.body.postalCode.trim() : "";
+      const location = typedPostalCode || existingItem.latitude === null ? await resolveItemLocation(typedPostalCode, req.user.id) : null;
+      if (typedPostalCode && !location) return res.status(422).json({ code: "NOT_IN_CANADA", error: NOT_IN_CANADA_MESSAGE });
+      const latitude = location?.latitude ?? null;
+      const longitude = location?.longitude ?? null;
 
       // Parse boolean flags
       const isLendable = req.body.isLendable === "true";
@@ -4520,6 +4467,7 @@ Respond with ONLY the category name, nothing else.`
         photos: photoUrls,
         latitude: latitude?.toString() || existingItem.latitude,
         longitude: longitude?.toString() || existingItem.longitude,
+        ...(typedPostalCode && location ? { address: location.address, city: location.city, state: location.state } : {}),
         isLendable: liveLendable,
         isSwappable,
         isRentable: liveRentable,
@@ -12510,7 +12458,7 @@ Respond with ONLY the category name, nothing else.`
       return res.sendStatus(401);
     }
 
-    const { fullName, bio, location, phone, displayName, defaultPostalCode } = req.body;
+    const { fullName, bio, location, phone, displayName } = req.body;
 
     // The display name is shown to other users, so it cannot be an email address.
     if (isEmailShaped(displayName)) {
@@ -12539,7 +12487,7 @@ Respond with ONLY the category name, nothing else.`
     }
 
     // Build update object with only provided fields
-    const updateData: Partial<{ fullName: string; bio: string; location: string; phone: string; displayName: string; defaultPostalCode: string; displayNameChangedAt: Date }> = {};
+    const updateData: Partial<{ fullName: string; bio: string; location: string; phone: string; displayName: string; displayNameChangedAt: Date }> = {};
     if (fullName !== undefined) updateData.fullName = fullName;
     if (bio !== undefined) updateData.bio = bio;
     if (location !== undefined) updateData.location = location;
@@ -12548,7 +12496,6 @@ Respond with ONLY the category name, nothing else.`
       updateData.displayName = displayName;
       updateData.displayNameChangedAt = new Date();
     }
-    if (defaultPostalCode !== undefined) updateData.defaultPostalCode = defaultPostalCode;
 
     // If no fields to update, just return current profile
     if (Object.keys(updateData).length === 0) {

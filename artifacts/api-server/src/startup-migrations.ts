@@ -599,6 +599,88 @@ export async function ensureClaimBorrowerEvidenceColumn() {
   await runMigrationFile(CLAIM_BORROWER_EVIDENCE_FILE);
 }
 
+const POSTAL_AREAS_FILE = "lib/db/scripts/0043_postal_areas_and_user_coordinates.sql";
+const POSTAL_AREAS_SEED_FILE = "lib/db/scripts/0044_postal_areas_seed.sql";
+/** A seeded table has about 1,650 areas; fewer than this means it is missing or was only partly filled. */
+const POSTAL_AREAS_MIN_ROWS = 1000;
+
+/** postal_areas and users.default_latitude/default_longitude (0043), then the areas themselves (0044). Both files are idempotent. */
+export async function ensurePostalAreas() {
+  const columns = await pool.query(
+    `SELECT (to_regclass('postal_areas') IS NOT NULL) AS table_present,
+            (SELECT count(*)::int FROM information_schema.columns
+              WHERE table_schema = current_schema() AND table_name = 'users' AND column_name IN ('default_latitude', 'default_longitude')) AS user_columns`,
+  );
+  if (!columns.rows[0]?.table_present || columns.rows[0]?.user_columns !== 2) await runMigrationFile(POSTAL_AREAS_FILE);
+  const { rows } = await pool.query(`SELECT count(*)::int AS n FROM postal_areas`);
+  if ((rows[0]?.n ?? 0) < POSTAL_AREAS_MIN_ROWS) await runMigrationFile(POSTAL_AREAS_SEED_FILE);
+}
+
+export const LOCATION_REPAIR_MARKER = "migration:location-areas";
+
+const FSA_OF = (column: string) => `upper(left(regexp_replace(coalesce(${column}, ''), '[\\s-]', '', 'g'), 3))`;
+const LOOKS_LIKE_POSTAL_CODE = (column: string) => `regexp_replace(coalesce(${column}, ''), '[\\s-]', '', 'g') ~* '^[A-Z][0-9][A-Z]([0-9][A-Z][0-9])?$'`;
+
+/**
+ * One-off, when location moved to postal areas. Mobile used to save the typed city into default_postal_code; web saved whatever was typed.
+ *  1. A member whose saved postal code is a real Canadian area keeps it: the postal code is cut to the area, the city becomes the area's
+ *     name and the area's centre point is saved on them.
+ *  2. Any other text in default_postal_code is not a postal code: it moves to default_city when that is empty, and the postal code is cleared.
+ *  3. Everyone still without a centre point has to set a postal code once, so their setup flag is switched off.
+ *  4. Items without coordinates take them from their own postal area (items.address) when it is one, else from their owner's saved centre point.
+ * The marker row makes it run once. Returns what it changed.
+ */
+export async function repairLocationsToPostalAreas() {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const marker = await client.query(
+      `INSERT INTO scheduled_job_runs (job_name, last_started_at, last_success_at, last_status, run_count)
+       VALUES ($1, now(), now(), 'ok', 1) ON CONFLICT (job_name) DO NOTHING RETURNING job_name`,
+      [LOCATION_REPAIR_MARKER],
+    );
+    if (marker.rowCount === 0) { await client.query("ROLLBACK"); return null; }
+    const matched = await client.query(
+      `UPDATE users u SET default_postal_code = a.fsa, default_city = a.name, default_latitude = a.latitude, default_longitude = a.longitude
+         FROM postal_areas a
+        WHERE u.default_latitude IS NULL AND ${LOOKS_LIKE_POSTAL_CODE("u.default_postal_code")} AND ${FSA_OF("u.default_postal_code")} = a.fsa`,
+    );
+    const cleaned = await client.query(
+      `UPDATE users SET default_city = coalesce(nullif(trim(default_city), ''), trim(default_postal_code)), default_postal_code = NULL
+        WHERE default_latitude IS NULL AND default_postal_code IS NOT NULL`,
+    );
+    const reset = await client.query(
+      `UPDATE users SET has_completed_location_setup = false WHERE has_completed_location_setup = true AND default_latitude IS NULL`,
+    );
+    const itemsFromArea = await client.query(
+      `UPDATE items i SET latitude = a.latitude, longitude = a.longitude
+         FROM postal_areas a
+        WHERE i.latitude IS NULL AND ${LOOKS_LIKE_POSTAL_CODE("i.address")} AND ${FSA_OF("i.address")} = a.fsa`,
+    );
+    const itemsFromOwner = await client.query(
+      `UPDATE items i SET latitude = u.default_latitude, longitude = u.default_longitude
+         FROM users u
+        WHERE i.latitude IS NULL AND i.owner_id = u.id AND u.default_latitude IS NOT NULL`,
+    );
+    const result = {
+      usersKept: matched.rowCount ?? 0,
+      usersCleaned: cleaned.rowCount ?? 0,
+      usersReset: reset.rowCount ?? 0,
+      itemsFromArea: itemsFromArea.rowCount ?? 0,
+      itemsFromOwner: itemsFromOwner.rowCount ?? 0,
+    };
+    await client.query(`UPDATE scheduled_job_runs SET state = $2::jsonb WHERE job_name = $1`, [LOCATION_REPAIR_MARKER, JSON.stringify(result)]);
+    await client.query("COMMIT");
+    console.log(`[startup-migrations] locations: ${JSON.stringify(result)}`);
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 export const CLEAR_PAUSED_ITEMS_MARKER = "migration:clear-paused-items";
 
 /**
@@ -679,4 +761,6 @@ export async function applyStartupMigrations() {
   await ensureJobSwitchesTable();
   await ensureJobSwitchesAttributionConstraint();
   await clearLeftoverPausedItems();
+  await ensurePostalAreas();
+  await repairLocationsToPostalAreas();
 }

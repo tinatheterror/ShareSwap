@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { PageHeader } from "@/components/PageHeader";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
@@ -106,11 +107,8 @@ export default function DisputeEvidenceScreen() {
   const { data, isLoading } = useQuery<{ requests: EvidenceRequest[] }>({ queryKey: [QUERY_KEY], queryFn: () => apiGet<{ requests: EvidenceRequest[] }>(QUERY_KEY) });
   const requests = data?.requests ?? [];
   return (
-    <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top + 8 }]}>
-      <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8}><Feather name="arrow-left" size={22} color={colors.foreground} /></Pressable>
-        <Text style={[styles.heading, { color: colors.foreground }]}>Evidence for a dispute</Text>
-      </View>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <PageHeader title="Evidence for a dispute" />
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: insets.bottom + 24 }} keyboardShouldPersistTaps="handled">
         {isLoading ? <ActivityIndicator color={colors.primary} /> : null}
         {!isLoading && requests.length === 0 ? <Text testID="evidence-empty" style={{ color: colors.mutedForeground }}>Nothing is waiting for your evidence.</Text> : null}

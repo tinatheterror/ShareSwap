@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { PageHeader } from "@/components/PageHeader";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
@@ -161,24 +162,14 @@ export default function PaymentMethodsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.muted ?? "#f5f6f8" }]}>
+      <PageHeader title="Payment Methods" subtitle="Powered by Stripe" icon={{ name: "credit-card", color: "#374151", background: "#f3f4f6" }} />
       <ScrollView
         contentContainerStyle={[
           styles.scroll,
-          { paddingTop: topPad + 16, paddingBottom: insets.bottom + 40 },
+          { paddingTop: 16, paddingBottom: insets.bottom + 40 },
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Page header */}
-        <View style={styles.pageHeader}>
-          <View style={[styles.iconWrap, { backgroundColor: "#f3f4f6" }]}>
-            <Feather name="credit-card" size={22} color="#374151" />
-          </View>
-          <View>
-            <Text style={[styles.pageTitle, { color: colors.foreground }]}>Payment Methods</Text>
-            <Text style={[styles.pageSubtitle, { color: colors.mutedForeground }]}>For deposit holds and rentals</Text>
-          </View>
-        </View>
-
         {isLoading ? (
           <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, alignItems: "center", justifyContent: "center", paddingVertical: 40 }]}>
             <ActivityIndicator color={colors.primary} />
@@ -392,10 +383,6 @@ export default function PaymentMethodsScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   scroll: { paddingHorizontal: 16, gap: 16 },
-  pageHeader: { flexDirection: "row", alignItems: "center", gap: 14, marginBottom: 4 },
-  iconWrap: { width: 48, height: 48, borderRadius: 12, alignItems: "center", justifyContent: "center" },
-  pageTitle: { fontSize: 22, fontFamily: "Inter_700Bold" },
-  pageSubtitle: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 1 },
   card: { borderRadius: 16, borderWidth: 1, padding: 16, gap: 14 },
   cardTopRow: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 8 },
   cardInfoRow: { flexDirection: "row", alignItems: "center", gap: 12, flex: 1 },

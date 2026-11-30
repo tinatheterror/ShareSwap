@@ -6,6 +6,7 @@ import {
   Inter_700Bold,
   useFonts,
 } from "@expo-google-fonts/inter";
+import { PageHeader } from "@/components/PageHeader";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
@@ -46,6 +47,11 @@ const queryClient = new QueryClient({
   },
 });
 
+// The white page banner for screens that use the stack's own title: the same header as "List an Item" (see PageHeader).
+const pageBanner = ({ options }: { options: { title?: string; headerLeft?: (props: any) => React.ReactNode } }) => (
+  <PageHeader title={options.title ?? ""} left={options.headerLeft ? options.headerLeft({ canGoBack: true }) : undefined} />
+);
+
 function RootLayoutNav() {
   // Set up deep-link navigation from push notification taps
   usePushNotificationNavigation();
@@ -71,7 +77,7 @@ function RootLayoutNav() {
         name="login"
         options={{
           title: "Sign In",
-          headerBackTitle: "Back",
+          headerBackButtonDisplayMode: "minimal",
           presentation: "modal",
         }}
       />
@@ -79,7 +85,7 @@ function RootLayoutNav() {
         name="register"
         options={{
           title: "Create Account",
-          headerBackTitle: "Back",
+          headerBackButtonDisplayMode: "minimal",
           presentation: "modal",
         }}
       />
@@ -91,22 +97,24 @@ function RootLayoutNav() {
         name="item/[id]"
         options={{
           title: "",
-          headerBackTitle: "Back",
+          headerBackButtonDisplayMode: "minimal",
           headerTransparent: true,
         }}
       />
       <Stack.Screen
         name="edit-item/[id]"
         options={{
+          header: pageBanner,
           title: "Edit item",
-          headerBackTitle: "Back",
+          headerBackButtonDisplayMode: "minimal",
         }}
       />
       <Stack.Screen
         name="profile/[id]"
         options={{
+          header: pageBanner,
           title: "Profile",
-          headerBackTitle: "Back",
+          headerBackButtonDisplayMode: "minimal",
         }}
       />
       <Stack.Screen
@@ -154,25 +162,28 @@ function RootLayoutNav() {
         options={{ headerShown: false }}
       />
       <Stack.Screen
+        name="help"
+        options={{ header: pageBanner, title: "Help & FAQ" }}
+      />
+      <Stack.Screen
         name="edit-profile"
         options={{
+          header: pageBanner,
           title: "Edit Profile",
-          headerBackTitle: "Back",
+          headerBackButtonDisplayMode: "minimal",
         }}
       />
       <Stack.Screen
         name="blocked-users"
         options={{
+          header: pageBanner,
           title: "Blocked users",
-          headerBackTitle: "Back",
+          headerBackButtonDisplayMode: "minimal",
         }}
       />
       <Stack.Screen
         name="payment-methods"
-        options={{
-          title: "Payment Methods",
-          headerBackTitle: "Back",
-        }}
+        options={{ headerShown: false }}
       />
       <Stack.Screen
         name="subscription"
@@ -180,10 +191,7 @@ function RootLayoutNav() {
       />
       <Stack.Screen
         name="verification"
-        options={{
-          title: "Identity Verification",
-          headerBackTitle: "Back",
-        }}
+        options={{ headerShown: false }}
       />
       <Stack.Screen
         name="verify-email-prompt"

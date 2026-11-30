@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { PageHeader } from "@/components/PageHeader";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
@@ -201,13 +202,7 @@ export default function MyBalanceScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* Header */}
-      <View style={[styles.header, { paddingTop: topPad + 8, backgroundColor: colors.background, borderBottomColor: colors.border }]}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={10}>
-          <Feather name="arrow-left" size={20} color={colors.foreground} />
-          <Text style={[styles.backText, { color: colors.foreground }]}>Profile</Text>
-        </Pressable>
-      </View>
+      <PageHeader title="My Balance" subtitle="Rental earnings and payouts" icon={{ name: "credit-card", color: "#0BB88C", background: "#D4F7F1" }} />
 
       {isLoading ? (
         <View style={styles.centered}>
@@ -218,17 +213,6 @@ export default function MyBalanceScreen() {
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 40 }]}
           showsVerticalScrollIndicator={false}
         >
-          {/* Title */}
-          <View style={styles.titleRow}>
-            <View style={styles.titleIcon}>
-              <Feather name="credit-card" size={22} color="#0BB88C" />
-            </View>
-            <View>
-              <Text style={[styles.title, { color: colors.foreground }]}>My Balance</Text>
-              <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>Rental earnings and payouts</Text>
-            </View>
-          </View>
-
           {/* Balance card */}
           <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <View style={styles.balanceRow}>
@@ -474,30 +458,6 @@ const styles = StyleSheet.create({
 
   content: { padding: 16, gap: 16 },
 
-  titleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    marginBottom: 4,
-  },
-  titleIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: "#D4F7F1",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  title: {
-    fontSize: 24,
-    fontFamily: "Inter_700Bold",
-    letterSpacing: -0.5,
-  },
-  subtitle: {
-    fontSize: 13,
-    fontFamily: "Inter_400Regular",
-    marginTop: 1,
-  },
 
   card: {
     borderRadius: 16,

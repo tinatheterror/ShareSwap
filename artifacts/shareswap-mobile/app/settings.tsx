@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { PageHeader } from "@/components/PageHeader";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
@@ -281,34 +282,15 @@ export default function SettingsScreen() {
   // ── main screen ──────────────────────────────────────────────────────────
   return (
     <View style={[styles.container, { backgroundColor: colors.muted ?? "#f5f6f8" }]}>
+      <PageHeader title="Settings" subtitle="Manage your account preferences" icon={{ name: "settings", color: "#0d9488", background: "#D4F7F1" }} />
       <ScrollView
         contentContainerStyle={[
           styles.scroll,
-          { paddingTop: topPad + 16, paddingBottom: insets.bottom + 40 },
+          { paddingTop: 16, paddingBottom: insets.bottom + 40 },
         ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Page header */}
-        <Pressable
-          style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 8, opacity: pressed ? 0.6 : 1, alignSelf: "flex-start" })}
-          onPress={() => router.back()}
-        >
-          <Feather name="arrow-left" size={16} color={colors.mutedForeground} />
-          <Text style={{ fontSize: 14, color: colors.mutedForeground }}>Profile</Text>
-        </Pressable>
-        <View style={styles.pageHeader}>
-          <View style={[styles.gearIconWrap, { backgroundColor: "#D4F7F1" }]}>
-            <Feather name="settings" size={22} color="#0d9488" />
-          </View>
-          <View>
-            <Text style={[styles.pageTitle, { color: colors.foreground }]}>Settings</Text>
-            <Text style={[styles.pageSubtitle, { color: colors.mutedForeground }]}>
-              Manage your account preferences
-            </Text>
-          </View>
-        </View>
-
         <ApiEnvironmentLabel />
         <DeletionPendingBanner />
 
@@ -899,10 +881,6 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   scroll: { paddingHorizontal: 16, gap: 16 },
 
-  pageHeader: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 4 },
-  gearIconWrap: { width: 44, height: 44, borderRadius: 12, alignItems: "center", justifyContent: "center" },
-  pageTitle: { fontSize: 24, fontFamily: "Inter_700Bold", letterSpacing: -0.5 },
-  pageSubtitle: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 1 },
 
   card: { borderRadius: 16, borderWidth: 1, padding: 16, gap: 14 },
   cardHeader: { flexDirection: "row", alignItems: "center", gap: 8 },

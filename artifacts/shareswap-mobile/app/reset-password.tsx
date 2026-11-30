@@ -72,8 +72,7 @@ export default function ResetPasswordScreen() {
           onPress={() => router.back()}
           hitSlop={8}
         >
-          <Feather name="arrow-left" size={20} color={colors.foreground} />
-          <Text style={[styles.backText, { color: colors.foreground }]}>Back</Text>
+          <Feather name="chevron-left" size={24} color={colors.foreground} />
         </Pressable>
 
         <View style={styles.card}>

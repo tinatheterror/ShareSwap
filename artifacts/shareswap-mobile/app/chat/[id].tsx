@@ -1540,7 +1540,7 @@ export default function ChatScreen() {
         ]}
       >
         <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={10}>
-          <Feather name="chevron-left" size={26} color={colors.foreground} />
+          <Feather name="chevron-left" size={24} color={colors.foreground} />
         </Pressable>
 
         <View style={styles.avatarWrap}>

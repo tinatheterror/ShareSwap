@@ -2,7 +2,8 @@ import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { BadgeCheck, Coins, HandHeart, DollarSign, ArrowLeftRight, Gift } from "lucide-react-native";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { photoUrl } from "@/lib/api";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { leaveScreen } from "@/lib/leaveScreen";
 import * as Haptics from "expo-haptics";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -107,7 +108,25 @@ export default function ItemDetailScreen() {
   const qc = useQueryClient();
   const isWeb = Platform.OS === "web";
   // Blocking the owner of the listing you are looking at takes you off it: it is gone for you now.
-  const moderation = useModeration({ onBlocked: () => router.back() });
+  const moderation = useModeration({ onBlocked: () => leaveScreen(router) });
+  const navigation = useNavigation();
+  // The header is transparent over the photo: a back button on a soft circle so it can be seen and always leads somewhere (see leaveScreen).
+  useEffect(() => {
+    navigation.setOptions({
+      headerLeft: () => (
+        <Pressable
+          onPress={() => leaveScreen(router)}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          testID="item-back"
+          style={{ width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.92)" }}
+        >
+          <Feather name="chevron-left" size={24} color="#111" />
+        </Pressable>
+      ),
+    });
+  }, [navigation, router]);
 
   const [activeRequestType, setActiveRequestType] = useState<RequestType | null>(null);
   const [showSwapSelector, setShowSwapSelector] = useState(false);
@@ -289,7 +308,7 @@ export default function ItemDetailScreen() {
       qc.invalidateQueries({ queryKey: ["/api/requests"] });
       qc.invalidateQueries({ queryKey: ["/api/conversations"] });
       Alert.alert("Request sent! 🎉", "The owner will get back to you soon.", [
-        { text: "OK", onPress: () => router.back() },
+        { text: "OK", onPress: () => leaveScreen(router) },
       ]);
     } catch (err: unknown) {
       const e = err as Error & { code?: string; required?: number; missing?: { idVerified?: boolean; paymentVerified?: boolean } };
@@ -372,7 +391,7 @@ export default function ItemDetailScreen() {
       <View style={[styles.centered, { backgroundColor: colors.background }]}>
         <Feather name="alert-circle" size={40} color={colors.mutedForeground} />
         <Text style={[styles.emptyTitle, { color: colors.foreground }]}>Item not found</Text>
-        <Pressable onPress={() => router.back()}>
+        <Pressable onPress={() => leaveScreen(router)}>
           <Text style={{ color: colors.primary }}>Go back</Text>
         </Pressable>
       </View>

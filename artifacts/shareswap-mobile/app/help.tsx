@@ -1,4 +1,3 @@
-import { Stack } from "expo-router";
 import {
   ArrowLeftRight, BadgeCheck, Camera, Check, CheckCircle, ChevronDown, ChevronUp, Coins, DollarSign, Flag, Gamepad2, Gift,
   HandHeart, HelpCircle, Heart, Leaf, Lock, MapPin, Package, RotateCcw, Search, Shield, ShieldCheck, Sparkles, Star, ThumbsUp,
@@ -484,9 +483,6 @@ export default function HelpScreen() {
 
   return (
     <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <Stack.Screen options={{ title: "Help & FAQ" }} />
-
-      <Text style={[styles.heading, { color: colors.foreground }]}>Help & FAQ</Text>
       <Text style={[styles.intro, { color: colors.mutedForeground }]}>Everything you need to know to use the platform with confidence</Text>
 
       {/* Why ShareSwap? */}
@@ -684,7 +680,6 @@ export default function HelpScreen() {
 
 const styles = StyleSheet.create({
   content: { padding: 16, paddingBottom: 48 },
-  heading: { fontSize: 22, fontFamily: "Inter_700Bold", marginBottom: 4 },
   intro: { fontSize: 14, fontFamily: "Inter_400Regular", marginBottom: 16, lineHeight: 20 },
   subHeading: { fontSize: 15, fontFamily: "Inter_600SemiBold", marginBottom: 6 },
   card: { borderWidth: 1, borderRadius: 14, padding: 14, marginBottom: 14 },

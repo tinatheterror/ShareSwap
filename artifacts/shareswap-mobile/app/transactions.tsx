@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { PageHeader } from "@/components/PageHeader";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import React from "react";
@@ -44,23 +45,7 @@ export default function TransactionsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* Header */}
-      <View
-        style={[
-          styles.header,
-          {
-            paddingTop: topPad + 8,
-            backgroundColor: colors.background,
-            borderBottomColor: colors.border,
-          },
-        ]}
-      >
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={10}>
-          <Feather name="chevron-left" size={26} color={colors.foreground} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.foreground }]}>Transactions</Text>
-        <View style={{ width: 30 }} />
-      </View>
+      <PageHeader title="Transactions" />
 
       {isLoading ? (
         <View style={styles.centered}>

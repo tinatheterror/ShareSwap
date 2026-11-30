@@ -12,8 +12,9 @@ jest.mock("expo-image-picker", () => ({
   UIImagePickerPresentationStyle: { FULL_SCREEN: "fullScreen" },
 }));
 let mockParams: Record<string, string> = { prefill: "Drill" };
+const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: jest.fn(() => true) };
 jest.mock("expo-router", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => mockRouter,
   useLocalSearchParams: () => mockParams,
   useFocusEffect: () => {},
 }));
@@ -145,6 +146,17 @@ describe("Import a Listing card", () => {
     expect(press(tree, "import-dropzone").props.accessibilityRole).toBe("button");
   });
 
+  it("has a back arrow, not an X, that returns to the choice menu", async () => {
+    const tree = await openImport();
+    expect(tree.root.findAllByProps({ name: "x" })).toHaveLength(0);
+    const back = press(tree, "import-back");
+    expect(back.props.accessibilityLabel).toBe("Back");
+    expect(tree.root.findAllByProps({ name: "chevron-left" }).length).toBeGreaterThan(0);
+    await act(async () => { back.props.onPress(); });
+    expect(texts(tree).join("|")).not.toContain("1. Screenshot your listing");
+    expect(texts(tree).join("|")).toContain("Import a listing");
+  });
+
   it("keeps Scan listing disabled until a screenshot is added, and keeps only JPG, PNG and WEBP", async () => {
     mockLaunchPicker.mockResolvedValue({ canceled: false, assets: [asset("a.png", "image/png"), asset("b.gif", "image/gif"), asset("c.jpg", "image/jpeg")] });
     const tree = await openImport();
@@ -168,5 +180,35 @@ describe("Import a Listing card", () => {
     const remove = tree.root.findAll((n) => n.props.accessibilityLabel === "Remove screenshot 1")[0];
     await act(async () => { remove.props.onPress(); });
     expect(texts(tree).join("|")).toContain("4 of 5 added");
+  });
+});
+
+describe("List an Item header", () => {
+  async function mountForm() {
+    let tree!: renderer.ReactTestRenderer;
+    await act(async () => { tree = renderer.create(<ShareScreen />); });
+    return tree;
+  }
+  beforeEach(() => { mockRouter.back.mockClear(); mockRouter.replace.mockClear(); mockRouter.canGoBack.mockReturnValue(true); });
+
+  it("is titled List an Item (not Share an Item), on a white header with a back arrow", async () => {
+    const tree = await mountForm();
+    const t = texts(tree).join("|");
+    expect(t).toContain("List an Item");
+    expect(t).not.toContain("Share an Item");
+    expect(tree.root.findByProps({ testID: "list-back" }).props.accessibilityLabel).toBe("Back");
+    const header = tree.root.findAll((n) => Array.isArray(n.props.style) && n.props.style.flat(3).some((x: any) => x && x.paddingBottom === 14 && x.paddingHorizontal === 16))[0];
+    const style = ([] as any[]).concat(header.props.style).flat(3).filter(Boolean);
+    expect(style.some((x) => x.backgroundColor === "#fff")).toBe(true);
+    expect(style.some((x) => x.backgroundColor === "#0DCEA1")).toBe(false);
+  });
+
+  it("the back arrow goes back to the Share tab's own screen, not to another screen", async () => {
+    const tree = await mountForm();
+    expect(texts(tree).join("|")).toContain("List an Item");
+    await act(async () => { tree.root.findByProps({ testID: "list-back" }).props.onPress(); });
+    expect(texts(tree).join("|")).toContain("How would you like to share?");
+    expect(mockRouter.back).not.toHaveBeenCalled();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
   });
 });

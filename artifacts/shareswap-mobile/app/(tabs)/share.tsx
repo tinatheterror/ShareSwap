@@ -1,5 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 
+import { PageHeader } from "@/components/PageHeader";
 import * as ImagePicker from "expo-image-picker";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -322,6 +323,11 @@ export default function ShareScreen() {
   const [importNotice, setImportNotice] = useState<string | null>(null);
   // The tab bar floats over every tab screen (position: absolute), so the Scan listing footer sits above it instead of under it.
   const importTabBarHeight = Platform.OS === "web" ? 84 : (Platform.OS === "ios" ? 49 : 56) + insets.bottom;
+  // The back arrow in the header: back to the Share tab's own screen ("How would you like to share?"), whatever opened the form.
+  const leaveList = () => {
+    router.setParams?.({ prefill: undefined } as never);
+    setChoiceVisible(true);
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -556,33 +562,19 @@ export default function ShareScreen() {
   if (importVisible) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <View
-          style={[
-            im.headerRow,
-            { paddingTop: topPad + 12, borderBottomColor: colors.border, backgroundColor: colors.background },
-          ]}
-        >
-          <View style={{ flex: 1 }} />
-          <NotificationBell />
-          <Pressable
-            onPress={() => {
-              setImportVisible(false);
-              setImportPhotos([]);
-              setImportNotice(null);
-              setChoiceVisible(true);
-            }}
-            hitSlop={8}
-            style={{ marginLeft: 8 }}
-          >
-            <Feather name="x" size={22} color={colors.mutedForeground} />
-          </Pressable>
-        </View>
+        <PageHeader
+          title="Import a Listing"
+          backTestID="import-back"
+          onBack={() => {
+            setImportVisible(false);
+            setImportPhotos([]);
+            setImportNotice(null);
+            setChoiceVisible(true);
+          }}
+        />
 
         <ScrollView style={im.cardScrollView} contentContainerStyle={im.cardScroll} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           <View style={im.card} testID="import-card">
-            <Text style={im.cardTitle} accessibilityRole="header">Import a Listing</Text>
-            <View style={im.divider} />
-
             <View style={im.steps}>
               {IMPORT_STEPS.map(({ Icon, title, text }) => (
                 <View key={title} style={im.stepRow}>
@@ -664,12 +656,7 @@ export default function ShareScreen() {
   if (!user) {
     return (
       <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <View style={[styles.header, { paddingTop: topPad + 12, backgroundColor: colors.primary, borderBottomColor: "transparent" }]}>
-          <View style={{ flexDirection: "row", alignItems: "center" }}>
-            <Text style={[styles.title, { color: colors.foreground, flex: 1 }]}>Share an Item</Text>
-            <NotificationBell />
-          </View>
-        </View>
+        <PageHeader title="List an Item" onBack={leaveList} backTestID="list-back" />
         <View style={styles.centered}>
           <Feather name="upload" size={48} color={colors.mutedForeground} />
           <Text style={[styles.emptyTitle, { color: colors.foreground }]}>Sign in to share</Text>
@@ -686,17 +673,7 @@ export default function ShareScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <View
-        style={[
-          styles.header,
-          { paddingTop: topPad + 12, backgroundColor: colors.primary, borderBottomColor: "transparent" },
-        ]}
-      >
-        <View style={styles.headerTitleRow}>
-          <Text style={[styles.title, { color: colors.foreground, flex: 1 }]}>Share an Item</Text>
-          <NotificationBell />
-        </View>
-      </View>
+      <PageHeader title="List an Item" onBack={leaveList} backTestID="list-back" />
 
       {analyzeMutation.isPending ? (
         <View style={styles.centered}>
@@ -947,6 +924,9 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_700Bold",
     letterSpacing: -0.5,
   },
+  // The same white header as My Shared Items: a back arrow, the title and the bell.
+  headerBackBtn: { width: 32, alignItems: "center" },
+  headerTitleText: { fontSize: 20, letterSpacing: -0.4 },
   subtitle: {
     fontSize: 13,
     fontFamily: "Inter_400Regular",

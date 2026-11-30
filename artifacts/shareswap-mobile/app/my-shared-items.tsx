@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { PageHeader } from "@/components/PageHeader";
 import { Coins } from "lucide-react-native";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
@@ -313,16 +314,7 @@ export default function MySharedItemsScreen() {
 
   return (
     <View style={[s.container, { backgroundColor: colors.background }]}>
-      {/* Header */}
-      <View style={[s.header, { paddingTop: topPad + 12, backgroundColor: "#fff" }]}>
-        <View style={s.headerRow}>
-          <Pressable onPress={() => router.back()} hitSlop={8} style={s.backBtn}>
-            <Feather name="chevron-left" size={24} color={colors.foreground} />
-          </Pressable>
-          <Text style={[s.headerTitle, { color: colors.foreground, flex: 1 }]}>My Shared Items</Text>
-          <NotificationBell />
-        </View>
-      </View>
+      <PageHeader title="My Shared Items" />
 
       {/* Filter tabs */}
       <View style={[s.filterBar, { backgroundColor: "#fff", borderBottomColor: colors.border }]}>

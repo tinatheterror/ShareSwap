@@ -53,6 +53,7 @@ jest.mock("@tanstack/react-query", () => ({
   useQuery: jest.fn(),
 }));
 
+jest.mock("@/components/NotificationBell", () => ({ NotificationBell: () => null }));
 jest.mock("@/hooks/useColors", () => ({
   useColors: () => ({
     primary: "#0DCEA1",
@@ -251,7 +252,7 @@ describe("native score history navigation", () => {
   it("returns to Achievements from the history back control", () => {
     const instance = renderScreen(<ScoreHistoryScreen />);
     const backButton = instance.root.find(
-      (node) => node.props.accessibilityLabel === "Back to achievements",
+      (node) => node.props.accessibilityLabel === "Back",
     );
 
     act(() => {

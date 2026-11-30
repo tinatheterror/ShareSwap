@@ -204,7 +204,7 @@ export default function EditItemScreen() {
     navigation.setOptions({
       headerLeft: () => (
         <Pressable onPress={() => leaveEdit(router)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back" testID="edit-back">
-          <Feather name="chevron-left" size={26} color={colors.foreground} />
+          <Feather name="chevron-left" size={24} color={colors.foreground} />
         </Pressable>
       ),
     });

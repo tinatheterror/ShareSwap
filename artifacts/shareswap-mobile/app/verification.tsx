@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { PageHeader } from "@/components/PageHeader";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
 import React, { useRef, useState } from "react";
@@ -186,24 +187,14 @@ export default function VerificationScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.muted ?? "#f5f6f8" }]}>
+      <PageHeader title="Identity Verification" subtitle="Build trust with a verified profile" icon={{ name: "shield", color: "#0d9488", background: "#D4F7F1" }} />
       <ScrollView
         contentContainerStyle={[
           styles.scroll,
-          { paddingTop: topPad + 16, paddingBottom: insets.bottom + 40 },
+          { paddingTop: 16, paddingBottom: insets.bottom + 40 },
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Page header */}
-        <View style={styles.pageHeader}>
-          <View style={[styles.badgeIconWrap, { backgroundColor: "#D4F7F1" }]}>
-            <Feather name="shield" size={22} color="#0d9488" />
-          </View>
-          <View>
-            <Text style={[styles.pageTitle, { color: colors.foreground }]}>Identity Verification</Text>
-            <Text style={[styles.pageSubtitle, { color: colors.mutedForeground }]}>Build trust with a verified profile</Text>
-          </View>
-        </View>
-
         {/* ── VERIFIED ── */}
         {isVerified && (
           <>
@@ -441,10 +432,6 @@ export default function VerificationScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   scroll: { paddingHorizontal: 16, gap: 16 },
-  pageHeader: { flexDirection: "row", alignItems: "center", gap: 14, marginBottom: 4 },
-  badgeIconWrap: { width: 48, height: 48, borderRadius: 12, alignItems: "center", justifyContent: "center" },
-  pageTitle: { fontSize: 22, fontFamily: "Inter_700Bold" },
-  pageSubtitle: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 1 },
 
   card: { borderRadius: 16, borderWidth: 1, padding: 16, gap: 12 },
   statusHeaderRow: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 8 },

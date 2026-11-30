@@ -13,6 +13,7 @@ jest.mock("@tanstack/react-query", () => ({
   // A mutation that runs its function when mutateAsync is called, like the real one.
   useMutation: (opts: any) => ({ mutateAsync: async (v?: unknown) => { try { return await opts.mutationFn(v); } catch (e) { opts.onError?.(e); throw e; } }, mutate: jest.fn(), isPending: false }),
 }));
+jest.mock("@/components/NotificationBell", () => ({ NotificationBell: () => null }));
 jest.mock("@/hooks/useColors", () => ({
   useColors: () => ({ primary: "#0DCEA1", primaryForeground: "#002319", foreground: "#0c0a09", mutedForeground: "#78716c", card: "#fff", muted: "#f5f5f4", border: "#e7e5e4", accent: "#f5f5f4", background: "#F3F4F6", success: "#16a34a", destructive: "#dc2626", radius: 14 }),
 }));

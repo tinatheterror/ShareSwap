@@ -210,7 +210,7 @@ export default function NotificationsScreen() {
       <View style={[styles.header, { paddingTop: insets.top + 12, backgroundColor: colors.primary }]}>
         <View style={styles.headerRow}>
           <Pressable onPress={() => router.back()} hitSlop={8}>
-            <Feather name="arrow-left" size={22} color="#fff" />
+            <Feather name="chevron-left" size={24} color={"#fff"} />
           </Pressable>
           <Text style={styles.headerTitle}>Notifications</Text>
           {unreadCount > 0 ? (

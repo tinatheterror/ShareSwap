@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { PageHeader } from "@/components/PageHeader";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
@@ -251,33 +252,14 @@ export default function SubscriptionScreen() {
 
   return (
     <View style={[s.container, { backgroundColor: colors.muted ?? "#f5f6f8" }]}>
+      <PageHeader title="Subscription" subtitle="Manage your plan and billing" icon={{ name: "award", color: "#0d9488", background: "#D4F7F1" }} />
       <ScrollView
         contentContainerStyle={[
           s.scroll,
-          { paddingTop: topPad + 16, paddingBottom: insets.bottom + 40 },
+          { paddingTop: 16, paddingBottom: insets.bottom + 40 },
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Page header */}
-        <Pressable
-          style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: 8, opacity: pressed ? 0.6 : 1, alignSelf: "flex-start" })}
-          onPress={() => router.back()}
-        >
-          <Feather name="arrow-left" size={16} color={colors.mutedForeground} />
-          <Text style={{ fontSize: 14, color: colors.mutedForeground }}>Profile</Text>
-        </Pressable>
-        <View style={s.pageHeader}>
-          <View style={[s.headerIconWrap, { backgroundColor: "#D4F7F1" }]}>
-            <Feather name="award" size={22} color="#0d9488" />
-          </View>
-          <View>
-            <Text style={[s.pageTitle, { color: colors.foreground }]}>Subscription</Text>
-            <Text style={[s.pageSubtitle, { color: colors.mutedForeground }]}>
-              Manage your plan and billing
-            </Text>
-          </View>
-        </View>
-
         {/* ── Current plan status ── */}
         {isLoading ? (
           <View style={[s.card, { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, alignItems: "center", paddingVertical: 32, marginBottom: 16 }]}>
@@ -682,8 +664,6 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  pageTitle: { fontSize: 20, fontFamily: "Inter_700Bold" },
-  pageSubtitle: { fontSize: 13, fontFamily: "Inter_400Regular", marginTop: 1 },
 
   card: {
     borderRadius: 14,

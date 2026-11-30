@@ -29,6 +29,8 @@ import { LevelUpBanner } from "@/components/LevelUpBanner";
 import { PushPrePrompt } from "@/components/PushPrePrompt";
 import { TermsGate } from "@/components/TermsGate";
 import { LocationGate } from "@/components/LocationStep";
+import { OnboardingTour } from "@/components/OnboardingTour";
+import { OnboardingProvider } from "@/context/OnboardingContext";
 import { AiConsentProvider } from "@/components/AiConsent";
 
 if (Platform.OS !== "web") {
@@ -66,6 +68,7 @@ function RootLayoutNav() {
   useReturnReminderCheck(!!user);
 
   return (
+    <OnboardingProvider>
     <View style={{ flex: 1 }}>
       {/* Global trust-score overlays — rendered on top of all screens */}
       <ShareCoinAnimation />
@@ -73,6 +76,8 @@ function RootLayoutNav() {
       <PushPrePrompt />
       <TermsGate />
       <LocationGate />
+      {/* The first-run tour starts once the Terms, age and location steps above are done */}
+      <OnboardingTour />
       <Stack>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen
@@ -204,6 +209,7 @@ function RootLayoutNav() {
       />
     </Stack>
     </View>
+    </OnboardingProvider>
   );
 }
 

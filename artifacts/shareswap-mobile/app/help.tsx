@@ -1,10 +1,13 @@
 import {
-  ArrowLeftRight, BadgeCheck, Camera, Check, CheckCircle, ChevronDown, ChevronUp, Coins, DollarSign, Flag, Gamepad2, Gift,
+  ArrowLeftRight, BadgeCheck, Compass, ChevronRight, Camera, Check, CheckCircle, ChevronDown, ChevronUp, Coins, DollarSign, Flag, Gamepad2, Gift,
   HandHeart, HelpCircle, Heart, Leaf, Lock, MapPin, Package, RotateCcw, Search, Shield, ShieldCheck, Sparkles, Star, ThumbsUp,
   TrendingUp, Truck, Users, Wallet,
 } from "lucide-react-native";
 import React, { useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useRouter } from "expo-router";
+import { REPLAY_LABEL } from "@workspace/onboarding-content";
+import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
 
 /** Same lucide icons the web Help page uses. */
@@ -479,10 +482,34 @@ function TierGrid() {
 
 export default function HelpScreen() {
   const colors = useColors();
+  const router = useRouter();
+  const { replay } = useOnboarding();
   const [tab, setTab] = useState<ModeTab>("borrow");
+
+  // Clears the account's "seen the tour" mark and starts it again from step 1, on the Home tab.
+  async function takeTheTour() {
+    try {
+      await replay();
+    } catch {
+      Alert.alert("Couldn't start the tour", "Please try again.");
+      return;
+    }
+    router.navigate("/(tabs)" as never);
+  }
 
   return (
     <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <Pressable
+        testID="take-app-tour"
+        accessibilityRole="button"
+        onPress={takeTheTour}
+        style={({ pressed }) => [styles.tourRow, { opacity: pressed ? 0.85 : 1 }]}
+      >
+        <Compass size={20} color={TEAL} />
+        <Text style={styles.tourText}>{REPLAY_LABEL}</Text>
+        <ChevronRight size={18} color={TEAL} />
+      </Pressable>
+
       <Text style={[styles.intro, { color: colors.mutedForeground }]}>Everything you need to know to use the platform with confidence</Text>
 
       {/* Why ShareSwap? */}
@@ -681,6 +708,8 @@ export default function HelpScreen() {
 const styles = StyleSheet.create({
   content: { padding: 16, paddingBottom: 48 },
   intro: { fontSize: 14, fontFamily: "Inter_400Regular", marginBottom: 16, lineHeight: 20 },
+  tourRow: { flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: "#E6FBF5", borderRadius: 12, paddingHorizontal: 14, paddingVertical: 14, marginBottom: 14 },
+  tourText: { flex: 1, fontSize: 15, fontFamily: "Inter_600SemiBold", color: "#065f46" },
   subHeading: { fontSize: 15, fontFamily: "Inter_600SemiBold", marginBottom: 6 },
   card: { borderWidth: 1, borderRadius: 14, padding: 14, marginBottom: 14 },
   titleLogo: { width: 36, height: 36, borderRadius: 8 },

@@ -5,6 +5,7 @@ import { BadgeCheck } from "lucide-react-native";
 import React from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "@/context/AuthContext";
+import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
 import { apiGet, apiPost } from "@/lib/api";
 
@@ -24,6 +25,8 @@ export function VerificationNudge() {
   const colors = useColors();
   const router = useRouter();
   const queryClient = useQueryClient();
+  // The first-run tour comes first; the nudge appears once it is done or skipped.
+  const { active: tourActive } = useOnboarding();
 
   const { data: nudge, isLoading } = useQuery<NudgeStatus>({
     queryKey: ["/api/verification-nudge-status"],
@@ -41,7 +44,7 @@ export function VerificationNudge() {
   });
 
   // Don't show if: loading, no user, already seen, already fully verified
-  if (!user || isLoading || !nudge || nudge.hasSeenNudge || nudge.isVerified) {
+  if (!user || tourActive || isLoading || !nudge || nudge.hasSeenNudge || nudge.isVerified) {
     return null;
   }
 

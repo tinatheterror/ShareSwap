@@ -1,0 +1,178 @@
+import { Feather } from "@expo/vector-icons";
+import { FINISH, stepsFor } from "@workspace/onboarding-content";
+import { isLiquidGlassAvailable } from "expo-glass-effect";
+import { useRouter } from "expo-router";
+import React, { useEffect } from "react";
+import { Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useOnboarding } from "@/context/OnboardingContext";
+import { useColors } from "@/hooks/useColors";
+import { tabBarRect, tabIndexFor, tabRouteFor, tabSpotlightRect, type BarKind } from "@/lib/tabSpotlight";
+
+const STEPS = stepsFor("mobile");
+
+/** Opens a tab. A navigation that fails must never take the tour down with it: the card still explains the step. */
+function open(router: ReturnType<typeof useRouter>, route: string) {
+  try {
+    if (typeof router.navigate === "function") router.navigate(route as never);
+    else router.push(route as never);
+  } catch {
+    /* ignore */
+  }
+}
+const DIM = "rgba(0,0,0,0.65)";
+
+function barKind(): BarKind {
+  if (Platform.OS === "web") return "web";
+  // The same choice the tab layout makes: the glass bar on iOS 26, the classic bar everywhere else.
+  try {
+    return isLiquidGlassAvailable() ? "floating" : "classic";
+  } catch {
+    return "classic";
+  }
+}
+
+/**
+ * The first-run tour on mobile: a dimmed screen with a ring around one bottom tab, a card that says what it is, and Back / Next / Skip.
+ * Next opens the tab it is talking about, so the real screen sits behind the dimming. It never waits on anything it cannot control
+ * (the ring is worked out from the screen size, see lib/tabSpotlight.ts), and Skip, Next and the system back gesture always work.
+ */
+export function OnboardingTour() {
+  const { active, step, setStep, finish } = useOnboarding();
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const { width, height } = useWindowDimensions();
+
+  const index = Math.min(Math.max(step, 0), STEPS.length - 1);
+  const current = STEPS[index];
+  const route = tabRouteFor(current.target);
+
+  // Show the screen the step is about. A navigation that fails must not take the tour down with it.
+  useEffect(() => {
+    if (active && route) open(router, route);
+  }, [active, route]);
+
+  if (!active) return null;
+
+  const isLast = index === STEPS.length - 1;
+  const bar = tabBarRect({ screenWidth: width, screenHeight: height, bottomInset: insets.bottom, kind: barKind(), android: Platform.OS === "android" });
+  const ring = tabSpotlightRect(tabIndexFor(current.target), bar);
+
+  const goTo = (action: "list" | "browse") => {
+    void finish();
+    open(router, action === "list" ? "/(tabs)/share" : "/(tabs)");
+  };
+
+  const card = (
+    <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.primary }]} testID="tour-card">
+      <View style={styles.dots}>
+        {STEPS.map((s, i) => (
+          <View key={s.id} style={[styles.dot, { backgroundColor: i === index ? colors.primary : colors.border, width: i === index ? 22 : 7 }]} />
+        ))}
+      </View>
+      <Text style={[styles.title, { color: colors.foreground }]} testID="tour-title">{current.title}</Text>
+      <Text style={[styles.text, { color: colors.mutedForeground }]} testID="tour-text">{current.text}</Text>
+      <Text style={[styles.count, { color: colors.primary }]} testID="tour-step-count">Step {index + 1} of {STEPS.length}</Text>
+
+      {isLast ? (
+        <View style={styles.finishRow}>
+          {FINISH.mobile.actions.map((action, i) => (
+            <Pressable
+              key={action.key}
+              testID={`tour-finish-${action.key}`}
+              accessibilityRole="button"
+              hitSlop={6}
+              onPress={() => goTo(action.key)}
+              style={[styles.button, styles.finishButton, i === 0 ? { backgroundColor: colors.primary } : { borderColor: colors.primary, borderWidth: 1.5 }]}
+            >
+              <Text style={[styles.buttonText, { color: i === 0 ? colors.primaryForeground : colors.primary }]}>{action.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
+      <View style={styles.row}>
+        <Pressable
+          testID="tour-back"
+          accessibilityRole="button"
+          accessibilityState={{ disabled: index === 0 }}
+          disabled={index === 0}
+          hitSlop={8}
+          onPress={() => setStep(index - 1)}
+          style={[styles.button, styles.outline, { borderColor: colors.border, opacity: index === 0 ? 0.4 : 1 }]}
+        >
+          <Feather name="chevron-left" size={16} color={colors.foreground} />
+          <Text style={[styles.buttonText, { color: colors.foreground }]}>Back</Text>
+        </Pressable>
+        {!isLast ? (
+          <Pressable
+            testID="tour-next"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={() => setStep(index + 1)}
+            style={[styles.button, { backgroundColor: colors.primary }]}
+          >
+            <Text style={[styles.buttonText, { color: colors.primaryForeground }]}>Next</Text>
+            <Feather name="chevron-right" size={16} color={colors.primaryForeground} />
+          </Pressable>
+        ) : null}
+      </View>
+
+      {!isLast ? (
+        <Pressable testID="tour-skip" accessibilityRole="button" hitSlop={12} onPress={() => void finish()} style={styles.skip}>
+          <Text style={[styles.skipText, { color: colors.mutedForeground }]}>Skip</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+
+  return (
+    // The back gesture and the hardware back button skip the tour: there is always a way out.
+    <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={() => void finish()}>
+      <View style={styles.fill} testID="tour-overlay">
+        {ring ? (
+          <>
+            <View style={[styles.dim, { top: 0, left: 0, right: 0, height: ring.y }]} />
+            <View style={[styles.dim, { top: ring.y + ring.height, left: 0, right: 0, bottom: 0 }]} />
+            <View style={[styles.dim, { top: ring.y, left: 0, width: ring.x, height: ring.height }]} />
+            <View style={[styles.dim, { top: ring.y, left: ring.x + ring.width, right: 0, height: ring.height }]} />
+            <View
+              testID="tour-ring"
+              pointerEvents="none"
+              style={[styles.ring, { left: ring.x, top: ring.y, width: ring.width, height: ring.height, borderColor: colors.primary }]}
+            />
+            <View style={[styles.cardAnchor, { bottom: height - bar.y + 12 }]}>{card}</View>
+          </>
+        ) : (
+          <>
+            <View style={[styles.dim, StyleSheet.absoluteFill]} />
+            <View style={[styles.cardAnchor, styles.centered]}>{card}</View>
+          </>
+        )}
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  dim: { position: "absolute", backgroundColor: DIM },
+  ring: { position: "absolute", borderWidth: 3, borderRadius: 16 },
+  cardAnchor: { position: "absolute", left: 0, right: 0, paddingHorizontal: 16 },
+  centered: { top: 0, bottom: 0, justifyContent: "center" },
+  card: { borderRadius: 18, borderWidth: 2, padding: 18, gap: 8 },
+  dots: { flexDirection: "row", justifyContent: "center", gap: 4, marginBottom: 4 },
+  dot: { height: 6, borderRadius: 3 },
+  title: { fontSize: 19, fontFamily: "Inter_700Bold" },
+  text: { fontSize: 14, lineHeight: 21, fontFamily: "Inter_400Regular" },
+  count: { fontSize: 12, fontFamily: "Inter_600SemiBold", textAlign: "center", marginTop: 2 },
+  row: { flexDirection: "row", gap: 10, marginTop: 6 },
+  finishRow: { gap: 8, marginTop: 6 },
+  button: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, borderRadius: 12, paddingVertical: 12 },
+  finishButton: { flex: 0 },
+  outline: { borderWidth: 1 },
+  buttonText: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
+  skip: { alignItems: "center", paddingVertical: 4 },
+  skipText: { fontSize: 14, fontFamily: "Inter_500Medium" },
+});

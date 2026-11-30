@@ -36,6 +36,8 @@ interface User {
   defaultLatitude?: string | null;
   defaultLongitude?: string | null;
   hasCompletedLocationSetup?: boolean;
+  /** When they finished or skipped the first-run tour (the same flag the web uses); null until then. */
+  onboardingTutorialCompletedAt?: string | null;
   emailVerified?: boolean;
   authProvider?: string;
   // Capability flags decided by the server; the app only reads them.

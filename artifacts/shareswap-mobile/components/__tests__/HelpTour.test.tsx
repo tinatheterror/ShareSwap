@@ -1,0 +1,56 @@
+import React, { act } from "react";
+import renderer from "react-test-renderer";
+
+const mockReplay = jest.fn();
+const mockNavigate = jest.fn();
+const mockAlert = jest.fn();
+
+jest.mock("expo-router", () => ({ useRouter: () => ({ navigate: mockNavigate, push: jest.fn() }) }));
+jest.mock("lucide-react-native", () => new Proxy({ __esModule: true }, { get: (target, prop) => (prop in target ? (target as never)[prop] : () => null) }));
+jest.mock("@/hooks/useColors", () => ({ useColors: () => ({ background: "#fff", foreground: "#111", mutedForeground: "#666", card: "#fff", border: "#ddd", primary: "#0d9488" }) }));
+jest.mock("@/context/OnboardingContext", () => ({ useOnboarding: () => ({ replay: mockReplay }) }));
+
+import { Alert } from "react-native";
+import HelpScreen from "../../app/help";
+
+const find = (tree: renderer.ReactTestRenderer, testID: string) => tree.root.findByProps({ testID });
+const textOf = (node: renderer.ReactTestInstance): string => node.children.map((c) => (typeof c === "string" ? c : textOf(c))).join("");
+
+async function mount() {
+  let tree!: renderer.ReactTestRenderer;
+  await act(async () => { tree = renderer.create(<HelpScreen />); });
+  return tree;
+}
+
+beforeEach(() => {
+  mockReplay.mockReset().mockResolvedValue(undefined);
+  mockNavigate.mockReset();
+  jest.spyOn(Alert, "alert").mockImplementation(mockAlert);
+  mockAlert.mockReset();
+});
+
+test("Take the app tour is the first thing on Help & FAQ", async () => {
+  const tree = await mount();
+  expect(textOf(find(tree, "take-app-tour"))).toBe("Take the app tour");
+  const children = tree.root.findAllByProps({ testID: "take-app-tour" });
+  expect(children.length).toBeGreaterThan(0);
+  const first = JSON.stringify(tree.toJSON(), (key, value) => (key === "props" ? undefined : value)).indexOf("Take the app tour");
+  const why = JSON.stringify(tree.toJSON(), (key, value) => (key === "props" ? undefined : value)).indexOf("Why ShareSwap?");
+  expect(first).toBeGreaterThan(-1);
+  expect(first).toBeLessThan(why);
+});
+
+test("it restarts the tour from step 1 and opens the Home tab", async () => {
+  const tree = await mount();
+  await act(async () => { await find(tree, "take-app-tour").props.onPress(); });
+  expect(mockReplay).toHaveBeenCalledTimes(1);
+  expect(mockNavigate).toHaveBeenCalledWith("/(tabs)");
+});
+
+test("when the tour cannot be restarted it says so and stays on Help", async () => {
+  mockReplay.mockRejectedValue(new Error("offline"));
+  const tree = await mount();
+  await act(async () => { await find(tree, "take-app-tour").props.onPress(); });
+  expect(mockAlert).toHaveBeenCalledWith("Couldn't start the tour", "Please try again.");
+  expect(mockNavigate).not.toHaveBeenCalled();
+});

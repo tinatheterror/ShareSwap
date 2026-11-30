@@ -1641,6 +1641,8 @@ export function setupAuth(app: Express) {
 
     res.json({
       ...req.user,
+      // Worked out now, not read from the stored flag, so a card that expired since the last sweep already switches the badge off.
+      isVerified: verification.idVerified && verification.paymentVerified,
       emailVerified: verification.emailVerified,
       idVerified: verification.idVerified,
       paymentVerified: verification.paymentVerified,

@@ -1013,6 +1013,8 @@ export async function checkAndAwardAchievements(userId: number) {
 // Initialize Stripe - will be loaded from connector
 import { getUncachableStripeClient, getStripePublishableKey } from "../stripe.server";
 import { completeVerificationIfReady } from "../verification-completion";
+import { cardIsExpired, cardIsUsable } from "../card-usable";
+import { CARD_EXPIRY_EVERY_MS, CARD_EXPIRY_JOB, sweepCardExpiry } from "../card-expiry-service";
 import { subscriptionWebhookHandler, type SubscriptionWebhookDeps } from "../subscription-webhook";
 import { DISPUTE_WEBHOOK_PATH, SUBSCRIPTION_WEBHOOK_PATH, isServerToServerPath } from "../server-to-server-routes";
 import { disputeWebhookHandler } from "../dispute-webhook";
@@ -5879,13 +5881,17 @@ Respond with ONLY the category name, nothing else.`
         location: users.location,
         createdAt: users.createdAt,
         authProvider: users.authProvider,
+        cardId: users.stripePaymentMethodId,
+        cardExpMonth: users.paymentMethodExpMonth,
+        cardExpYear: users.paymentMethodExpYear,
       })
       .from(users)
       .where(eq(users.id, targetId));
 
     if (!userRow) return res.status(404).json({ error: "User not found" });
-    const { authProvider: _authProvider, ...userFields } = userRow;
-    const user = { ...userFields, username: publicUsername(userRow) };
+    const { authProvider: _authProvider, cardId, cardExpMonth, cardExpYear, ...userFields } = userRow;
+    // The badge means a usable card on file: one past its expiry month already shows none, before the daily sweep clears the stored flag.
+    const user = { ...userFields, isVerified: userFields.isVerified === true && cardIsUsable({ stripePaymentMethodId: cardId, expMonth: cardExpMonth, expYear: cardExpYear }), username: publicUsername(userRow) };
 
     // Run all stats queries in parallel
     const [
@@ -11860,6 +11866,20 @@ Respond with ONLY the category name, nothing else.`
       void runClaimResponseReminders();
       backgroundJobs.setInterval(() => void runClaimResponseReminders(), CLAIM_RESPONSE_REMINDER_EVERY_MS);
 
+      // Daily: members whose saved card expires within 30 days are told, and members whose card has expired lose the Verified badge and are
+      // told (card-expiry-service.ts). The card is refreshed from Stripe first. A dry-run switch only counts; "off" skips the tick.
+      const runCardExpirySweep = guardedJob({
+        name: CARD_EXPIRY_JOB,
+        envMode: "live",
+        supportsDryRun: true,
+        run: async (mode) => {
+          const r = await sweepCardExpiry({ dryRun: mode !== "live", getStripe: async () => (await getStripe()) as any });
+          return `mode=${mode} expired=${r.expiredFound} expiring=${r.expiringFound} refreshed=${r.refreshed} cleared=${r.cleared} badgesCleared=${r.badgesCleared} expiredNotices=${r.expiredNotices} warnings=${r.warnings} failed=${r.failed}`;
+        },
+      });
+      backgroundJobs.setTimeout(() => void runCardExpirySweep(), 6 * 60 * 1000);
+      backgroundJobs.setInterval(() => void runCardExpirySweep(), CARD_EXPIRY_EVERY_MS);
+
       // Deletes accounts whose 14-day grace period is over. ACCOUNT_DELETION_FINALIZE_MODE is the default when no
       // job_switches row exists, and it is off unless set: a dry run only counts what it would delete.
       const accountDeletionMode = resolveAccountDeletionEnvMode(process.env.ACCOUNT_DELETION_FINALIZE_MODE);
@@ -12368,6 +12388,8 @@ Respond with ONLY the category name, nothing else.`
           authProvider: users.authProvider,
           emailVerified: users.emailVerified,
           stripePaymentMethodId: users.stripePaymentMethodId,
+          paymentMethodExpMonth: users.paymentMethodExpMonth,
+          paymentMethodExpYear: users.paymentMethodExpYear,
           paymentMethodLast4: users.paymentMethodLast4,
           paymentMethodBrand: users.paymentMethodBrand,
           lastActiveAt: users.lastActiveAt,
@@ -12391,7 +12413,7 @@ Respond with ONLY the category name, nothing else.`
         .limit(1);
 
       const idVerified = !!idVerification;
-      const paymentVerified = !!user.stripePaymentMethodId;
+      const paymentVerified = cardIsUsable({ stripePaymentMethodId: user.stripePaymentMethodId, expMonth: user.paymentMethodExpMonth, expYear: user.paymentMethodExpYear });
       const isVerified = idVerified && paymentVerified;
       const verification = computeVerification({
         emailVerified: user.emailVerified,
@@ -12604,6 +12626,8 @@ Respond with ONLY the category name, nothing else.`
         .select({
           hasSeenNudge: users.hasSeenVerificationNudge,
           stripePaymentMethodId: users.stripePaymentMethodId,
+          expMonth: users.paymentMethodExpMonth,
+          expYear: users.paymentMethodExpYear,
         })
         .from(users)
         .where(eq(users.id, req.user.id))
@@ -12622,7 +12646,7 @@ Respond with ONLY the category name, nothing else.`
         ))
         .limit(1);
 
-      const isVerified = !!approvedId && !!user.stripePaymentMethodId;
+      const isVerified = !!approvedId && cardIsUsable(user);
 
       res.json({
         hasSeenNudge: user.hasSeenNudge || false,
@@ -12691,6 +12715,8 @@ Respond with ONLY the category name, nothing else.`
             user.brand = synced.card.paymentMethodBrand;
             user.expMonth = synced.card.paymentMethodExpMonth;
             user.expYear = synced.card.paymentMethodExpYear;
+            // A new expiry (the card updater, or the billing portal) makes an expired card usable again: the badge returns, with no second reward.
+            if (cardIsUsable({ stripePaymentMethodId: user.stripePaymentMethodId, expMonth: user.expMonth, expYear: user.expYear })) await completeVerificationIfReady(req.user.id);
           }
         } catch (syncError) {
           console.error("Card sync with Stripe failed; showing stored card:", syncError);
@@ -12700,12 +12726,8 @@ Respond with ONLY the category name, nothing else.`
       // Check if payment method exists
       const hasPaymentMethod = !!user.stripePaymentMethodId;
       
-      // Check if card is expired
-      const now = new Date();
-      const currentYear = now.getFullYear();
-      const currentMonth = now.getMonth() + 1;
-      const isExpired = user.expYear && user.expMonth && 
-        (user.expYear < currentYear || (user.expYear === currentYear && user.expMonth < currentMonth));
+      // A card past its expiry month is "expired" (card-usable.ts).
+      const isExpired = cardIsExpired({ stripePaymentMethodId: user.stripePaymentMethodId, expMonth: user.expMonth, expYear: user.expYear });
 
       res.json({
         hasPaymentMethod,

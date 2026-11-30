@@ -8,6 +8,7 @@
 
 import { and, desc, eq } from "drizzle-orm";
 import { db, users, verifications } from "@workspace/db";
+import { cardIsUsable } from "./card-usable";
 
 export type VerificationLevel = "unverified" | "email_only" | "fully_verified";
 export type MissingVerification = "email" | "id" | "card";
@@ -118,6 +119,8 @@ export async function getVerificationForUser(userId: number): Promise<Verificati
       emailVerified: users.emailVerified,
       phoneVerified: users.phoneVerified,
       stripePaymentMethodId: users.stripePaymentMethodId,
+      expMonth: users.paymentMethodExpMonth,
+      expYear: users.paymentMethodExpYear,
     })
     .from(users)
     .where(eq(users.id, userId))
@@ -129,7 +132,8 @@ export async function getVerificationForUser(userId: number): Promise<Verificati
     emailVerified: user?.emailVerified,
     phoneVerified: user?.phoneVerified,
     idApproved,
-    cardOnFile: !!user?.stripePaymentMethodId,
+    // A card past its expiry month is not a card on file for borrowing, renting or the badge (card-usable.ts).
+    cardOnFile: !!user && cardIsUsable({ stripePaymentMethodId: user.stripePaymentMethodId, expMonth: user.expMonth, expYear: user.expYear }),
   });
 }
 

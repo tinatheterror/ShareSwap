@@ -135,3 +135,17 @@ test("two requests finishing the second half at once pay once", async () => {
   assert.equal(results.filter((r) => r.rewarded).length, 1);
   assert.equal((await ledger("race")).coins, 1);
 });
+
+test("a card past its expiry month switches the badge off everywhere at once, before the daily sweep has run; a valid card brings it back", async () => {
+  await db.update(users).set({ paymentMethodExpMonth: 1, paymentMethodExpYear: 2020 }).where(eq(users.id, ids.withcard));
+  const me = (await (await clients.withcard.get("/api/user")).json()) as any;
+  assert.deepEqual([me.isVerified, me.paymentVerified, me.canBorrow, me.canRent, me.missing], [false, false, false, false, ["card"]]);
+  assert.equal(await badge("withcard"), false, "the public profile");
+  const nudge = (await (await clients.withcard.get("/api/verification-nudge-status")).json()) as any;
+  assert.equal(nudge.isVerified, false);
+
+  await db.update(users).set({ paymentMethodExpMonth: 12, paymentMethodExpYear: 2099 }).where(eq(users.id, ids.withcard));
+  const back = (await (await clients.withcard.get("/api/user")).json()) as any;
+  assert.deepEqual([back.isVerified, back.canBorrow, back.canRent], [true, true, true]);
+  assert.equal(await badge("withcard"), true);
+});

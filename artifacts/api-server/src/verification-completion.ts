@@ -1,5 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db, notifications, reputationActivities, shareCoinsTransactions, users, verifications } from "@workspace/db";
+import { cardIsUsable } from "./card-usable";
 import { sendPushToUser } from "./push-notifications";
 import { trustLevelForSqlScore } from "./trust-score-service";
 
@@ -29,7 +30,7 @@ export async function completeVerificationIfReady(userId: number): Promise<Verif
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${LOCK_NAMESPACE}, ${userId})`);
 
     const [user] = await tx
-      .select({ card: users.stripePaymentMethodId, isVerified: users.isVerified })
+      .select({ card: users.stripePaymentMethodId, expMonth: users.paymentMethodExpMonth, expYear: users.paymentMethodExpYear, isVerified: users.isVerified })
       .from(users)
       .where(eq(users.id, userId))
       .limit(1);
@@ -38,7 +39,8 @@ export async function completeVerificationIfReady(userId: number): Promise<Verif
       .from(verifications)
       .where(and(eq(verifications.userId, userId), eq(verifications.status, "approved")))
       .limit(1);
-    if (!user?.card || !approvedId) return { verified: false, rewarded: false };
+    // A card past its expiry month does not count: the badge waits for a usable one (card-usable.ts).
+    if (!user || !cardIsUsable({ stripePaymentMethodId: user.card, expMonth: user.expMonth, expYear: user.expYear }) || !approvedId) return { verified: false, rewarded: false };
 
     if (!user.isVerified) await tx.update(users).set({ isVerified: true, verifiedAt: new Date() }).where(eq(users.id, userId));
 

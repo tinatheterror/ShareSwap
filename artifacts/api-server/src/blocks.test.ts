@@ -280,3 +280,33 @@ test("a review cannot be left across a block", async () => {
   const response = await ca.post(`/api/users/${b.id}/reviews`, { rating: 1, comment: "bad", transactionId: 1 });
   assert.equal(response.status, 403);
 });
+
+test("the inbox preview never shows a blocked person's text, but still shows system events of the request", async () => {
+  const owner = await makeUser("inbox-owner");
+  const borrower = await makeUser("inbox-borrower");
+  const item = await makeItem(owner.id);
+  const [request] = await db
+    .insert(itemRequests)
+    .values({ itemId: item.id, requesterId: borrower.id, requestType: "BORROW", status: "PENDING", startDate: new Date("2026-11-01T00:00:00.000Z"), endDate: new Date("2026-11-03T00:00:00.000Z"), depositMethod: "in_person" })
+    .returning({ id: itemRequests.id });
+  const t = Date.now();
+  await db.insert(messages).values([
+    { senderId: owner.id, receiverId: borrower.id, requestId: request.id, content: "see you at 5", messageType: "text", createdAt: new Date(t + 1000) },
+    { senderId: borrower.id, receiverId: owner.id, requestId: request.id, content: "rude text from the blocked person", messageType: "text", createdAt: new Date(t + 2000) },
+  ]);
+  const client = await signIn(owner);
+  const preview = async () => {
+    const inbox = (await (await client.get("/api/inbox")).json()) as { requestId: number; preview: string }[];
+    return inbox.find((x) => x.requestId === request.id)?.preview;
+  };
+
+  assert.equal(await preview(), "rude text from the blocked person", "before the block the latest text is the preview");
+  assert.equal((await client.post(`/api/blocks/${borrower.id}`, {})).status, 201);
+  const afterBlock = await preview();
+  // Text across a block is hidden for both sides, so neither text remains and the row falls back to the request's status.
+  assert.equal(afterBlock, "BORROW · PENDING", "after the block no text between them is shown, matching the chat thread");
+
+  await db.insert(messages).values({ senderId: borrower.id, receiverId: owner.id, requestId: request.id, content: "Request cancelled", messageType: "system", createdAt: new Date(t + 3000) });
+  assert.equal(await preview(), "Request cancelled", "system events of the request still show");
+  assert.ok((await thread(client, borrower.id)).every((m) => m.content !== "rude text from the blocked person"), "and the chat thread agrees");
+});

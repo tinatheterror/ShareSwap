@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 const NAV = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
@@ -29,6 +30,9 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
   const { user, logoutMutation } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  // Same endpoint as the dashboard tile; polled so a new report shows up without a reload.
+  const { data: stats } = useQuery<{ openReports?: number }>({ queryKey: ["/api/admin/stats"], refetchInterval: 60_000 });
+  const openReports = stats?.openReports ?? 0;
 
   function isActive(href: string, exact?: boolean) {
     return exact ? location === href : location.startsWith(href);
@@ -60,6 +64,15 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
             >
               <Icon className="h-4 w-4 shrink-0" />
               {label}
+              {href === "/admin/reports" && openReports > 0 ? (
+                <span
+                  data-testid="admin-open-reports-badge"
+                  aria-label={`${openReports} open ${openReports === 1 ? "report" : "reports"}`}
+                  className="ml-auto rounded-full bg-red-500 px-2 py-0.5 text-xs font-semibold text-white"
+                >
+                  {openReports > 99 ? "99+" : openReports}
+                </span>
+              ) : null}
             </a>
           </Link>
         ))}

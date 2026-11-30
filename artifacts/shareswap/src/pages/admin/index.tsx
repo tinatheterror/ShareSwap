@@ -11,6 +11,7 @@ interface Stats {
   openDisputes: number;
   bannedUsers: number;
   openReports?: number;
+  oldestOpenReportAgeHours?: number | null;
 }
 
 const STAT_CARDS = [
@@ -47,7 +48,10 @@ export default function AdminDashboardPage() {
           {STAT_CARDS.map(({ key, label, icon: Icon, color, bg, href }) => (
             <Link key={key} href={href}>
               <a className="block">
-                <Card className="hover:shadow-md transition-shadow cursor-pointer">
+                <Card
+                  className={`hover:shadow-md transition-shadow cursor-pointer ${key === "openReports" && (stats?.openReports ?? 0) > 0 ? "border-red-300 ring-1 ring-red-200" : ""}`}
+                  data-testid={`admin-stat-${key}`}
+                >
                   <CardContent className="pt-5 pb-4">
                     <div className={`inline-flex p-2 rounded-lg ${bg} mb-3`}>
                       <Icon className={`h-5 w-5 ${color}`} />
@@ -56,6 +60,11 @@ export default function AdminDashboardPage() {
                       {isLoading ? "—" : (stats?.[key] ?? 0).toLocaleString()}
                     </p>
                     <p className="text-xs text-muted-foreground mt-0.5">{label}</p>
+                    {key === "openReports" && (stats?.openReports ?? 0) > 0 && stats?.oldestOpenReportAgeHours != null ? (
+                      <p className="text-xs font-medium text-red-600 mt-0.5" data-testid="admin-oldest-report-age">
+                        Oldest waiting {stats.oldestOpenReportAgeHours}h
+                      </p>
+                    ) : null}
                   </CardContent>
                 </Card>
               </a>

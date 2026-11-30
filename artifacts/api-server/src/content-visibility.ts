@@ -1,5 +1,5 @@
 import { sql, type AnyColumn, type SQL } from "drizzle-orm";
-import { db, items, userBlocks } from "@workspace/db";
+import { db, items, userBlocks, userReviews } from "@workspace/db";
 import { and, eq, or } from "drizzle-orm";
 
 // What other people may see. Everything public (browse, nearby, an item page, a profile, its reviews) goes
@@ -27,6 +27,16 @@ export const blockedBetweenSql = (a: AnyColumn | SQL | number, b: AnyColumn | SQ
 /** SQL: a listing is hidden from this viewer because they and its owner have blocked each other. */
 export const notBlockedFromViewerSql = (viewerId: number, otherUserId: AnyColumn | SQL): SQL =>
   sql`NOT ${blockedBetweenSql(viewerId, otherUserId)}`;
+
+/**
+ * SQL: a review other people may read. Not hidden by a moderator, and, when the reader is known, not written by
+ * someone who has blocked them or whom they have blocked (so a block hides a person's reviews on every profile,
+ * not just their own).
+ */
+export const reviewVisibleSql = (viewerId?: number | null): SQL =>
+  viewerId
+    ? sql`(${userReviews.hiddenAt} IS NULL AND ${notBlockedFromViewerSql(viewerId, userReviews.reviewerId)})`
+    : sql`(${userReviews.hiddenAt} IS NULL)`;
 
 /**
  * SQL: the listing has not been removed by a moderator, its owner may be seen, and, when the reader is known, no

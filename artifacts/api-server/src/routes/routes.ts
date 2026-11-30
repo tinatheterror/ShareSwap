@@ -31,7 +31,7 @@ import { eq, and, or, desc, asc, sql, gte, lt, ne, isNull, isNotNull, inArray, n
 import { alias } from "drizzle-orm/pg-core";
 import { WebSocket, WebSocketServer } from "ws";
 import { connectedClients } from "../ws-registry";
-import { accountIsPubliclyVisible, accountVisibleSql, blockedBetweenSql, publiclyVisibleItem, usersAreBlocked } from "../content-visibility";
+import { accountIsPubliclyVisible, accountVisibleSql, blockedBetweenSql, publiclyVisibleItem, reviewVisibleSql, usersAreBlocked } from "../content-visibility";
 import { blockUser, listBlockedUsers, unblockUser } from "../blocks-service";
 import { createReport, listReports, reportQueueStats, resolveReport } from "../reports-service";
 import { reportLimiter } from "../report-limit";
@@ -5907,7 +5907,7 @@ Respond with ONLY the category name, nothing else.`
       lateTaggedTransactions,
       last10ReviewsReceived,
     ] = await Promise.all([
-      db.select({ rating: userReviews.rating }).from(userReviews).where(and(eq(userReviews.reviewedUserId, targetId), isNull(userReviews.hiddenAt))),
+      db.select({ rating: userReviews.rating }).from(userReviews).where(and(eq(userReviews.reviewedUserId, targetId), reviewVisibleSql((req.user as any)?.id))),
       db.select({ count: sql<number>`count(*)` })
         .from(itemRequests)
         .innerJoin(items, eq(itemRequests.itemId, items.id))
@@ -5940,14 +5940,14 @@ Respond with ONLY the category name, nothing else.`
         .from(userReviews)
         .where(and(
           eq(userReviews.reviewedUserId, targetId),
-          isNull(userReviews.hiddenAt),
+          reviewVisibleSql((req.user as any)?.id),
           sql`'late_return' = ANY(${userReviews.feedbackTags})`,
           isNotNull(userReviews.transactionId),
         )),
       // Last 10 reviews received — for "Frequently late" flag
       db.select({ feedbackTags: userReviews.feedbackTags })
         .from(userReviews)
-        .where(and(eq(userReviews.reviewedUserId, targetId), isNull(userReviews.hiddenAt)))
+        .where(and(eq(userReviews.reviewedUserId, targetId), reviewVisibleSql((req.user as any)?.id)))
         .orderBy(desc(userReviews.createdAt))
         .limit(10),
     ]);
@@ -6081,7 +6081,10 @@ Respond with ONLY the category name, nothing else.`
           .where(
             and(
               or(eq(messages.senderId, userId), eq(messages.receiverId, userId)),
-              sql`${messages.requestId} = ANY(ARRAY[${sql.raw(allReqIds.join(','))}]::int[])`
+              sql`${messages.requestId} = ANY(ARRAY[${sql.raw(allReqIds.join(','))}]::int[])`,
+              isNull(messages.hiddenAt),
+              // Text across a block is hidden for both sides (same rule as /api/conversations); system events stay.
+              sql`NOT (${messages.messageType} = 'text' AND ${blockedBetweenSql(messages.senderId, messages.receiverId)})`,
             )
           )
           .orderBy(desc(messages.createdAt))
@@ -6240,22 +6243,17 @@ Respond with ONLY the category name, nothing else.`
       let previewType: "message" | "request";
       let previewSentByMe: boolean | null;
 
-      if (
-        notificationTime &&
-        notificationTime >= reqTime &&
-        (!msgTime || notificationTime > msgTime)
-      ) {
-        lastActivityTime = notificationTime;
-        previewType = "message";
-        preview = notificationData!.lastMsg;
-        previewSentByMe = false;
-      } else if (msgTime && msgTime >= reqTime) {
-        lastActivityTime = msgTime;
+      // The preview line always shows the most recent message inside the chat.
+      if (msgTime && msgTime >= reqTime) {
+        lastActivityTime =
+          notificationTime && notificationTime > msgTime ? notificationTime : msgTime;
         previewType = "message";
         preview = msgData!.lastMsg;
         previewSentByMe = msgData!.lastSenderId === userId;
       } else {
-        lastActivityTime = reqTime;
+        // Notifications never appear inside the chat, so they never become the preview.
+        lastActivityTime =
+          notificationTime && notificationTime > reqTime ? notificationTime : reqTime;
         previewType = "request";
         preview = `${reqData.requestType} · ${reqData.status}`;
         previewSentByMe = null;
@@ -14315,7 +14313,7 @@ Respond with ONLY the category name, nothing else.`
       })
       .from(userReviews)
       .innerJoin(users, eq(users.id, userReviews.reviewerId))
-      .where(and(eq(userReviews.reviewedUserId, userId), isNull(userReviews.hiddenAt)))
+      .where(and(eq(userReviews.reviewedUserId, userId), reviewVisibleSql((req.user as any)?.id)))
       .orderBy(desc(userReviews.createdAt))
       .limit(5);
 
@@ -14649,7 +14647,7 @@ Respond with ONLY the category name, nothing else.`
         rating: userReviews.rating,
       })
       .from(userReviews)
-      .where(and(eq(userReviews.reviewedUserId, user.id), isNull(userReviews.hiddenAt)));
+      .where(and(eq(userReviews.reviewedUserId, user.id), reviewVisibleSql((req.user as any)?.id)));
 
     const averageRating = reviews.length > 0
       ? reviews.reduce((sum, r) => sum + (r.rating || 0), 0) / reviews.length
@@ -14773,7 +14771,7 @@ Respond with ONLY the category name, nothing else.`
       })
       .from(userReviews)
       .innerJoin(users, eq(users.id, userReviews.reviewerId))
-      .where(and(eq(userReviews.reviewedUserId, user.id), isNull(userReviews.hiddenAt)))
+      .where(and(eq(userReviews.reviewedUserId, user.id), reviewVisibleSql((req.user as any)?.id)))
       .orderBy(desc(userReviews.createdAt));
 
     res.json(reviews);

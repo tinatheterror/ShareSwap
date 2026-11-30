@@ -488,14 +488,9 @@ export default function HomeScreen() {
     enabled: hasLocation,
   });
 
-  // A search looks through everything, as on the web, so it asks for all items only while something is typed.
-  const { data: searchItems = [], isLoading: loadingSearch } = useQuery<BrowseItem[]>({
-    queryKey: ["/api/items", "search"],
-    queryFn: () => apiGet<BrowseItem[]>("/api/items"),
-    enabled: search.trim().length > 0,
-  });
-  const allItems = search.trim() ? searchItems : nearbyItems;
-  const loadingAll = search.trim() ? loadingSearch : loadingNearby;
+  // A search looks through the items within the member's radius, the same as browsing; a wider radius widens both.
+  const allItems = nearbyItems;
+  const loadingAll = loadingNearby;
 
   // Recommended items, kept to those within the radius
   const { data: recommendedAll = [], refetch: refetchRec } = useQuery<BrowseItem[]>({
@@ -728,10 +723,20 @@ export default function HomeScreen() {
               <View style={styles.searchEmptyIconCircle}>
                 <Feather name="heart" size={28} color="#fff" />
               </View>
-              <Text style={styles.searchEmptyTitle}>No "{search}" found</Text>
+              <Text testID="nothing-nearby-search" style={styles.searchEmptyTitle}>Nothing within {radius} km</Text>
               <Text style={styles.searchEmptyDesc}>
-                This item isn't available yet, but you can add it to your wishlist and we'll notify you when someone shares it!
+                No "{search}" this close. {widerRadius !== null ? "Try a wider area, or add" : "Add"} it to your wishlist and we'll notify you when someone shares it!
               </Text>
+              {widerRadius !== null ? (
+                <Pressable
+                  testID="search-wider"
+                  accessibilityRole="button"
+                  onPress={() => setRadius(widerRadius)}
+                  style={({ pressed }) => [styles.searchEmptyBtn, { opacity: pressed ? 0.85 : 1, marginBottom: 8 }]}
+                >
+                  <Text style={styles.searchEmptyBtnText}>Search a wider area</Text>
+                </Pressable>
+              ) : null}
               <Pressable
                 style={({ pressed }) => [styles.searchEmptyBtn, { opacity: pressed ? 0.85 : 1 }]}
                 onPress={() => router.push({ pathname: "/(tabs)/wishlist", params: { prefill: search, addNew: "1" } } as never)}

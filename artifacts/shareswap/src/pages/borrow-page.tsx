@@ -220,23 +220,10 @@ export default function BorrowPage() {
     retry: 1,
   });
 
-  // Query for all items (used when searching)
-  const { data: allItems = [], isLoading: allItemsLoading } = useQuery<
-    ItemWithDistance[]
-  >({
-    queryKey: ["/api/items", "search", "all"],
-    queryFn: async () => {
-      const response = await fetch("/api/items");
-      if (!response.ok) throw new Error("Failed to fetch items");
-      return response.json();
-    },
-    enabled: !!searchQuery, // Only fetch when searching
-  });
-
-  // Use all items when searching, nearby items otherwise
-  const items = searchQuery ? allItems : nearbyItems;
+  // A search looks through the items within the member's radius, the same as browsing; a wider radius widens both.
+  const items = nearbyItems;
   const error = nearbyError;
-  const isLoading = searchQuery ? allItemsLoading : nearbyLoading;
+  const isLoading = nearbyLoading;
 
   // Free items within the same radius
   const { data: giftItems = [] } = useQuery<ItemWithDistance[]>({
@@ -763,13 +750,25 @@ export default function BorrowPage() {
                 <h3
                   className="text-2xl font-bold mb-2"
                   style={{ color: "#0D9488" }}
+                  data-testid="nothing-nearby-search"
                 >
-                  No "{searchQuery}" found
+                  Nothing within {radius} km
                 </h3>
                 <p className="text-gray-700 mb-6">
-                  This item isn't available yet, but you can add it to your
+                  No "{searchQuery}" this close. {WIDER_RADII.some((km) => km > radius) ? "Try a wider area, or add" : "Add"} it to your
                   wishlist and we'll notify you when someone shares it!
                 </p>
+                {WIDER_RADII.some((km) => km > radius) && (
+                  <Button
+                    variant="outline"
+                    size="lg"
+                    className="mb-3 w-full bg-white font-semibold"
+                    data-testid="search-wider"
+                    onClick={() => setRadius(WIDER_RADII.find((km) => km > radius)!)}
+                  >
+                    Search a wider area
+                  </Button>
+                )}
                 <Button
                   size="lg"
                   className="text-white font-semibold"

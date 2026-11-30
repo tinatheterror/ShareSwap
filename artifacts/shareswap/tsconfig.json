@@ -23,6 +23,9 @@
       "path": "../../lib/api-client-react"
     },
     {
+      "path": "../../lib/onboarding-content"
+    },
+    {
       "path": "../../lib/db"
     }
   ]

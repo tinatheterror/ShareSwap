@@ -124,6 +124,10 @@ export default function VerificationPage() {
     queryKey: ["/api/verification-status"],
   });
 
+  // Full verification needs an approved ID and a card: once the ID is approved this page says which half is left.
+  const { data: payment } = useQuery<{ hasPaymentMethod: boolean; status: "verified" | "expired" | "missing" }>({ queryKey: ["/api/payment-method"] });
+  const cardOnFile = payment?.hasPaymentMethod === true && payment.status === "verified";
+
   // The notice, the checkbox wording and whether this member already agreed come from the server (biometric-consent.ts).
   const { data: consent } = useQuery<BiometricConsent>({ queryKey: ["/api/biometric-consent"] });
 
@@ -304,6 +308,28 @@ export default function VerificationPage() {
               </CardContent>
             </Card>
 
+            {payment && !cardOnFile && (
+              <Card className="border-teal-200 bg-gradient-to-br from-teal-50 to-white" data-testid="verify-add-payment">
+                <CardContent className="p-6">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="p-3 bg-teal-100 rounded-full">
+                        <CreditCard className="h-5 w-5 text-teal-600" />
+                      </div>
+                      <div>
+                        <h3 className="font-semibold text-gray-900">Complete Payment Setup</h3>
+                        <p className="text-sm text-gray-500">Add a payment method to finish full verification</p>
+                      </div>
+                    </div>
+                    <Button onClick={() => navigate("/payment-methods")} className="text-white" style={{ backgroundColor: "#0DCEA1" }}>
+                      Add Payment
+                      <ArrowRight className="h-4 w-4 ml-2" />
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+
             <Card className="bg-gradient-to-br from-teal-50 to-white border-teal-100">
               <CardContent className="p-6">
                 <h3 className="font-semibold text-teal-900 mb-3">
@@ -482,7 +508,7 @@ export default function VerificationPage() {
                     </div>
                     <div>
                       <p className="font-medium text-gray-900 text-sm">Step 3: Get verified</p>
-                      <p className="text-xs text-gray-500">Results are usually instant - earn your verified badge right away</p>
+                      <p className="text-xs text-gray-500">Results are usually instant. With a saved card on file you earn your verified badge and +5 ShareCoins</p>
                     </div>
                   </div>
                 </div>

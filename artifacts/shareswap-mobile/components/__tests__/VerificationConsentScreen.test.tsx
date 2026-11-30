@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import VerificationScreen from "@/app/verification";
 import { apiRequest } from "@/lib/api";
 
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn(), back: jest.fn() }) }));
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn(), back: jest.fn() }), useFocusEffect: jest.fn() }));
 jest.mock("@tanstack/react-query", () => ({
   useQuery: jest.fn(),
   useQueryClient: () => ({ invalidateQueries: jest.fn().mockResolvedValue(undefined) }),

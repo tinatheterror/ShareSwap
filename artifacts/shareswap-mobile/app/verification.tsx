@@ -1,6 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -61,6 +61,20 @@ export default function VerificationScreen() {
     queryFn: () => apiGet("/api/verification-status"),
     enabled: !!user,
   });
+
+  // Whether a card is on file decides if "Verified" is complete: the badge needs an approved ID and a card.
+  const { data: payment, refetch: refetchPayment } = useQuery<{ hasPaymentMethod: boolean; status: "verified" | "expired" | "missing" }>({
+    queryKey: ["payment-method"],
+    queryFn: () => apiGet("/api/payment-method"),
+    enabled: !!user,
+  });
+  // Coming back from Payment Methods after adding the card shows the confirmation.
+  useFocusEffect(
+    React.useCallback(() => {
+      if (user) void refetchPayment();
+    }, [user, refetchPayment]),
+  );
+  const cardOnFile = payment?.hasPaymentMethod === true && payment.status === "verified";
 
   // When app comes back to foreground after Persona, complete the inquiry
   React.useEffect(() => {
@@ -224,6 +238,29 @@ export default function VerificationScreen() {
               </View>
             </View>
 
+            {payment && !cardOnFile && (
+              <View style={[styles.card, { backgroundColor: "#f0fdfa", borderColor: "#99f6e4" }]} testID="verify-add-payment">
+                <View style={styles.statusHeaderRow}>
+                  <View style={styles.cardInfoRow}>
+                    <View style={[styles.iconCircle, { backgroundColor: "#ccfbf1" }]}>
+                      <Feather name="credit-card" size={18} color="#0d9488" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.statusTitle, { color: colors.foreground }]}>Complete Payment Setup</Text>
+                      <Text style={[styles.statusSub, { color: colors.mutedForeground }]}>Add a payment method to finish full verification</Text>
+                    </View>
+                  </View>
+                  <Pressable
+                    style={({ pressed }) => [styles.tealBtn, { opacity: pressed ? 0.8 : 1 }]}
+                    onPress={() => router.push("/payment-methods" as never)}
+                  >
+                    <Text style={styles.tealBtnText}>Add Payment</Text>
+                    <Feather name="arrow-right" size={14} color="#fff" />
+                  </Pressable>
+                </View>
+              </View>
+            )}
+
             <View style={[styles.card, { backgroundColor: "#f0fdfa", borderColor: "#99f6e4" }]}>
               <Text style={[styles.benefitsTitle, { color: "#134e4a" }]}>Your Verification Benefits</Text>
               {[
@@ -337,7 +374,7 @@ export default function VerificationScreen() {
               {[
                 { icon: "credit-card" as const, title: "Step 1: Scan your ID", desc: "Take a photo of your driver's license, passport, or national ID" },
                 { icon: "camera" as const,      title: "Step 2: Take a selfie", desc: "We'll match your selfie to your ID photo for security" },
-                { icon: "check-circle" as const, title: "Step 3: Get verified", desc: "Results are usually instant — earn your verified badge right away" },
+                { icon: "check-circle" as const, title: "Step 3: Get verified", desc: "Results are usually instant. With a saved card on file you earn your verified badge and +5 ShareCoins" },
               ].map(({ icon, title, desc }) => (
                 <View key={title} style={[styles.stepRow, { backgroundColor: "#f9fafb" }]}>
                   <View style={[styles.stepIcon, { backgroundColor: "#ccfbf1" }]}>

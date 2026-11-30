@@ -100,6 +100,9 @@ export default function PaymentMethodsPage() {
   const [isRemoveDialogOpen, setIsRemoveDialogOpen] = useState(false);
   const [removeBlockReason, setRemoveBlockReason] = useState<string | null>(null);
 
+  // The ID is the other half of full verification: ask for it here when it is missing.
+  const { data: idVerification } = useQuery<{ status: "unverified" | "pending" | "verified" | "failed" }>({ queryKey: ["/api/verification-status"] });
+
   const { data, isLoading, refetch } = useQuery<PaymentMethodData>({
     queryKey: ["/api/payment-method"],
   });
@@ -337,6 +340,27 @@ export default function PaymentMethodsPage() {
               <p className="text-xs text-gray-400 text-center mt-3">
                 You'll be redirected to a secure page to enter your card details
               </p>
+            </CardContent>
+          </Card>
+        )}
+
+        {idVerification && (idVerification.status === "unverified" || idVerification.status === "failed") && (
+          <Card className="mt-6 border-teal-200 bg-gradient-to-br from-teal-50 to-white" data-testid="verify-id-card">
+            <CardContent className="p-6">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="p-3 bg-teal-100 rounded-full">
+                    <Shield className="h-5 w-5 text-teal-600" />
+                  </div>
+                  <div>
+                    <h3 className="font-semibold text-gray-900">Verify your ID</h3>
+                    <p className="text-sm text-gray-500">Verify your identity to finish full verification.</p>
+                  </div>
+                </div>
+                <Button onClick={() => navigate("/verification")} className="text-white shrink-0" style={{ backgroundColor: "#0DCEA1" }} data-testid="verify-id-button">
+                  Verify ID
+                </Button>
+              </div>
             </CardContent>
           </Card>
         )}

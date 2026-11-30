@@ -1,6 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -63,6 +63,18 @@ export default function PaymentMethodsScreen() {
   // After returning from Stripe browser, refetch payment method on app foreground
   const appState = useRef(AppState.currentState);
   const hasOpenedStripe = useRef(false);
+
+  // The ID is the other half of full verification: ask for it here when it is missing.
+  const { data: idVerification, refetch: refetchId } = useQuery<{ status: "unverified" | "pending" | "verified" | "failed" }>({
+    queryKey: ["verification-status"],
+    queryFn: () => apiGet("/api/verification-status"),
+    enabled: !!user,
+  });
+  useFocusEffect(
+    React.useCallback(() => {
+      if (user) void refetchId();
+    }, [user, refetchId]),
+  );
 
   const { data, isLoading, refetch } = useQuery<PaymentMethodData>({
     queryKey: ["payment-method"],
@@ -269,6 +281,28 @@ export default function PaymentMethodsScreen() {
             <Text style={[styles.footnote, { color: colors.mutedForeground }]}>
               You'll be redirected to a secure page to enter your card details
             </Text>
+          </View>
+        )}
+
+        {idVerification && (idVerification.status === "unverified" || idVerification.status === "failed") && (
+          <View style={[styles.returnCard, { backgroundColor: "#f0fdfa", borderColor: "#99f6e4", alignItems: "center" }]} testID="verify-id-card">
+            <Feather name="shield" size={18} color="#0d9488" />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.returnText, { color: "#134e4a", fontFamily: "Inter_600SemiBold" }]}>
+                Verify your ID
+              </Text>
+              <Text style={[styles.returnText, { color: "#065f46" }]}>
+                Verify your identity to finish full verification.
+              </Text>
+            </View>
+              <Pressable
+                testID="verify-id-button"
+                accessibilityRole="button"
+                style={({ pressed }) => ({ backgroundColor: "#0d9488", borderRadius: 10, paddingHorizontal: 14, paddingVertical: 10, opacity: pressed ? 0.8 : 1 })}
+                onPress={() => router.push("/verification" as never)}
+              >
+                <Text style={{ color: "#fff", fontSize: 13, fontFamily: "Inter_600SemiBold" }}>Verify ID</Text>
+              </Pressable>
           </View>
         )}
 

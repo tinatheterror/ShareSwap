@@ -157,7 +157,7 @@ export default function PaymentMethodsScreen() {
 
   const s = data?.status ?? "missing";
   const sc = statusColors[s] ?? statusColors.missing;
-  const statusLabel = s === "verified" ? "On file" : s === "expired" ? "Needs update" : "Required";
+  const statusLabel = s === "verified" ? "On file" : s === "expired" ? "Expired" : "Required";
 
   return (
     <View style={[styles.container, { backgroundColor: colors.muted ?? "#f5f6f8" }]}>

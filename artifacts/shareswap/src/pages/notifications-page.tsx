@@ -59,6 +59,12 @@ export default function NotificationsPage() {
       return;
     }
 
+    // A card about to expire or expired: Update payment method is on that page.
+    if (notification.type === "card_expiring" || notification.type === "card_expired") {
+      navigate("/payment-methods");
+      return;
+    }
+
     if (notification.type === "trust_score_changed") {
       navigate("/score-history");
       return;
@@ -152,6 +158,9 @@ export default function NotificationsPage() {
         return <ShieldAlert className="h-5 w-5 text-red-700" />;
       case 'sharecoin_earned':
         return <Coins className="h-5 w-5 text-yellow-500" />;
+      case 'card_expiring':
+      case 'card_expired':
+        return <CreditCard className="h-5 w-5 text-amber-600" />;
       case 'milestone_achieved':
         return <Trophy className="h-5 w-5 text-amber-500" />;
       case 'badge_earned':

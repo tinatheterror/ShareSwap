@@ -60,6 +60,7 @@ function getNotificationIcon(type: string) {
   if (type === "delivery_confirmed") return <Truck className="h-4 w-4 text-teal-500" />;
   if (type === "courier_issue") return <AlertTriangle className="h-4 w-4 text-orange-500" />;
   if (type === "sharecoin_earned") return <Coins className="h-4 w-4 text-yellow-500" />;
+  if (type === "card_expiring" || type === "card_expired") return <CreditCard className="h-4 w-4 text-amber-600" />;
   if (type === "milestone_achieved") return <ShieldCheck className="h-4 w-4 text-teal-500" />;
   if (type === "badge_earned") return <Star className="h-4 w-4 text-purple-500" />;
   if (type === "level_up") return <TrendingUp className="h-4 w-4 text-green-500" />;
@@ -202,6 +203,11 @@ function NotificationBell() {
   }, [user?.id]);
 
   const handleNotificationClick = (n: Notification) => {
+    // A card about to expire or expired: Update payment method is on that page.
+    if (n.type === "card_expiring" || n.type === "card_expired") {
+      navigate("/payment-methods");
+      return;
+    }
     if (n.type === "trust_score_changed") {
       navigate("/score-history");
       return;

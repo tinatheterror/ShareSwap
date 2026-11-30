@@ -30,7 +30,7 @@ jest.mock("@expo/vector-icons", () => {
 
 const consent = { version: "v", notice: "n", checkboxLabel: "c", policyPath: "/p", consented: true, consentedAt: null };
 const idStatus = (status: string) => ({ status, legalFullName: "Pat Neighbour", submittedAt: "2026-03-10T00:00:00Z", verifiedAt: "2026-03-10T00:00:00Z", failureReason: null });
-const card = (has: boolean) => ({ hasPaymentMethod: has, status: has ? "verified" : "missing", paymentMethod: has ? { last4: "4242", brand: "visa", expMonth: 1, expYear: 2030, addedAt: "2026-11-29" } : null });
+const card = (has: boolean, status: string = has ? "verified" : "missing") => ({ hasPaymentMethod: has, status, paymentMethod: has ? { last4: "4242", brand: "visa", expMonth: 1, expYear: 2030, addedAt: "2026-11-29" } : null });
 
 function mount(screen: React.ReactElement, data: { id: string; card: ReturnType<typeof card> }) {
   (useQuery as jest.Mock).mockImplementation(({ queryKey }: { queryKey: string[] }) => {
@@ -73,4 +73,11 @@ test("Payment Methods asks for a missing ID, and says nothing while it is under 
 
   r = mount(<PaymentMethodsScreen />, { id: "verified", card: card(true) });
   expect(byId(r, "verify-id-card")).toBeUndefined();
+});
+
+test("an expired card shows an Expired tag on Payment Methods, with Update payment method beside it", () => {
+  const r = mount(<PaymentMethodsScreen />, { id: "verified", card: card(true, "expired") });
+  expect(texts(r)).toContain("Expired");
+  expect(texts(r).some((t) => t.includes("Update payment method"))).toBe(true);
+  expect(texts(r)).not.toContain("Needs update");
 });

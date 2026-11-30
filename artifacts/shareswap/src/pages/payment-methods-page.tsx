@@ -66,7 +66,7 @@ function StatusIndicator({
     return (
       <div className="flex items-center gap-2 text-amber-700 bg-amber-50 px-3 py-1.5 rounded-full text-sm font-medium">
         <AlertTriangle className="h-4 w-4" />
-        Needs update
+        Expired
       </div>
     );
   }

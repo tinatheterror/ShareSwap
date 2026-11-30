@@ -394,6 +394,12 @@ async function navigateFromPushData(
       }
     }
 
+    // ── 2b. A card about to expire, or expired: Update payment method is on that screen ──
+    if (screen === "payment-methods") {
+      router.push("/payment-methods" as any);
+      return;
+    }
+
     // ── 3. Achievements / trust score page ──
     if (screen === "achievements") {
       router.push("/achievements" as any);

@@ -83,6 +83,7 @@ function notifIcon(type: string): { Icon: LucideIcon; color: string } {
   if (type === "delivery_confirmed")                                            return { Icon: Truck,          color: "#14b8a6" };
   if (type === "courier_issue")                                                 return { Icon: AlertTriangle,  color: "#f97316" };
   if (type === "sharecoin_earned")                                              return { Icon: Coins,          color: "#eab308" };
+  if (type === "card_expiring" || type === "card_expired")                      return { Icon: CreditCard,     color: "#d97706" };
   if (type === "milestone_achieved")                                            return { Icon: ShieldCheck,    color: "#14b8a6" };
   if (type === "badge_earned")                                                  return { Icon: Star,           color: "#a855f7" };
   if (type === "level_up")                                                      return { Icon: TrendingUp,     color: "#22c55e" };
@@ -161,6 +162,11 @@ export default function NotificationsScreen() {
     // Type-specific deep-links (matches web notifications-page.tsx routing)
     if (notif.type === DISPUTE_EVIDENCE_TYPE) {
       router.push(DISPUTE_EVIDENCE_PATH as never);
+      return;
+    }
+    // A card that is about to expire or has expired: Update payment method is on that screen.
+    if (notif.type === "card_expiring" || notif.type === "card_expired") {
+      router.push("/payment-methods" as never);
       return;
     }
     if (notif.type === "trust_score_changed") {

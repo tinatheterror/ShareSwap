@@ -46,7 +46,7 @@ const SYSTEM_TYPES = new Set([
   "return_reminder_tomorrow", "return_reminder_today", "return_reminder_overdue",
   "return_reminder_overdue_restricted", "return_reminder_serious_overdue",
   "return_due", "overdue_grace", "overdue", "seriously_overdue", "non_return_review",
-  "verification_failed", "verification_approved",
+  "verification_failed", "verification_approved", "card_expiring", "card_expired",
 ]);
 
 // Low-value micro-events hidden from "All" tab
@@ -65,6 +65,7 @@ function matchesTab(type: string, tab: Tab): boolean {
 
 export function getNotificationRoute(n: SelectNotification): { type: "chat"; requestId: number } | { type: "url"; url: string } | null {
   if (n.type === "dispute_evidence_requested") return { type: "url", url: n.requestId ? `/dispute-evidence?requestId=${n.requestId}` : "/dispute-evidence" };
+  if (n.type === "card_expiring" || n.type === "card_expired") return { type: "url", url: "/payment-methods" };
   if (n.type === "trust_score_changed") return { type: "url", url: "/score-history" };
   if (["milestone_achieved", "badge_earned", "level_up"].includes(n.type)) {
     return { type: "url", url: "/achievements" };
@@ -120,6 +121,7 @@ function getIcon(type: string) {
       return <ShieldAlert className={`${cls} text-red-600`} />;
     case "dispute_resolved": return <Shield className={`${cls} text-green-600`} />;
     case "sharecoin_earned": return <Coins className={`${cls} text-yellow-500`} />;
+    case "card_expiring": case "card_expired": return <CreditCard className={`${cls} text-amber-600`} />;
     case "milestone_achieved": return <Trophy className={`${cls} text-amber-500`} />;
     case "badge_earned": return <Star className={`${cls} text-purple-600`} />;
     case "level_up": return <TrendingUp className={`${cls} text-green-500`} />;

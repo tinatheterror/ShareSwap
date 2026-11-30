@@ -19,6 +19,8 @@ export interface MyItem {
   description?: string | null;
   photos: string[];
   isAvailable?: boolean;
+  /** The server says the item cannot be edited now: a request was accepted and has not finished, or the swap or gift is done. */
+  editLocked?: boolean;
   isLendable?: boolean;
   isRentable?: boolean;
   isSwappable?: boolean;

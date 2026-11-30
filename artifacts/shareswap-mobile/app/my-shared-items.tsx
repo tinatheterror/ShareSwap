@@ -186,8 +186,10 @@ export default function MySharedItemsScreen() {
 
           {/* Edit / Delete overlays — top left */}
           <View style={s.thumbActions}>
-            {!isPassed && (
+            {/* Nothing to edit while the item is locked (a request was accepted and has not finished): the edit pencil goes with the trash can. */}
+            {!isPassed && !item.editLocked && (
               <Pressable
+                testID={`edit-item-${item.id}`}
                 style={[s.thumbBtn, { backgroundColor: "rgba(255,255,255,0.92)" }]}
                 onPress={() => router.push(`/edit-item/${item.id}` as never)}
                 hitSlop={6}

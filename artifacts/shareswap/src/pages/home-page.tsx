@@ -4,7 +4,7 @@ import { ListItemModal } from "@/components/list-item-modal";
 import { ImportListingModal } from "@/components/import-listing-modal";
 import { WishlistFulfillmentPopup } from "@/components/wishlist-fulfillment-popup";
 import { useLocation, useSearch } from "wouter";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -17,6 +17,7 @@ import { CheckCircle, X, Plus, Download, Heart } from "lucide-react";
 import { HeartPeopleIcon } from "@/components/ui/heart-people-icon";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
+import { apiRequest } from "@/lib/queryClient";
 
 type GiveModal = "choice" | "list" | "import" | "wishlist" | null;
 
@@ -30,13 +31,40 @@ export default function HomePage() {
   const [showVerifiedBanner, setShowVerifiedBanner] = useState(false);
   const [giveModal, setGiveModal] = useState<GiveModal>(null);
 
-  // Tutorial: show after location setup is done, or immediately if already done
+  // The first-run tour: shown once per account (the flag is on the account, shared with the mobile app), right after the required
+  // location step, or at once if that is already done. Take the app tour in Help & FAQ clears the flag and brings it back.
+  const tourFinishedHere = useRef(false);
+  const tourDone = !!(user as any)?.onboardingTutorialCompletedAt;
+  const locationDone = !!(user as any)?.hasCompletedLocationSetup && (user as any)?.defaultLatitude != null;
+
   useEffect(() => {
     if (!user) return;
-    const tutorialKey = `hasSeenTutorial_${user.id}`;
-    if (localStorage.getItem(tutorialKey)) return;
+    const legacyKey = `hasSeenTutorial_${user.id}`;
+    let legacy: string | null = null;
+    try {
+      legacy = localStorage.getItem(legacyKey);
+    } catch {
+      /* storage can be blocked; the account's flag decides */
+    }
+    if (tourDone) {
+      // Seen on another device or in the app: nothing to show, and the old browser-only mark is no longer needed.
+      try { localStorage.removeItem(legacyKey); } catch { /* ignore */ }
+      return;
+    }
+    if (legacy) {
+      // Finished here before the flag lived on the account: carry it over once, then forget it.
+      tourFinishedHere.current = true;
+      apiRequest("POST", "/api/user/onboarding-tutorial", { completed: true })
+        .then(() => {
+          try { localStorage.removeItem(legacyKey); } catch { /* ignore */ }
+          queryClient.invalidateQueries({ queryKey: ["/api/user"] });
+        })
+        .catch(() => { /* it will be tried again on the next load */ });
+      return;
+    }
+    if (tourFinishedHere.current) return;
 
-    if ((user as any).hasCompletedLocationSetup) {
+    if (locationDone) {
       setShowTutorial(true);
     } else {
       const handleLocationDone = () => setShowTutorial(true);
@@ -49,7 +77,7 @@ export default function HomePage() {
           handleLocationDone,
         );
     }
-  }, [user]);
+  }, [user, tourDone, locationDone]);
 
   useEffect(() => {
     if (!user) return;
@@ -75,12 +103,16 @@ export default function HomePage() {
     }
   }, [searchString, user]);
 
+  // Finishing and skipping both end the tour for good. The overlay closes whatever the network does, and the account's flag is saved
+  // right away in the cache so nothing reopens it while the save is on its way.
   const handleTutorialComplete = () => {
-    if (user) {
-      localStorage.setItem(`hasSeenTutorial_${user.id}`, "true");
-    }
+    tourFinishedHere.current = true;
     setShowTutorial(false);
     window.dispatchEvent(new Event("tutorial-complete"));
+    queryClient.setQueryData(["/api/user"], (old: any) => (old ? { ...old, onboardingTutorialCompletedAt: new Date().toISOString() } : old));
+    apiRequest("POST", "/api/user/onboarding-tutorial", { completed: true })
+      .then(() => queryClient.invalidateQueries({ queryKey: ["/api/user"] }))
+      .catch(() => queryClient.invalidateQueries({ queryKey: ["/api/user"] }));
   };
 
   return (

@@ -1683,6 +1683,7 @@ export function ChatWidget() {
         <Button
           onClick={() => setIsOpen(true)}
           aria-label="Open inbox"
+          data-tutorial="inbox"
           className="rounded-full h-14 w-14 shadow-lg relative"
           size="icon"
         >

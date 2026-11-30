@@ -5,12 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { X, ChevronLeft, ChevronRight, CheckCircle } from "lucide-react";
 
-import { ReactNode } from "react";
+import { FINISH, stepsFor, type TourTarget } from "@workspace/onboarding-content";
 
 interface TutorialStep {
-  id: number;
+  id: string;
   title: string;
-  description: ReactNode;
+  description: string;
   highlightSelector?: string;
   requiresMenu?: boolean;
   positionAbove?: boolean;
@@ -25,91 +25,28 @@ interface ElementRect {
   centerY: number;
 }
 
-const tutorialSteps: TutorialStep[] = [
-  {
-    id: 1,
-    title: "Welcome to ShareSwap!",
-    description: (
-      <>
-        ShareSwap is your neighbourhood sharing marketplace where you can{" "}
-        <strong>borrow, lend, rent, swap, and gift items</strong> with people
-        nearby. This quick tour will walk you through each feature. You can skip
-        at any time.
-      </>
-    ),
-  },
-  {
-    id: 2,
-    title: "Give to the ShareChest",
-    description:
-      "This is where you list items you'd like to share with your community. You can lend, rent, swap, or gift anything you're not using. When someone borrows your item, you earn ShareCoins as a reward.",
-    highlightSelector: '[data-tutorial="give"]',
-    positionAbove: true,
-  },
-  {
-    id: 3,
-    title: "Take from the ShareChest",
-    description:
-      "Browse to find items available near you. You can borrow items using your ShareCoins, rent items with cash, request a swap for something you own, or claim free gifts. Use filters and search to find exactly what you need.",
-    highlightSelector: '[data-tutorial="take"]',
-    positionAbove: true,
-  },
-  {
-    id: 4,
-    title: "ShareCoin Wallet",
-    description:
-      "Your ShareCoin balance is shown here. ShareCoins are the currency of ShareSwap — you earn them by lending items and helping neighbours, and spend them to borrow things you need. Tap your wallet to see your full transaction history.",
-    highlightSelector: '[data-tutorial="wallet"]',
-    positionAbove: false,
-  },
-  {
-    id: 5,
-    title: "Earn More ShareCoins",
-    description:
-      "Need more ShareCoins? Earn them through first-time milestones (your first borrow, lend, swap, gift, or rental), unlocking achievement badges, inviting friends, or playing sponsored games — check your wallet for all the ways.",
-    highlightSelector: '[data-tutorial="wallet"]',
-    positionAbove: false,
-  },
-  {
-    id: 6,
-    title: "Play Games to Earn",
-    description:
-      'Play sponsored games ShareSwap has partnered with to earn ShareCoins instantly. Look inside the "Earn More ShareCoins" dropdown in your wallet for the games section — it\'s a fun way to build up your balance.',
-    highlightSelector: '[data-tutorial="wallet"]',
-    positionAbove: false,
-  },
-  {
-    id: 7,
-    title: "Earn Achievements",
-    description:
-      "As you participate in the sharing, you'll earn badges and build your trust score — view your trust score here. Trust scores show neighbours who is active and reliable. Reaching higher trust scores will unlock community benefits like discounted deposits.",
-    highlightSelector: '[data-tutorial="wallet"]',
-  },
-  {
-    id: 8,
-    title: "My Shared Items",
-    description:
-      "This is your personal inventory — view, edit, and manage all the items you've listed. You can update availability, adjust pricing, check who's requested your items, and track items that are currently out on loan.",
-    highlightSelector: '[data-tutorial="sharechest"]',
-    requiresMenu: true,
-    positionAbove: false,
-  },
-  {
-    id: 9,
-    title: "My Wishlist",
-    description:
-      "If you can't find what you're looking for, add it to your wishlist. Your neighbours will be able to see what you need, and you'll get notified when a matching item is listed.",
-    highlightSelector: '[data-tutorial="wishlist"]',
-    requiresMenu: true,
-    positionAbove: false,
-  },
-  {
-    id: 10,
-    title: "You're All Set!",
-    description:
-      "Now you know the basics of ShareSwap. Start by listing an item you'd like to share, or browse the ShareChest to see what's available near you. The more you share, the more you earn — and the stronger your community becomes.",
-  },
-];
+// What each shared target points at on the web. Take and Give are the home page's own buttons; the wallet, My Shared Items and
+// Wishlist are in the navbar (the last two sit in the menu on a small screen, which the tour opens for them).
+const WEB_TARGETS: Record<TourTarget, { selector?: string; requiresMenu?: boolean; positionAbove?: boolean }> = {
+  browse: { selector: '[data-tutorial="take"]', positionAbove: true },
+  list: { selector: '[data-tutorial="give"]', positionAbove: true },
+  inbox: { selector: '[data-tutorial="inbox"]', positionAbove: true },
+  wallet: { selector: '[data-tutorial="wallet"]', positionAbove: false },
+  sharedItems: { selector: '[data-tutorial="sharechest"]', requiresMenu: true, positionAbove: false },
+  wishlist: { selector: '[data-tutorial="wishlist"]', requiresMenu: true, positionAbove: false },
+  profile: {},
+  none: {},
+};
+
+// The words come from @workspace/onboarding-content, shared with the mobile app.
+export const tutorialSteps: TutorialStep[] = stepsFor("web").map((step) => ({
+  id: step.id,
+  title: step.title,
+  description: step.text,
+  highlightSelector: WEB_TARGETS[step.target].selector,
+  requiresMenu: WEB_TARGETS[step.target].requiresMenu,
+  positionAbove: WEB_TARGETS[step.target].positionAbove,
+}));
 
 interface OnboardingTutorialProps {
   onComplete: () => void;
@@ -123,8 +60,18 @@ export function OnboardingTutorial({ onComplete }: OnboardingTutorialProps) {
   const [isMobile, setIsMobile] = useState(false);
   const rafRef = useRef<number | null>(null);
   const menuOpenedForStep = useRef<number | null>(null);
+  const handleSkipRef = useRef<() => void>(() => {});
 
   const step = tutorialSteps[currentStep];
+
+  // Escape always gets out, whatever the page behind is doing.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") handleSkipRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     const check = () => setIsMobile(window.innerWidth < 768);
@@ -281,6 +228,8 @@ export function OnboardingTutorial({ onComplete }: OnboardingTutorialProps) {
     onComplete();
   };
 
+  handleSkipRef.current = handleSkip;
+
   const spotlightRadius = elementRect
     ? Math.max(elementRect.width, elementRect.height) / 2 + 20
     : 0;
@@ -394,10 +343,12 @@ export function OnboardingTutorial({ onComplete }: OnboardingTutorialProps) {
             className="pointer-events-auto w-full max-w-md"
           >
             <Card className="border-2 border-teal-500 shadow-2xl bg-white/95 backdrop-blur-sm">
-              <CardContent className="p-5">
+              <CardContent className="p-5 max-h-[calc(100dvh-32px)] overflow-y-auto" data-testid="onboarding-card">
                 <button
                   onClick={handleSkip}
                   className="absolute top-3 right-3 text-gray-400 hover:text-gray-600 transition-colors"
+                  aria-label="Skip tutorial"
+                  data-testid="onboarding-close"
                 >
                   <X className="h-5 w-5" />
                 </button>
@@ -449,6 +400,7 @@ export function OnboardingTutorial({ onComplete }: OnboardingTutorialProps) {
                   {currentStep < tutorialSteps.length - 1 ? (
                     <Button
                       onClick={handleNext}
+                      data-testid="onboarding-next"
                       className="flex-1"
                       style={{ backgroundColor: "#0DCEA1" }}
                     >
@@ -458,10 +410,11 @@ export function OnboardingTutorial({ onComplete }: OnboardingTutorialProps) {
                   ) : (
                     <Button
                       onClick={handleComplete}
+                      data-testid="onboarding-finish"
                       className="flex-1"
                       style={{ backgroundColor: "#0DCEA1" }}
                     >
-                      Finish
+                      {FINISH.web.label}
                       <CheckCircle className="h-4 w-4 ml-1" />
                     </Button>
                   )}
@@ -471,6 +424,7 @@ export function OnboardingTutorial({ onComplete }: OnboardingTutorialProps) {
                   <button
                     onClick={handleSkip}
                     className="w-full mt-3 text-sm text-gray-500 hover:text-gray-700 transition-colors"
+                    data-testid="onboarding-skip"
                   >
                     Skip tutorial
                   </button>

@@ -52,8 +52,14 @@ export function VerificationNudge() {
     )
       return;
 
-    const tutorialKey = `hasSeenTutorial_${user.id}`;
-    const tutorialDone = localStorage.getItem(tutorialKey);
+    // The tour's flag is on the account; the browser-only mark is what older visits left behind.
+    let legacyDone: string | null = null;
+    try {
+      legacyDone = localStorage.getItem(`hasSeenTutorial_${user.id}`);
+    } catch {
+      /* storage can be blocked */
+    }
+    const tutorialDone = (user as any).onboardingTutorialCompletedAt || legacyDone;
 
     if (tutorialDone) {
       // Tutorial already completed — show after short delay

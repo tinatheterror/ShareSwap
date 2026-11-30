@@ -1,4 +1,11 @@
 import { useEffect } from "react";
+import { useLocation } from "wouter";
+import { useQueryClient } from "@tanstack/react-query";
+import { REPLAY_LABEL } from "@workspace/onboarding-content";
+import { Button } from "@/components/ui/button";
+import { useAuth } from "@/hooks/use-auth";
+import { useToast } from "@/hooks/use-toast";
+import { apiRequest } from "@/lib/queryClient";
 import { Navbar } from "@/components/shared/navbar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -42,9 +49,27 @@ import {
   Flag,
   Heart,
   Truck,
+  Compass,
 } from "lucide-react";
 
 export default function FAQPage() {
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [, navigate] = useLocation();
+
+  // Clears the account's "seen the tour" mark and goes home, where the tour starts again from step 1.
+  const takeTheTour = async () => {
+    try {
+      await apiRequest("POST", "/api/user/onboarding-tutorial", { completed: false });
+    } catch {
+      toast({ title: "Couldn't start the tour", description: "Please try again.", variant: "destructive" });
+      return;
+    }
+    await queryClient.invalidateQueries({ queryKey: ["/api/user"] });
+    navigate("/");
+  };
+
   useEffect(() => {
     if (window.location.hash) {
       const id = window.location.hash.substring(1);
@@ -68,6 +93,20 @@ export default function FAQPage() {
             Everything you need to know to use the platform with confidence
           </p>
         </div>
+
+        {user && (
+          <Card className="mb-6 border-teal-200 bg-teal-50/60">
+            <CardContent className="flex items-center justify-between gap-3 py-4">
+              <div className="flex items-center gap-3">
+                <Compass className="h-5 w-5 text-[#0DCEA1]" />
+                <p className="text-sm text-gray-700">A quick walk through the app, one step at a time.</p>
+              </div>
+              <Button onClick={takeTheTour} data-testid="take-app-tour" style={{ backgroundColor: "#0DCEA1" }}>
+                {REPLAY_LABEL}
+              </Button>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Why ShareSwap? */}
         <Card className="mb-6">

@@ -714,7 +714,22 @@ export default function HomeScreen() {
             accentText="#065f46"
           />
 
-          {loadingAll ? (
+          {!user ? (
+            // Browsing needs an account (the items near you come from the member's saved area), so a signed-out visitor is asked
+            // to sign in; "Nothing within X km" and "Search a wider area" would only be misleading.
+            <View style={styles.centered} testID="sign-in-to-browse">
+              <Feather name="log-in" size={40} color={colors.mutedForeground} />
+              <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>Sign in to browse</Text>
+              <Pressable
+                testID="sign-in-button"
+                accessibilityRole="button"
+                onPress={() => router.push("/login")}
+                style={({ pressed }) => [styles.signInBtn, { backgroundColor: colors.primary, opacity: pressed ? 0.85 : 1 }]}
+              >
+                <Text style={[styles.signInBtnText, { color: colors.primaryForeground }]}>Sign In</Text>
+              </Pressable>
+            </View>
+          ) : loadingAll ? (
             <View style={styles.centered}>
               <ActivityIndicator size="large" color={colors.primary} />
             </View>
@@ -919,6 +934,17 @@ const styles = StyleSheet.create({
   categoryTitle: { fontSize: 16, fontFamily: "Inter_700Bold", marginBottom: 12 },
   centered: { paddingVertical: 40, alignItems: "center", gap: 12 },
   emptyText: { fontSize: 14, fontFamily: "Inter_400Regular", textAlign: "center" },
+  signInBtn: {
+    paddingHorizontal: 32,
+    paddingVertical: 14,
+    borderRadius: 14,
+    marginTop: 4,
+  },
+  signInBtnText: {
+    color: "#fff",
+    fontSize: 16,
+    fontFamily: "Inter_600SemiBold",
+  },
   searchEmptyCard: {
     margin: 16,
     borderRadius: 20,

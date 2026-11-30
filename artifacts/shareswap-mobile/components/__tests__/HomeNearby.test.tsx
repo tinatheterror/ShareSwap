@@ -2,9 +2,10 @@ import React, { act } from "react";
 import renderer from "react-test-renderer";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-let mockUser: Record<string, unknown> = {};
+let mockUser: Record<string, unknown> | null = {};
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn() }) }));
+const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn() };
+jest.mock("expo-router", () => ({ useRouter: () => mockRouter }));
 jest.mock("@expo/vector-icons", () => {
   const mockReact = require("react");
   const { View } = require("react-native");
@@ -57,6 +58,7 @@ const searchFor = async (tree: renderer.ReactTestRenderer, text: string) => {
 };
 
 beforeEach(() => {
+  mockRouter.push.mockClear();
   mockUser = { id: 1, defaultCity: "Vancouver", defaultPostalCode: "V6B", defaultLatitude: "49.2788", defaultLongitude: "-123.1139", locationRadius: 25, hasCompletedLocationSetup: true };
   (apiGet as jest.Mock).mockReset().mockImplementation(async (url: string) => (url.startsWith("/api/items/nearby") && !url.includes("type=gift") ? [LADDER] : []));
 });
@@ -89,7 +91,7 @@ test("a search with nothing nearby says Nothing within X km, and Search a wider 
 });
 
 test("at the widest radius there is no wider search to offer", async () => {
-  mockUser = { ...mockUser, locationRadius: 200 };
+  mockUser = { ...(mockUser as object), locationRadius: 200 };
   const tree = await mount();
   await searchFor(tree, "zebra");
   expect(textOf(tree)).toContain("Nothing within 200 km");
@@ -102,4 +104,26 @@ test("browsing with nothing nearby offers the same wider search, and never shows
   expect(textOf(tree)).toContain("Nothing within 25 km");
   expect(tree.root.findAllByProps({ testID: "search-wider" }).length).toBeGreaterThan(0);
   expect((apiGet as jest.Mock).mock.calls.some((c) => c[0] === "/api/items")).toBe(false);
+});
+
+describe("signed out", () => {
+  test("Home says Sign in to browse, with a Sign In button, and never Nothing within X km or Search a wider area", async () => {
+    mockUser = null;
+    const tree = await mount();
+    expect(textOf(tree)).toContain("Sign in to browse");
+    expect(textOf(tree)).not.toContain("Nothing within");
+    expect(textOf(tree)).not.toContain("Search a wider area");
+    expect(tree.root.findAllByProps({ testID: "search-wider" })).toHaveLength(0);
+    await act(async () => { tree.root.findByProps({ testID: "sign-in-button" }).props.onPress(); });
+    expect(mockRouter.push).toHaveBeenCalledWith("/login");
+    expect((apiGet as jest.Mock).mock.calls.some((c) => String(c[0]).startsWith("/api/items"))).toBe(false);
+  });
+
+  test("a search while signed out gets the same prompt", async () => {
+    mockUser = null;
+    const tree = await mount();
+    await searchFor(tree, "ladder");
+    expect(textOf(tree)).toContain("Sign in to browse");
+    expect(textOf(tree)).not.toContain("Search a wider area");
+  });
 });

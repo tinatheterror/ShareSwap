@@ -1,3 +1,4 @@
+import { approxDistanceLabel } from "@/lib/location";
 import { Feather } from "@expo/vector-icons";
 import { HandHeart, ArrowLeftRight, Coins } from "lucide-react-native";
 import { useRouter } from "expo-router";
@@ -48,6 +49,8 @@ export interface Item {
   location?: string;
   neighbourhood?: string;
   city?: string | null;
+  /** Kilometres between postal areas: approximate, shown as "~3 km". */
+  distance?: number;
   owner?: {
     id: number;
     displayName?: string;
@@ -136,7 +139,7 @@ export function ItemCard({ item, compact = false }: ItemCardProps) {
           <View style={styles.metaRow}>
             <Feather name="map-pin" size={11} color={colors.mutedForeground} />
             <Text style={[styles.metaText, { color: colors.mutedForeground }]} numberOfLines={1}>
-              {item.city || item.neighbourhood || item.location}
+              {[item.city || item.neighbourhood || item.location, approxDistanceLabel(item.distance)].filter(Boolean).join(" · ")}
             </Text>
           </View>
         ) : null}

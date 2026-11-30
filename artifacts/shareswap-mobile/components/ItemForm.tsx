@@ -109,10 +109,8 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
   const [brand, setBrand] = useState(initial?.brand ?? "");
   const [swapDesiredItem, setSwapDesiredItem] = useState(initial?.swapDesiredItem ?? "");
   const [postalCode, setPostalCode] = useState(initial?.postalCode ?? "");
-  const [coords, setCoords] = useState<{ lat: number; lon: number } | null>(initial?.coords ?? null);
   const [locality, setLocality] = useState(initial?.locality ?? "");
   const [locationVisible, setLocationVisible] = useState(false);
-  const [isLoadingLocation, setIsLoadingLocation] = useState(false);
   const [availability, setAvailability] = useState<AvailabilityOption>(initial && (initial.availableFrom || initial.availableTo) ? "custom" : "indefinitely");
   const [availableFrom, setAvailableFrom] = useState(initial?.availableFrom ?? "");
   const [availableTo, setAvailableTo] = useState(initial?.availableTo ?? "");
@@ -151,18 +149,11 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
   const [showErrors, setShowErrors] = useState(false);
   const lastDetectedName = React.useRef("");
 
-  // Start with the member's saved location, as the web form does.
+  // Start with the member's saved postal area, as the web form does. The server places the listing at that area's centre.
   React.useEffect(() => {
     if (postalCode || !user?.defaultPostalCode) return;
-    const saved = user.defaultPostalCode;
-    setPostalCode(saved);
+    setPostalCode(user.defaultPostalCode);
     if (user.defaultCity) setLocality(user.defaultCity);
-    apiRequest("GET", `/api/geo/geocode?query=${encodeURIComponent(saved)}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.lat && data?.lon) setCoords({ lat: Number(data.lat), lon: Number(data.lon) });
-      })
-      .catch(() => {});
   }, [user?.defaultPostalCode, user?.defaultCity]);
 
   // Category from the name, asked for when the name field is left (web does the same on blur).
@@ -249,26 +240,6 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
       end.setMonth(end.getMonth() + months);
       setAvailableFrom(isoDate(today));
       setAvailableTo(isoDate(end));
-    }
-  }
-
-  // Same as the web "Use Current Location": an IP-based lookup, so no device location permission is needed.
-  async function fillCurrentLocation() {
-    setIsLoadingLocation(true);
-    try {
-      const res = await fetch("https://api.bigdatacloud.net/data/reverse-geocode-client");
-      if (!res.ok) throw new Error("lookup failed");
-      const data = await res.json();
-      const place = data.locality || data.city || data.principalSubdivision || "";
-      if (data.countryName) setCountry(String(data.countryName));
-      if (data.latitude && data.longitude) setCoords({ lat: Number(data.latitude), lon: Number(data.longitude) });
-      if (data.postcode) setPostalCode(String(data.postcode));
-      if (place) setLocality(place);
-      if (!data.latitude && !place) throw new Error("no location");
-    } catch {
-      showAlert("Could Not Find Location", "Please enter your postal code manually.");
-    } finally {
-      setIsLoadingLocation(false);
     }
   }
 
@@ -550,7 +521,7 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
     }
   }
 
-  const hasLocation = !!postalCode.trim() || !!coords;
+  const hasLocation = !!postalCode.trim();
   const errors: Record<string, string> = {};
   if (!name.trim()) errors.name = "Name is required";
   if (!itemType) errors.itemType = "Item type is required";
@@ -605,10 +576,6 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
       }
 
       if (postalCode.trim()) formData.append("postalCode", postalCode.trim());
-      if (coords) {
-        formData.append("latitude", String(coords.lat));
-        formData.append("longitude", String(coords.lon));
-      }
 
       // Swapping: what the owner would like in return, and a heads-up when a match is listed.
       if (modes.isSwappable && swapDesiredItem.trim()) {
@@ -641,7 +608,7 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
   }
 
   return {
-    user, bands, isEdit, readOnly, pendingRequestCount: initial?.pendingRequestCount ?? 0, affectsPendingRequests, acceptMaxCharge, aiConsented, photos, setPhotos, existingPhotos, setExistingPhotos, totalPhotos, gridPhotos, editPhotoAt, removePhotoAt, reorderPhotos, editingPhotoIndex, setEditingPhotoIndex, photoDragging, setPhotoDragging, name, setName, description, setDescription, itemType, setItemType, condition, setCondition, originalValue, setOriginalValue, modes, brand, setBrand, swapDesiredItem, setSwapDesiredItem, postalCode, setPostalCode, coords, setCoords, locality, setLocality, locationVisible, setLocationVisible, isLoadingLocation, availability, setAvailability, availableFrom, setAvailableFrom, availableTo, setAvailableTo, rateInput, setRateInput, rateInputX, setRateInputX, depositInputX, setDepositInputX, depositOverMax, setDepositOverMax, depositInput, setDepositInput, showSwapTooltip, setShowSwapTooltip, showMaxChargeInfo, setShowMaxChargeInfo, valuation, valuationUnavailable, valuationError, isLoadingValuation, autofillTick, setAutofillTick, country, aiScanEnabled, setAiScanEnabled, isAiGenerating, isFromImport, setIsFromImport, itemTypeVisible, setItemTypeVisible, showErrors, setShowErrors, tier, tierCoins, commitText, detectItemCategory, resetForm, toggleMode, chooseAvailability, fillCurrentLocation, pickPhoto, wantsBorrowRent, maxNonReturnCharge, overBorrowRentCap, rentalDefaultRate, rentalDefaultDeposit, rentalRate, rentalDeposit, applyAiData, clearAiFields, handleAiAutofill, errors, buildFormData,
+    user, bands, isEdit, readOnly, pendingRequestCount: initial?.pendingRequestCount ?? 0, affectsPendingRequests, acceptMaxCharge, aiConsented, photos, setPhotos, existingPhotos, setExistingPhotos, totalPhotos, gridPhotos, editPhotoAt, removePhotoAt, reorderPhotos, editingPhotoIndex, setEditingPhotoIndex, photoDragging, setPhotoDragging, name, setName, description, setDescription, itemType, setItemType, condition, setCondition, originalValue, setOriginalValue, modes, brand, setBrand, swapDesiredItem, setSwapDesiredItem, postalCode, setPostalCode, locality, setLocality, locationVisible, setLocationVisible, availability, setAvailability, availableFrom, setAvailableFrom, availableTo, setAvailableTo, rateInput, setRateInput, rateInputX, setRateInputX, depositInputX, setDepositInputX, depositOverMax, setDepositOverMax, depositInput, setDepositInput, showSwapTooltip, setShowSwapTooltip, showMaxChargeInfo, setShowMaxChargeInfo, valuation, valuationUnavailable, valuationError, isLoadingValuation, autofillTick, setAutofillTick, country, aiScanEnabled, setAiScanEnabled, isAiGenerating, isFromImport, setIsFromImport, itemTypeVisible, setItemTypeVisible, showErrors, setShowErrors, tier, tierCoins, commitText, detectItemCategory, resetForm, toggleMode, chooseAvailability, pickPhoto, wantsBorrowRent, maxNonReturnCharge, overBorrowRentCap, rentalDefaultRate, rentalDefaultDeposit, rentalRate, rentalDeposit, applyAiData, clearAiFields, handleAiAutofill, errors, buildFormData,
   };
 }
 
@@ -672,7 +639,7 @@ export function ItemForm({
   const router = useRouter();
   const isWeb = Platform.OS === "web";
   const {
-    user, bands, isEdit, readOnly, aiConsented, photos, setPhotos, existingPhotos, setExistingPhotos, totalPhotos, gridPhotos, editPhotoAt, removePhotoAt, reorderPhotos, editingPhotoIndex, setEditingPhotoIndex, photoDragging, setPhotoDragging, name, setName, description, setDescription, itemType, setItemType, condition, setCondition, originalValue, setOriginalValue, modes, brand, setBrand, swapDesiredItem, setSwapDesiredItem, postalCode, setPostalCode, coords, setCoords, locality, setLocality, locationVisible, setLocationVisible, isLoadingLocation, availability, setAvailability, availableFrom, setAvailableFrom, availableTo, setAvailableTo, rateInput, setRateInput, rateInputX, setRateInputX, depositInputX, setDepositInputX, depositOverMax, setDepositOverMax, depositInput, setDepositInput, showSwapTooltip, setShowSwapTooltip, showMaxChargeInfo, setShowMaxChargeInfo, valuation, valuationUnavailable, valuationError, isLoadingValuation, autofillTick, setAutofillTick, country, aiScanEnabled, setAiScanEnabled, isAiGenerating, isFromImport, setIsFromImport, itemTypeVisible, setItemTypeVisible, showErrors, setShowErrors, tier, tierCoins, commitText, detectItemCategory, resetForm, toggleMode, chooseAvailability, fillCurrentLocation, pickPhoto, wantsBorrowRent, maxNonReturnCharge, overBorrowRentCap, rentalDefaultRate, rentalDefaultDeposit, rentalRate, rentalDeposit, applyAiData, clearAiFields, handleAiAutofill, errors, buildFormData,
+    user, bands, isEdit, readOnly, aiConsented, photos, setPhotos, existingPhotos, setExistingPhotos, totalPhotos, gridPhotos, editPhotoAt, removePhotoAt, reorderPhotos, editingPhotoIndex, setEditingPhotoIndex, photoDragging, setPhotoDragging, name, setName, description, setDescription, itemType, setItemType, condition, setCondition, originalValue, setOriginalValue, modes, brand, setBrand, swapDesiredItem, setSwapDesiredItem, postalCode, setPostalCode, locality, setLocality, locationVisible, setLocationVisible, availability, setAvailability, availableFrom, setAvailableFrom, availableTo, setAvailableTo, rateInput, setRateInput, rateInputX, setRateInputX, depositInputX, setDepositInputX, depositOverMax, setDepositOverMax, depositInput, setDepositInput, showSwapTooltip, setShowSwapTooltip, showMaxChargeInfo, setShowMaxChargeInfo, valuation, valuationUnavailable, valuationError, isLoadingValuation, autofillTick, setAutofillTick, country, aiScanEnabled, setAiScanEnabled, isAiGenerating, isFromImport, setIsFromImport, itemTypeVisible, setItemTypeVisible, showErrors, setShowErrors, tier, tierCoins, commitText, detectItemCategory, resetForm, toggleMode, chooseAvailability, pickPhoto, wantsBorrowRent, maxNonReturnCharge, overBorrowRentCap, rentalDefaultRate, rentalDefaultDeposit, rentalRate, rentalDeposit, applyAiData, clearAiFields, handleAiAutofill, errors, buildFormData,
   } = form;
   // "Maximum charge if not returned" on the Borrow and Rental cards: the server's value only, with a note when it is the fallback, and
   // a brief state while an automatic re-estimate runs. The owner cannot edit it; they accept it or turn borrow and rent off.
@@ -1249,29 +1216,18 @@ export function ItemForm({
         <Pressable style={wf.overlay} onPress={() => setLocationVisible(false)}>
           <Pressable style={[wf.sheet, { backgroundColor: colors.card, gap: 14, padding: 18 }]} onPress={() => {}}>
             <Text style={[wf.heading, { color: colors.foreground }]}>Change location</Text>
-            <Text style={[wf.helper, { color: colors.mutedForeground }]}>Search by city, neighbourhood or ZIP code.</Text>
+            <Text style={[wf.helper, { color: colors.mutedForeground }]}>Postal code: the first three characters are enough (e.g. V6B).</Text>
             <TextInput
               style={[styles.input, { borderColor: colors.border, color: colors.foreground, backgroundColor: colors.card }]}
               value={postalCode}
               onChangeText={(text) => {
-                setPostalCode(text);
-                setCoords(null);
+                setPostalCode(text.toUpperCase());
                 setLocality("");
               }}
-              placeholder="Enter location"
+              placeholder="Postal code (e.g. V6B)"
               placeholderTextColor={colors.mutedForeground}
               autoCapitalize="characters"
             />
-            <Pressable
-              style={[wf.outlineBtn, { borderColor: colors.border }]}
-              onPress={fillCurrentLocation}
-              disabled={isLoadingLocation}
-            >
-              <Feather name="map-pin" size={16} color={colors.foreground} />
-              <Text style={{ fontSize: 14, fontFamily: "Inter_500Medium", color: colors.foreground }}>
-                {isLoadingLocation ? "Getting Location..." : "Use Current Location"}
-              </Text>
-            </Pressable>
             <Pressable style={[styles.submitBtn, { backgroundColor: colors.primary, marginTop: 0 }]} onPress={() => setLocationVisible(false)}>
               <Text style={[styles.submitBtnText, { color: colors.primaryForeground }]}>Apply</Text>
             </Pressable>

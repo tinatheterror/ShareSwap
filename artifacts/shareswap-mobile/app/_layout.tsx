@@ -28,6 +28,7 @@ import { ShareCoinAnimation } from "@/components/ShareCoinAnimation";
 import { LevelUpBanner } from "@/components/LevelUpBanner";
 import { PushPrePrompt } from "@/components/PushPrePrompt";
 import { TermsGate } from "@/components/TermsGate";
+import { LocationGate } from "@/components/LocationStep";
 import { AiConsentProvider } from "@/components/AiConsent";
 
 if (Platform.OS !== "web") {
@@ -71,6 +72,7 @@ function RootLayoutNav() {
       <LevelUpBanner />
       <PushPrePrompt />
       <TermsGate />
+      <LocationGate />
       <Stack>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen

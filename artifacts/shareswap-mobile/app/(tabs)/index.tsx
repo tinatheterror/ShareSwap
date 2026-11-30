@@ -1,6 +1,6 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { HandHeart, ArrowLeftRight, Coins } from "lucide-react-native";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import React, { useState, useRef, useEffect } from "react";
 import {
@@ -22,7 +22,9 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/context/AuthContext";
-import { apiGet, apiPost, photoUrl } from "@/lib/api";
+import { apiGet, photoUrl } from "@/lib/api";
+import { LocationStep } from "@/components/LocationStep";
+import { approxDistanceLabel, nextWiderRadius } from "@/lib/location";
 import { NotificationBell } from "@/components/NotificationBell";
 import { EmailVerificationBanner } from "@/components/EmailVerificationBanner";
 import { DeletionPendingBanner } from "@/components/DeletionPendingBanner";
@@ -51,6 +53,8 @@ interface BrowseItem {
   pricePerDay?: number | null;
   dollarsPrice?: string | number | null;
   city?: string | null;
+  /** Kilometres between the member's postal area and the item's: approximate, so it is shown as "~3 km". */
+  distance?: number;
   postalCode?: string | null;
   isGift?: boolean;
   isLendable?: boolean;
@@ -274,7 +278,7 @@ function SuggestedCard({ item, colors, router }: { item: BrowseItem; colors: any
         <View style={scard.row}>
           <Feather name="map-pin" size={12} color={colors.mutedForeground} />
           <Text style={[scard.meta, { color: colors.mutedForeground }]}>
-            {item.city || "Nearby"}
+            {[item.city || "Nearby", approxDistanceLabel(item.distance)].filter(Boolean).join(" · ")}
           </Text>
         </View>
         <Text style={[scard.meta, { color: colors.mutedForeground }]}>
@@ -404,7 +408,7 @@ function GiftCard({ item, colors, router }: { item: BrowseItem; colors: any; rou
         </Text>
         <View style={gcard.row}>
           <Feather name="map-pin" size={11} color="#6b7280" />
-          <Text style={gcard.meta}>{item.city || "Nearby"}</Text>
+          <Text style={gcard.meta}>{[item.city || "Nearby", approxDistanceLabel(item.distance)].filter(Boolean).join(" · ")}</Text>
         </View>
         <View style={gcard.row}>
           <Text style={gcard.meta}>
@@ -455,60 +459,57 @@ export default function HomeScreen() {
   const [suggestedIndex, setSuggestedIndex] = useState(0);
   const suggestedRef = useRef<FlatList>(null);
   const [locationModal, setLocationModal] = useState(false);
-  const [locationCity, setLocationCity] = useState("");
-  const [locationRadius, setLocationRadius] = useState(25);
-  const [detectLoading, setDetectLoading] = useState(false);
   const queryClient = useQueryClient();
 
-  // Seed from saved user profile on login
+  // Where the member is: the centre of their postal area, saved by the server. "Search a wider area" widens the radius for this visit only.
+  const locationCity = user?.defaultCity ?? "";
+  const userLat = user?.defaultLatitude != null ? Number(user.defaultLatitude) : null;
+  const userLon = user?.defaultLongitude != null ? Number(user.defaultLongitude) : null;
+  const [radius, setRadius] = useState(user?.locationRadius ?? 25);
   useEffect(() => {
-    if (user?.defaultCity) setLocationCity(user.defaultCity);
-    if (user?.locationRadius) setLocationRadius(user.locationRadius);
-  }, [user?.defaultCity, user?.locationRadius]);
-
-  async function detectLocation() {
-    setDetectLoading(true);
-    try {
-      const geo = await apiGet<{ city: string; postalCode: string }>("/api/geo/detect");
-      if (geo.city) setLocationCity(geo.city);
-    } catch {}
-    setDetectLoading(false);
-  }
-
-  const saveLocationMutation = useMutation({
-    mutationFn: () =>
-      apiPost("/api/user/location", { city: locationCity, postalCode: locationCity, radius: locationRadius }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/items"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/recommendations"] });
-      setLocationModal(false);
-    },
-  });
+    if (user?.locationRadius) setRadius(user.locationRadius);
+  }, [user?.locationRadius]);
+  const hasLocation = userLat !== null && userLon !== null;
 
   const topPad = isWeb ? 67 : insets.top;
 
-  // All items
-  const { data: allItems = [], isLoading: loadingAll, refetch: refetchAll } = useQuery<BrowseItem[]>({
-    queryKey: ["/api/items"],
-    queryFn: () => apiGet<BrowseItem[]>("/api/items"),
+  // Items within the radius, nearest first. An empty answer stays empty: the screen offers a wider search instead.
+  const nearbyPath = (extra = "") => `/api/items/nearby?latitude=${userLat}&longitude=${userLon}&radius=${radius}${extra}`;
+  const { data: nearbyItems = [], isLoading: loadingNearby, refetch: refetchNearby } = useQuery<BrowseItem[]>({
+    queryKey: ["/api/items/nearby", userLat, userLon, radius],
+    queryFn: () => apiGet<BrowseItem[]>(nearbyPath()),
+    enabled: hasLocation,
   });
 
-  // Gift items
+  // Gift items within the same radius
   const { data: giftItems = [], refetch: refetchGifts } = useQuery<BrowseItem[]>({
-    queryKey: ["/api/items", "gift"],
-    queryFn: () => apiGet<BrowseItem[]>("/api/items?type=gift"),
+    queryKey: ["/api/items/nearby", "gift", userLat, userLon, radius],
+    queryFn: () => apiGet<BrowseItem[]>(nearbyPath("&type=gift")),
+    enabled: hasLocation,
   });
 
-  // Recommended items (falls back gracefully)
-  const { data: recommended = [], refetch: refetchRec } = useQuery<BrowseItem[]>({
+  // A search looks through everything, as on the web, so it asks for all items only while something is typed.
+  const { data: searchItems = [], isLoading: loadingSearch } = useQuery<BrowseItem[]>({
+    queryKey: ["/api/items", "search"],
+    queryFn: () => apiGet<BrowseItem[]>("/api/items"),
+    enabled: search.trim().length > 0,
+  });
+  const allItems = search.trim() ? searchItems : nearbyItems;
+  const loadingAll = search.trim() ? loadingSearch : loadingNearby;
+
+  // Recommended items, kept to those within the radius
+  const { data: recommendedAll = [], refetch: refetchRec } = useQuery<BrowseItem[]>({
     queryKey: ["/api/recommendations"],
     queryFn: () => apiGet<BrowseItem[]>("/api/recommendations?limit=10"),
     enabled: !!user,
   });
+  const nearbyIds = new Set(nearbyItems.map((i) => i.id));
+  const recommended = recommendedAll.filter((i) => nearbyIds.has(i.id));
+  const widerRadius = nextWiderRadius(radius);
 
   async function handleRefresh() {
     setRefreshing(true);
-    await Promise.all([refetchAll(), refetchGifts(), refetchRec()]);
+    await Promise.all([hasLocation ? refetchNearby() : Promise.resolve(), hasLocation ? refetchGifts() : Promise.resolve(), refetchRec()]);
     setRefreshing(false);
   }
 
@@ -740,9 +741,19 @@ export default function HomeScreen() {
               </Pressable>
             </View>
           ) : categoryGroups.length === 0 ? (
-            <View style={styles.centered}>
+            <View style={styles.centered} testID="nothing-nearby">
               <Feather name="package" size={40} color={colors.mutedForeground} />
-              <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>No items yet</Text>
+              <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>Nothing within {radius} km</Text>
+              {widerRadius !== null ? (
+                <Pressable
+                  testID="search-wider"
+                  accessibilityRole="button"
+                  onPress={() => setRadius(widerRadius)}
+                  style={({ pressed }) => [styles.searchEmptyBtn, { opacity: pressed ? 0.85 : 1, marginTop: 12 }]}
+                >
+                  <Text style={styles.searchEmptyBtnText}>Search a wider area</Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : (
             categoryGroups.map(([cat, items]) => (
@@ -757,83 +768,19 @@ export default function HomeScreen() {
         </View>
       </ScrollView>
 
-      {/* ── Location picker modal ── */}
-      <Modal
-        visible={locationModal}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setLocationModal(false)}
-      >
-        <View style={lm.overlay}>
-          <Pressable style={lm.backdrop} onPress={() => setLocationModal(false)} />
-          <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={lm.sheet}>
-            <View style={[lm.handle]} />
-            <Text style={lm.title}>Your Location</Text>
-            <Text style={lm.label}>City or neighbourhood</Text>
-            <View style={[lm.inputRow, { borderColor: colors.border }]}>
-              <Feather name="map-pin" size={15} color={colors.mutedForeground} style={{ flexShrink: 0 }} />
-              <TextInput
-                style={[lm.input, { color: colors.foreground }]}
-                value={locationCity}
-                onChangeText={setLocationCity}
-                placeholder="e.g. Vancouver"
-                placeholderTextColor={colors.mutedForeground}
-                autoCapitalize="words"
-              />
-            </View>
-            <Pressable onPress={detectLocation} disabled={detectLoading} hitSlop={8} style={lm.detectRow}>
-              {detectLoading
-                ? <ActivityIndicator size="small" color={colors.primary} />
-                : <><Feather name="crosshair" size={13} color={colors.primary} /><Text style={[lm.detectBtn, { color: colors.primary }]}>Use my current location</Text></>}
-            </Pressable>
-
-            <Text style={lm.label}>Search radius</Text>
-            <View style={lm.radiusRow}>
-              {[5, 10, 25, 50, 100].map((r) => (
-                <Pressable
-                  key={r}
-                  style={[lm.chip, { borderColor: locationRadius === r ? colors.primary : colors.border, backgroundColor: locationRadius === r ? colors.primary : "transparent" }]}
-                  onPress={() => setLocationRadius(r)}
-                >
-                  <Text style={[lm.chipText, { color: locationRadius === r ? "#fff" : colors.foreground }]}>{r}km</Text>
-                </Pressable>
-              ))}
-            </View>
-
-            <Pressable
-              style={[lm.saveBtn, { backgroundColor: colors.primary, opacity: saveLocationMutation.isPending ? 0.7 : 1 }]}
-              onPress={() => { setLocationModal(false); saveLocationMutation.mutate(); }}
-              disabled={saveLocationMutation.isPending}
-            >
-              {saveLocationMutation.isPending
-                ? <ActivityIndicator color="#fff" />
-                : <Text style={lm.saveBtnText}>Save Location</Text>}
-            </Pressable>
-          </KeyboardAvoidingView>
-        </View>
+      {/* ── Change location: the same postal-area step as setup, with a way out ── */}
+      <Modal visible={locationModal} animationType="slide" onRequestClose={() => setLocationModal(false)}>
+        <LocationStep
+          initialPostalCode={user?.defaultPostalCode}
+          initialRadius={user?.locationRadius}
+          onCancel={() => setLocationModal(false)}
+          onDone={() => setLocationModal(false)}
+        />
       </Modal>
 
     </View>
   );
 }
-
-const lm = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: "flex-end" },
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.4)" },
-  sheet: { backgroundColor: "#fff", borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingBottom: 36, gap: 12, maxHeight: "85%", width: "100%" },
-  handle: { width: 36, height: 4, borderRadius: 2, backgroundColor: "#d1d5db", alignSelf: "center", marginBottom: 4 },
-  title: { fontSize: 18, fontFamily: "Inter_700Bold", color: "#1f2937" },
-  label: { fontSize: 13, fontFamily: "Inter_600SemiBold", color: "#6b7280", marginTop: 4 },
-  inputRow: { flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 },
-  input: { flex: 1, fontSize: 15, fontFamily: "Inter_400Regular", padding: 0 },
-  detectRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: -4 },
-  detectBtn: { fontSize: 13, fontFamily: "Inter_600SemiBold" },
-  radiusRow: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
-  chip: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20, borderWidth: 1.5 },
-  chipText: { fontSize: 13, fontFamily: "Inter_500Medium" },
-  saveBtn: { borderRadius: 12, paddingVertical: 14, alignItems: "center", marginTop: 4 },
-  saveBtnText: { fontSize: 15, fontFamily: "Inter_600SemiBold", color: "#fff" },
-});
 
 const styles = StyleSheet.create({
   container: { flex: 1 },

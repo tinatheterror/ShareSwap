@@ -32,6 +32,10 @@ interface User {
   defaultCity?: string | null;
   defaultPostalCode?: string | null;
   locationRadius?: number | null;
+  /** The centre of their postal area, set with the location by the server (numbers as text). */
+  defaultLatitude?: string | null;
+  defaultLongitude?: string | null;
+  hasCompletedLocationSetup?: boolean;
   emailVerified?: boolean;
   authProvider?: string;
   // Capability flags decided by the server; the app only reads them.

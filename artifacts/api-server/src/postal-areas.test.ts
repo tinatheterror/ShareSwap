@@ -5,7 +5,7 @@ import { db, items, pool, users } from "@workspace/db";
 import { hashPassword } from "./auth.js";
 import { Client, startApp } from "./auth-test-client.js";
 import { NOT_IN_CANADA_MESSAGE, normalizeFsa, normalizeRadius } from "./postal-areas.js";
-import { LOCATION_REPAIR_MARKER, repairLocationsToPostalAreas } from "./startup-migrations.js";
+import { LOCATION_REPAIR_MARKER, SNAP_MAX_KM, repairLocationsToPostalAreas, snapListingsToPostalAreas } from "./startup-migrations.js";
 
 // Location is a Canadian postal area looked up in our own table: setup, listings and the repair of old rows all go through it.
 
@@ -208,4 +208,66 @@ test("the one-off repair keeps real areas, clears text from the postal code, res
   assert.ok((await listing(fromOwner.id)).latitude !== null, "from the owner's centre point");
   assert.equal(Number((await listing(fromArea.id)).latitude), 43.6404, "from the item's own postal area first");
   assert.equal((await listing(stranded.id)).latitude, null, "no area and an owner without one: left alone");
+});
+
+test("listings with precise coordinates move to a postal area's centre; ones abroad take their owner's area, or none", async () => {
+  const withArea = await makeUser("snap-owner", { defaultPostalCode: "T2P", defaultCity: "Calgary", defaultLatitude: "51.070800", defaultLongitude: "-113.693100", hasCompletedLocationSetup: true });
+  const withoutArea = await makeUser("snap-owner-none", { hasCompletedLocationSetup: false });
+  const listing = async (ownerId: number, label: string, latitude: string | null, longitude: string | null, extra: Record<string, unknown> = {}) => {
+    const [row] = await db.insert(items).values({ ownerId, name: `${UNIQUE}-${label}`, description: "d", conditionRating: 3, photos: ["/uploads/p.jpg"], shareCoinsReward: "0", isGift: true, latitude, longitude, ...extra } as any).returning();
+    itemIds.push(row.id);
+    return row;
+  };
+  // Near downtown Vancouver, but not at any area's centre.
+  const nearVancouver = await listing(withArea.id, "near-van", "49.26087240", "-123.11395200");
+  // The old IP lookup put some listings in Romania and England.
+  const abroad = await listing(withArea.id, "abroad", "44.15618730", "28.60940670");
+  const abroadNoOwnerArea = await listing(withoutArea.id, "abroad-none", "52.13564960", "1.50042280");
+  // Already exactly at an area's centre, and one that is not in the run at all.
+  const alreadyArea = await listing(withArea.id, "already", "49.27880000", "-123.11390000", { address: "V6B", city: "Vancouver", state: "BC" });
+  const outOfScope = await listing(withArea.id, "out-of-scope", "49.26087240", "-123.11395200");
+  const noCoordinates = await listing(withArea.id, "no-coords", null, null);
+
+  const result = await snapListingsToPostalAreas({ itemIds: [nearVancouver.id, abroad.id, abroadNoOwnerArea.id, alreadyArea.id, noCoordinates.id] });
+  assert.deepEqual(result, { snapped: 1, fromOwner: 1, cleared: 1 });
+
+  const row = async (id: number) => (await db.select().from(items).where(eq(items.id, id)))[0];
+  const snapped = await row(nearVancouver.id);
+  assert.ok(snapped.address && /^V\d[A-Z]$/.test(snapped.address), "an area code is saved");
+  assert.equal(snapped.state, "BC");
+  assert.ok(Number(snapped.latitude) !== 49.2608724, "the precise point is gone");
+  const [area] = (await pool.query("SELECT latitude, longitude FROM postal_areas WHERE fsa = $1", [snapped.address])).rows;
+  assert.equal(Number(snapped.latitude), Number(area.latitude), "and it is that area's centre");
+  assert.equal(Number(snapped.longitude), Number(area.longitude));
+  assert.ok(Math.hypot(Number(snapped.latitude) - 49.2608724, (Number(snapped.longitude) + 123.113952) * Math.cos(0.86)) * 111.2 <= SNAP_MAX_KM);
+
+  const fromOwner = await row(abroad.id);
+  assert.equal(Number(fromOwner.latitude), 51.0708, "outside Canada: the owner's area");
+  assert.equal(fromOwner.address, "T2P");
+  assert.equal(fromOwner.state, "AB");
+
+  const cleared = await row(abroadNoOwnerArea.id);
+  assert.equal(cleared.latitude, null, "no owner area: no coordinates");
+  assert.equal(cleared.address, null);
+
+  const untouched = await row(alreadyArea.id);
+  assert.equal(Number(untouched.latitude), 49.2788);
+  assert.equal(untouched.updatedAt?.getTime(), alreadyArea.updatedAt?.getTime(), "already at an area's centre: not rewritten");
+  assert.equal(Number((await row(outOfScope.id)).latitude), 49.2608724, "a listing outside the run is left alone");
+  assert.equal((await row(noCoordinates.id)).latitude, null);
+
+  assert.deepEqual(await snapListingsToPostalAreas({ itemIds: [nearVancouver.id, abroad.id, abroadNoOwnerArea.id] }), { snapped: 0, fromOwner: 0, cleared: 0 }, "a second run finds nothing to change");
+});
+
+test("the one-off snap leaves a marker with what each listing had, and runs only once", async () => {
+  await pool.query("DELETE FROM scheduled_job_runs WHERE job_name = 'migration:snap-listings-to-areas'");
+  const owner = await makeUser("snap-marker");
+  const [mine] = await db.insert(items).values({ ownerId: owner.id, name: `${UNIQUE}-marker`, description: "d", conditionRating: 3, photos: ["/uploads/p.jpg"], shareCoinsReward: "0", isGift: true, latitude: "44.15618730", longitude: "28.60940670" } as any).returning();
+  itemIds.push(mine.id);
+  const first = await snapListingsToPostalAreas();
+  assert.ok(first, "ran");
+  assert.equal(await snapListingsToPostalAreas(), null, "and only once");
+  const [marker] = (await pool.query("SELECT state FROM scheduled_job_runs WHERE job_name = 'migration:snap-listings-to-areas'")).rows;
+  assert.deepEqual(marker.state.before[mine.id], { latitude: 44.1561873, longitude: 28.6094067 }, "the old point is kept so it can be put back");
+  assert.equal((await db.select().from(items).where(eq(items.id, mine.id)))[0].latitude, null);
 });

@@ -681,6 +681,81 @@ export async function repairLocationsToPostalAreas() {
   }
 }
 
+export const SNAP_LISTINGS_MARKER = "migration:snap-listings-to-areas";
+/** A listing whose own coordinates are farther than this from every postal area is not in Canada, so its coordinates mean nothing here. */
+export const SNAP_MAX_KM = 100;
+
+/**
+ * One-off, after location moved to postal areas: every listing that still has precise coordinates (from the old IP lookup or a typed
+ * address) is moved to the centre of a postal area, so all listings carry area-level locations.
+ *  - Within SNAP_MAX_KM of an area: the nearest area's centre, and its code, name and province are saved on the listing.
+ *  - Otherwise the coordinates are not in Canada (an IP lookup from a server abroad, for example), so the listing takes its owner's
+ *    saved area; an owner with none leaves the listing without coordinates, as for a new member's first listing, and editing it
+ *    gives it the owner's area.
+ * Listings already exactly at an area's centre are left alone. What each listing had is kept in the marker row's state, so it can be
+ * put back. Pass `itemIds` to limit it to those listings (tests); that run leaves no marker and may repeat. Returns what it changed.
+ */
+export async function snapListingsToPostalAreas(options: { itemIds?: number[] } = {}) {
+  const scoped = options.itemIds !== undefined;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    if (!scoped) {
+      const marker = await client.query(
+        `INSERT INTO scheduled_job_runs (job_name, last_started_at, last_success_at, last_status, run_count)
+         VALUES ($1, now(), now(), 'ok', 1) ON CONFLICT (job_name) DO NOTHING RETURNING job_name`,
+        [SNAP_LISTINGS_MARKER],
+      );
+      if (marker.rowCount === 0) { await client.query("ROLLBACK"); return null; }
+    }
+    const { rows } = await client.query(
+      `SELECT p.id, p.owner_id, p.latitude::float8 AS lat, p.longitude::float8 AS lon, n.fsa, n.name, n.province, n.latitude AS area_lat, n.longitude AS area_lon, n.km
+         FROM (SELECT i.id, i.owner_id, i.latitude, i.longitude FROM items i
+                WHERE i.latitude IS NOT NULL AND i.longitude IS NOT NULL
+                  AND NOT EXISTS (SELECT 1 FROM postal_areas a WHERE a.latitude = i.latitude AND a.longitude = i.longitude)
+                  AND ($1::int[] IS NULL OR i.id = ANY($1::int[]))) p
+         CROSS JOIN LATERAL (
+           SELECT a.fsa, a.name, a.province, a.latitude, a.longitude,
+                  111.2 * sqrt(power(p.latitude::float8 - a.latitude::float8, 2) + power((p.longitude::float8 - a.longitude::float8) * cos(radians(p.latitude::float8)), 2)) AS km
+             FROM postal_areas a ORDER BY km LIMIT 1) n
+        ORDER BY p.id`,
+      [scoped ? options.itemIds : null],
+    );
+    const result = { snapped: 0, fromOwner: 0, cleared: 0 };
+    const before: Record<string, { latitude: number; longitude: number }> = {};
+    for (const row of rows) {
+      let target: { fsa: string; name: string; province: string; latitude: string; longitude: string } | null = null;
+      if (row.km <= SNAP_MAX_KM) {
+        target = { fsa: row.fsa, name: row.name, province: row.province, latitude: row.area_lat, longitude: row.area_lon };
+        result.snapped++;
+      } else {
+        const owner = await client.query(
+          `SELECT a.fsa, a.name, a.province, a.latitude, a.longitude FROM users u JOIN postal_areas a ON a.fsa = u.default_postal_code WHERE u.id = $1`,
+          [row.owner_id],
+        );
+        target = owner.rows[0] ?? null;
+        if (target) result.fromOwner++; else result.cleared++;
+      }
+      before[row.id] = { latitude: row.lat, longitude: row.lon };
+      await client.query(
+        `UPDATE items SET latitude = $2, longitude = $3, address = $4, city = $5, state = $6, updated_at = now() WHERE id = $1`,
+        [row.id, target?.latitude ?? null, target?.longitude ?? null, target?.fsa ?? null, target?.name ?? null, target?.province ?? null],
+      );
+    }
+    if (!scoped) {
+      await client.query(`UPDATE scheduled_job_runs SET state = $2::jsonb WHERE job_name = $1`, [SNAP_LISTINGS_MARKER, JSON.stringify({ ...result, before })]);
+    }
+    await client.query("COMMIT");
+    if (!scoped) console.log(`[startup-migrations] listings snapped to postal areas: ${JSON.stringify(result)}`);
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 export const CLEAR_PAUSED_ITEMS_MARKER = "migration:clear-paused-items";
 
 /**
@@ -763,4 +838,5 @@ export async function applyStartupMigrations() {
   await clearLeftoverPausedItems();
   await ensurePostalAreas();
   await repairLocationsToPostalAreas();
+  await snapListingsToPostalAreas();
 }

@@ -710,7 +710,7 @@ export default function ShareScreen() {
 const IMPORT_MAX = 5;
 const IMPORT_ACCEPTED = ["image/jpeg", "image/png", "image/webp"];
 // The Import a Listing card's palette.
-const IMP = { accent: "#12CC9C", mint: "#DCF6EF", text: "#1A1A1A", secondary: "#555", line: "#E6E6E6", card: "#FAFAFA" };
+const IMP = { accent: "#0DCEA1", mint: "#DCF6EF", text: "#1A1A1A", secondary: "#555", line: "#E6E6E6", card: "#FAFAFA" };
 const IMPORT_STEPS = [
   { Icon: ImageIcon, title: "1. Screenshot your listing", text: "Take screenshots of your listing from any marketplace." },
   { Icon: Images, title: "2. Upload up to 5 screenshots", text: "Screenshot the listing and each photo full screen, or upload your original photos." },
@@ -734,7 +734,7 @@ const im = StyleSheet.create({
   stepTitle: { fontSize: 14, fontFamily: "Inter_700Bold", color: "#1A1A1A" },
   stepText: { fontSize: 12.5, fontFamily: "Inter_400Regular", color: "#555", marginTop: 1 },
   zone: {
-    marginTop: 12, minHeight: 190, borderWidth: 1.5, borderStyle: "dashed", borderColor: "#12CC9C", borderRadius: 12,
+    marginTop: 12, minHeight: 190, borderWidth: 1.5, borderStyle: "dashed", borderColor: "#0DCEA1", borderRadius: 12,
     alignItems: "center", justifyContent: "center", paddingVertical: 24, paddingHorizontal: 16, gap: 8,
   },
   zoneTitle: { fontSize: 14, fontFamily: "Inter_700Bold", color: "#1A1A1A", textAlign: "center" },
@@ -747,7 +747,7 @@ const im = StyleSheet.create({
   zoneCount: { fontSize: 12, fontFamily: "Inter_400Regular", color: "#555" },
   notice: { marginTop: 8, textAlign: "center", fontSize: 12, fontFamily: "Inter_400Regular", color: "#dc2626" },
   footer: { paddingHorizontal: 12, paddingTop: 8 },
-  scan: { height: 48, borderRadius: 10, backgroundColor: "#12CC9C", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
+  scan: { height: 48, borderRadius: 10, backgroundColor: "#0DCEA1", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   scanText: { color: "#fff", fontSize: 15, fontFamily: "Inter_700Bold" },
 
   headerTitleRow: {

@@ -152,7 +152,6 @@ export default function MySharedItemsScreen() {
     const status = getInventoryStatus(item);
     const statusColors = getStatusColors(status);
     const isPassed = status.status === "gifted" || status.status === "swapped";
-    const isExpired = status.status === "unavailable" && isListingExpired(item);
     const firstPhoto = item.photos?.[0] ? photoUrl(item.photos[0]) : undefined;
 
     // The weekly rent: the owner's own rate, else the server's default for the item's value and category (nothing until the bands load).
@@ -219,33 +218,30 @@ export default function MySharedItemsScreen() {
         <View style={s.body}>
           <Text style={[s.itemName, { color: colors.foreground }]} numberOfLines={1}>{item.name}</Text>
           {item.description ? (
-            <Text style={[s.itemDesc, { color: colors.mutedForeground }]} numberOfLines={2}>{item.description}</Text>
+            <Text style={[s.itemDesc, { color: colors.mutedForeground }]} numberOfLines={1}>{item.description}</Text>
           ) : null}
 
-          {/* Capabilities */}
-          {caps.length > 0 && (
+          {/* Capabilities, with the condition beside them */}
+          {(caps.length > 0 || item.condition) && (
             <View style={s.capRow}>
               {caps.map((c) => (
                 <View key={c} style={[s.capChip, { borderColor: colors.border }]}>
                   <Text style={[s.capText, { color: colors.foreground }]}>{c}</Text>
                 </View>
               ))}
+              {item.condition ? (
+                <View style={s.metaRow} testID="item-condition">
+                  <Text style={[s.metaLabel, { color: colors.mutedForeground }]}>Condition: </Text>
+                  <View style={[s.metaChip, { backgroundColor: colors.muted }]}>
+                    <Text style={[s.metaChipText, { color: colors.foreground }]}>{item.condition}</Text>
+                  </View>
+                </View>
+              ) : null}
             </View>
           )}
 
-          {/* Condition */}
-          {item.condition ? (
-            <View style={s.metaRow}>
-              <Text style={[s.metaLabel, { color: colors.mutedForeground }]}>Condition: </Text>
-              <View style={[s.metaChip, { backgroundColor: colors.muted }]}>
-                <Text style={[s.metaChipText, { color: colors.foreground }]}>
-                  {item.condition}
-                </Text>
-              </View>
-            </View>
-          ) : null}
-
-          {/* Rates: borrow (ShareCoins) and rent (dollars), each only when the item offers it */}
+          {/* Rates: borrow (ShareCoins), swap value and rent (dollars), each only when the item offers it */}
+          <View style={s.rateRow}>
           {rentWeekly != null ? (
             <View style={[s.tierRow, { backgroundColor: colors.muted }]} testID="rate-rent">
               <Feather name="dollar-sign" size={14} color="#0DCEA1" />
@@ -265,26 +261,26 @@ export default function MySharedItemsScreen() {
               <Coins size={14} color="#0DCEA1" strokeWidth={2} />
               <Text style={[s.tierCoins, { color: colors.foreground }]}>{shareCoinsForTier(bands, item.tier ?? 1) ?? "—"}</Text>
               <Text style={[s.tierLabel, { color: colors.mutedForeground }]}> ShareCoins/week borrow</Text>
-              <View style={s.aiBadge}>
-                <Feather name="zap" size={10} color="#f59e0b" />
-                <Text style={s.aiText}>AI</Text>
-              </View>
             </View>
           ) : null}
+          </View>
 
           {/* Relist prompt */}
           {status.status === "unavailable" && (
             <Pressable
-              style={[s.relistRow, { backgroundColor: isExpired ? "#fffbeb" : colors.muted, borderColor: isExpired ? "#fcd34d" : colors.border }]}
+              style={s.relistRow}
               onPress={() => { setRelistOption("indefinitely"); setRelistItem(item); }}
             >
               <View style={{ flex: 1 }}>
-                {isExpired ? (
-                  <Text style={s.relistTitle}>
-                    Listing expired · {fmtDate(item.listingExpiresAt, { month: "short", day: "numeric", year: "numeric" })}
-                  </Text>
+                {isListingExpired(item) ? (
+                  <>
+                    <Text style={s.relistTitle}>Listing expired</Text>
+                    <Text style={s.relistSub}>
+                      {fmtDate(item.listingExpiresAt, { month: "short", day: "numeric", year: "numeric" })}
+                    </Text>
+                  </>
                 ) : (
-                  <Text style={[s.relistTitle, { color: colors.mutedForeground }]}>Ready to share again?</Text>
+                  <Text style={s.relistTitle}>Ready to share again?</Text>
                 )}
               </View>
               <View style={[s.relistBtn, { backgroundColor: "#0DCEA1" }]}>
@@ -466,15 +462,15 @@ const s = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   filterRow: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 8,
     gap: 0,
     alignItems: "stretch",
   },
   filterTab: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 14,
+    gap: 4,
+    paddingHorizontal: 8,
     paddingVertical: 12,
     borderBottomWidth: 2,
     borderBottomColor: "transparent",
@@ -540,7 +536,7 @@ const s = StyleSheet.create({
   },
   thumb: {
     width: "100%",
-    aspectRatio: 16 / 9,
+    aspectRatio: 5 / 2,
     position: "relative",
   },
   thumbImg: {
@@ -588,8 +584,8 @@ const s = StyleSheet.create({
     color: "#fff",
   },
   body: {
-    padding: 14,
-    gap: 8,
+    padding: 12,
+    gap: 6,
   },
   itemName: {
     fontSize: 16,
@@ -603,6 +599,7 @@ const s = StyleSheet.create({
   capRow: {
     flexDirection: "row",
     flexWrap: "wrap",
+    alignItems: "center",
     gap: 6,
   },
   capChip: {
@@ -632,13 +629,18 @@ const s = StyleSheet.create({
     fontSize: 11,
     fontFamily: "Inter_500Medium",
   },
+  rateRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
   tierRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
   },
   coinIcon: {
     width: 14,
@@ -652,23 +654,15 @@ const s = StyleSheet.create({
     fontSize: 11,
     fontFamily: "Inter_400Regular",
   },
-  aiBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 2,
-    marginLeft: 4,
-  },
-  aiText: {
-    fontSize: 10,
-    fontFamily: "Inter_600SemiBold",
-    color: "#f59e0b",
-  },
+  // One relist card for every unavailable item: the yellow "Listing expired" look.
   relistRow: {
     flexDirection: "row",
     alignItems: "center",
     padding: 10,
     borderRadius: 10,
     borderWidth: 1,
+    backgroundColor: "#fffbeb",
+    borderColor: "#fcd34d",
     gap: 10,
   },
   relistTitle: {

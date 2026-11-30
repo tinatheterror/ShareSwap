@@ -562,17 +562,6 @@ export default function ItemDetailScreen() {
       }
       return (
         <View style={{ gap: 10 }}>
-          {isCurrentlyOut && (
-            <View style={[styles.bannerBox, { backgroundColor: "#f0fdf4", borderColor: "#86efac" }]}>
-              <Feather name="package" size={16} color="#16a34a" />
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.bannerTitle, { color: "#166534" }]}>Your item is out with a neighbour</Text>
-                <Text style={[styles.bannerBody, { color: "#15803d" }]}>
-                  Renew your listing now so it's ready to go when it returns.
-                </Text>
-              </View>
-            </View>
-          )}
           {awaitingValue ? (
             <View testID="confirm-valuation" style={[styles.bannerBox, { backgroundColor: colors.muted, borderColor: colors.border }]}>
               <Feather name="check-circle" size={16} color={colors.primary} />
@@ -714,11 +703,6 @@ export default function ItemDetailScreen() {
         <Text testID="max-charge" style={[styles.typeRowMicro, { color: colors.mutedForeground }]}>
           Maximum charge if not returned: ${maxCharge}
         </Text>
-        {ownerView && item?.valuationSource === "fallback" ? (
-          <Text testID="low-confidence-note" style={[styles.typeRowMicro, { color: colors.mutedForeground }]}>
-            Low-confidence estimate. Add brand, model, details or clearer photos to improve the estimate.
-          </Text>
-        ) : null}
       </>
     ) : null;
 

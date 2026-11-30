@@ -1,6 +1,6 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -71,6 +71,13 @@ export default function ProfileScreen() {
     queryFn: () => apiGet<UserProfile>("/api/user-profile"),
     enabled: !!user,
   });
+
+  // Coming back to this tab (for example from Payment Methods after adding a card) shows the current card and verification status.
+  useFocusEffect(
+    React.useCallback(() => {
+      if (user) { void refetchProfile(); void refetchUser(); }
+    }, [user, refetchProfile, refetchUser]),
+  );
 
   interface SubStatus {
     subscriptionTier: string;
@@ -359,9 +366,9 @@ export default function ProfileScreen() {
             style={[styles.verifyRow, { backgroundColor: "rgba(255,255,255,0.8)", borderColor: colors.border }]}
             onPress={() => router.push("/payment-methods" as any)}
           >
-            <Feather
-              name={userProfile?.paymentMethodLast4 ? "check" : "x"}
-              size={15}
+            <MaterialCommunityIcons
+              name={userProfile?.paymentMethodLast4 ? "check-bold" : "close-thick"}
+              size={17}
               color={userProfile?.paymentMethodLast4 ? "#16a34a" : "#9ca3af"}
             />
             <Feather name="credit-card" size={15} color={colors.mutedForeground} />
@@ -372,9 +379,9 @@ export default function ProfileScreen() {
             style={[styles.verifyRow, { backgroundColor: "rgba(255,255,255,0.8)", borderColor: colors.border }]}
             onPress={() => router.push("/verification" as any)}
           >
-            <Feather
-              name={userProfile?.idVerified ? "check" : "x"}
-              size={15}
+            <MaterialCommunityIcons
+              name={userProfile?.idVerified ? "check-bold" : "close-thick"}
+              size={17}
               color={userProfile?.idVerified ? "#16a34a" : "#9ca3af"}
             />
             <Feather name="shield" size={15} color={colors.mutedForeground} />

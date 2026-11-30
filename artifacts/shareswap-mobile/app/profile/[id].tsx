@@ -536,7 +536,7 @@ export default function PublicProfileScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* Header card */}
-        <View style={[styles.headerCard, { backgroundColor: "#D4F7F1", borderColor: "#A7F0E4", borderWidth: 1 }]}>
+        <View style={[styles.headerCard, { backgroundColor: "#D4F7F1" }]}>
           {isOwnProfile && (
             <Pressable
               style={({ pressed }) => [styles.editProfileBtn, { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.7 : 1 }]}
@@ -618,11 +618,11 @@ export default function PublicProfileScreen() {
             <View style={styles.statCol}>
               <View style={styles.statInner}>
                 <Feather name="star" size={15} color="#f59e0b" />
-                <Text style={[styles.statText, { color: colors.foreground }]}>
+                <Text style={[styles.statText, { color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
                   {profile.averageRating != null
                     ? Number(profile.averageRating).toFixed(1)
                     : "—"}{" "}
-                  ({profile.reviewCount ?? 0}{"\n"}reviews)
+                  ({profile.reviewCount ?? 0} reviews)
                 </Text>
               </View>
             </View>
@@ -889,7 +889,9 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 20,
     borderWidth: 1,
-    marginBottom: 4,
+    // Less room above and below: pulled into the card's padding and gap.
+    marginTop: -6,
+    marginBottom: -6,
   },
   editProfileText: {
     fontSize: 13,

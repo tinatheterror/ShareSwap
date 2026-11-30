@@ -11,12 +11,6 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { Link, useLocation } from "wouter";
@@ -27,7 +21,6 @@ import {
   Coins,
   DollarSign,
   ArrowLeftRight,
-  Sparkles,
   Pencil,
   AlertTriangle,
   RefreshCw,
@@ -465,8 +458,7 @@ export default function MyItemsPage() {
 
                     {/* Borrow rate (ShareCoins) */}
                     {(item as any).tier && item.isLendable !== false && (
-                      <TooltipProvider>
-                        <div className="px-3 py-1.5 bg-white rounded-lg border border-gray-200 mb-2">
+                      <div className="px-3 py-1.5 bg-white rounded-lg border border-gray-200 mb-2">
                           <div className="flex items-center gap-1.5">
                             <Coins className="h-3.5 w-3.5 text-teal-600 shrink-0" />
                             <span className="font-bold text-gray-900 text-sm leading-none">
@@ -475,29 +467,8 @@ export default function MyItemsPage() {
                             <span className="text-xs text-gray-500">
                               ShareCoins/week borrow
                             </span>
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <div className="flex items-center gap-0.5 cursor-help ml-0.5">
-                                  <Sparkles className="h-3 w-3 text-amber-400" />
-                                  <span className="text-xs text-amber-500 font-medium">
-                                    AI
-                                  </span>
-                                </div>
-                              </TooltipTrigger>
-                              <TooltipContent className="max-w-xs">
-                                <p className="text-sm font-medium mb-1">
-                                  AI-Powered Valuation
-                                </p>
-                                <p className="text-xs">
-                                  AI analyzes condition, brand quality, category
-                                  demand, and seasonal factors to determine the
-                                  exact rate.
-                                </p>
-                              </TooltipContent>
-                            </Tooltip>
                           </div>
                         </div>
-                      </TooltipProvider>
                     )}
 
                     {/* Renewal prompt — expired listings */}
@@ -506,7 +477,9 @@ export default function MyItemsPage() {
                         <div className="flex items-center justify-between gap-2 mt-2 p-2 bg-amber-50 rounded-lg border border-amber-200">
                           <div>
                             <p className="text-xs font-medium text-amber-800">
-                              Listing expired ·{" "}
+                              Listing expired
+                            </p>
+                            <p className="text-[10px] text-amber-600">
                               {new Date(
                                 item.listingExpiresAt,
                               ).toLocaleDateString("en-US", {

@@ -79,8 +79,8 @@ const isAcceptedImage = (f: File) => ACCEPTED_TYPES.includes(f.type) || (!f.type
 const TOUCH_QUERY = "(hover: none) and (pointer: coarse)";
 
 // The Import a Listing card's colours (the spec's palette).
-const ACCENT = "#12CC9C";
-const ACCENT_HOVER = "#0FB88C";
+const ACCENT = "#0DCEA1";
+const ACCENT_HOVER = "#0BB991";
 const MINT = "#DCF6EF";
 const TEXT = "#1A1A1A";
 const TEXT_SECONDARY = "#555";
@@ -553,7 +553,7 @@ export function ImportListingModal({ isOpen, onClose }: ImportListingModalProps)
               onDragOver={handleDragOver} onDrop={handleDrop}
               onClick={openPicker}
               onKeyDown={handleZoneKeyDown}
-              className="mt-3 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl px-4 py-6 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[#12CC9C] max-[480px]:min-h-[190px] max-[480px]:py-8"
+              className="mt-3 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl px-4 py-6 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[#0DCEA1] max-[480px]:min-h-[190px] max-[480px]:py-8"
               style={{ border: `1.5px dashed ${ACCENT}`, backgroundColor: isDragging || tapFlash ? MINT : "transparent" }}
             >
               <Upload className="h-7 w-7" style={{ color: ACCENT }} aria-hidden="true" />

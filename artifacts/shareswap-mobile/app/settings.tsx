@@ -27,7 +27,7 @@ import { AiConsentSettings } from "@/components/AiConsentSettings";
 import { AccountDeletionSheet } from "@/components/AccountDeletionSheet";
 import { DeletionPendingBanner } from "@/components/DeletionPendingBanner";
 import { isDeletionPending } from "@/lib/accountDeletion";
-import { DEFAULT_SUPPORT_EMAIL, DELETE_ACCOUNT_URL, GUIDELINES_URL, openLegalLink, PRIVACY_URL, supportMailto, TERMS_URL } from "@/lib/legalLinks";
+import { DEFAULT_SUPPORT_EMAIL, DELETE_ACCOUNT_URL, GUIDELINES_URL, LICENCES_URL, openLegalLink, PRIVACY_URL, supportMailto, TERMS_URL } from "@/lib/legalLinks";
 
 interface UserProfile {
   id: number;
@@ -574,6 +574,18 @@ export default function SettingsScreen() {
             style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.7 : 1 }]}
           >
             <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Community Guidelines</Text>
+            <Feather name="external-link" size={16} color={colors.mutedForeground} />
+          </Pressable>
+
+          <View style={[styles.sep, { backgroundColor: colors.border }]} />
+
+          <Pressable
+            testID="licences-row"
+            accessibilityRole="link"
+            onPress={() => openLegalLink(LICENCES_URL)}
+            style={({ pressed }) => [styles.actionRow, { opacity: pressed ? 0.7 : 1 }]}
+          >
+            <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Licences and credits</Text>
             <Feather name="external-link" size={16} color={colors.mutedForeground} />
           </Pressable>
 

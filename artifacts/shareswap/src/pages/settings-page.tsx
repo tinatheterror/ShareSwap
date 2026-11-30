@@ -523,6 +523,10 @@ export default function SettingsPage() {
             </div>
           </CardContent>
         </Card>
+
+        <p className="text-center text-xs text-gray-500 pb-4">
+          <a href="/licences" className="underline" data-testid="settings-licences-link">Licences and credits</a>
+        </p>
       </main>
     </div>
   );

@@ -62,6 +62,7 @@ import CommunityWishlistsPage from "@/pages/community-wishlists-page";
 import FAQPage from "@/pages/faq-page";
 import PrivacyPage from "@/pages/privacy-page";
 import TermsPage from "@/pages/terms-page";
+import LicencesPage from "@/pages/licences-page";
 import ReferralsPage from "@/pages/referrals-page";
 import MyItemsPage from "@/pages/my-items-page";
 import ShareCoinsInfoPage from "@/pages/sharecoins-info-page";
@@ -134,6 +135,7 @@ function Router() {
       <Route path="/faq" component={FAQPage} />
       <Route path="/privacy" component={PrivacyPage} />
       <Route path="/terms" component={TermsPage} />
+      <Route path="/licences" component={LicencesPage} />
       <Route path="/community-guidelines" component={CommunityGuidelinesPage} />
       <Route path="/delete-account" component={DeleteAccountPage} />
       <ProtectedRoute path="/referrals" component={ReferralsPage} />

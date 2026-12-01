@@ -40,3 +40,70 @@ Work that is designed but waiting on something outside the code. Each entry says
 - Same phone with the app removed: the link shows the "Email verified" page and **Continue on web** works.
 - Desktop browser: the page shows and **Continue on web** goes to the signed-in app.
 - An expired and an already-used link show a clear message.
+
+## "Powered by Stripe" badge on Payment Methods
+
+**Goal.** Show Stripe's official "Powered by Stripe" badge below the footer of the Payment Methods page, linking to https://stripe.com. Today the mobile Payment Methods header only says "Powered by Stripe" as a subtitle (`app/payment-methods.tsx`) and the cash-out screens have the same words in plain text.
+
+**Checked (stripe.com/newsroom/brand-assets):**
+- The badge is downloaded from the newsroom ("Download badges", a zip). Use it as downloaded.
+- Stripe suggests linking the badge to stripe.com. It says businesses that use Stripe may show the logo on their checkout pages.
+- That page does not say whether the badge may be resized or modified, and it does not list separate light and dark variants. For the wordmark it says not to use any other colour. Everything else is under Stripe's Marks Usage Agreement (stripe.com/marks/legal), which I have not read.
+
+**Before building.** Read the Marks Usage Agreement and confirm the Payment Methods page counts as a place where the badge may be shown. Download the zip and see which variants it has. If it has no dark variant, do not recolour the badge: put it on a background it was made for.
+
+**Then.** Add the unmodified files as static assets, one per variant, switched with the theme; link with `rel="noopener noreferrer"`; give it alt text "Powered by Stripe"; same on the web and mobile Payment Methods screens.
+
+## Convert HEIC/HEIF photo uploads to JPEG on the server
+
+**Problem.** An iPhone photo saved as HEIC cannot be uploaded from a desktop browser. The upload filter only accepts JPEG, PNG, GIF and WebP (`routes/routes.ts`, the multer `fileFilter`), and answers 400 `INVALID_IMAGE_TYPE` ("That photo can't be used (image/heic)..."). Desktop browsers generally cannot decode HEIC, so the web cannot convert it first. The mobile app avoids this because iOS hands over an already-decoded image (`lib/itemFormConstants.ts`).
+
+**Plan**
+1. Accept `.heic` and `.heif` (and `image/heic`, `image/heif`, `image/heic-sequence`) in the filter. Browsers often report an empty or `application/octet-stream` type, so also check the file's first bytes (an `ftyp` box with a `heic`, `heix`, `mif1` or `msf1` brand), not only the name and type.
+2. Convert to JPEG on the server before anything else sees the file (hashing in `photo-hash.ts`, storage, the AI import), keeping the orientation and applying the same metadata stripping as `image-metadata.ts`.
+3. The library matters. Check that the chosen one can really read HEIC: sharp's prebuilt binaries have not included HEIC decoding, so it may need a different package or a libvips build with libheif.
+4. Keep the 10 MB limit and bound how many conversions run at once; conversion is CPU and memory heavy.
+5. Tests: a real HEIC fixture converts and keeps its orientation; a renamed non-image is still refused; the friendly-error text is updated.
+
+## Combined-payment chargeback gap
+
+Tracked in `docs/todo-combined-payment-chargebacks.md` (opened 2026-11-27). A rental with a charged deposit is now one card payment, but chargeback handling (`findDisputeContext` in `platform-disputes.ts`) tries the rental payout first, so a chargeback after a claim award may be classified as a rental dispute and split the liability wrongly. The effect on the numbers has not been tested.
+
+**To do:** decide how a chargeback on the combined payment splits between the rental part (owner payout and fee) and the deposit part (claim award); make `findDisputeContext` and its readers tell the two roles of one PaymentIntent apart; add the test described in that file. Do this before real members rent with a charged deposit.
+
+## "Currently promised to someone else" note on items
+
+**Goal.** When an item has an accepted request, other members who view it see a plain note that it is promised to someone else for now, so they do not wait on a request that cannot be answered.
+
+**Today.** An item that is out with a neighbour (accepted through to return) stays visible, with requests switched off and a notify-me option (see the status list at the top of `GET /api/items` and `item-active-requests.ts`, `item-availability.ts`). It does not say why.
+
+**Plan.** Show the note on the item page and the browse card, for everyone except the owner and the person the item is promised to. Do not say who it is promised to. Decide whether to show the dates (the lender may not want them public), and what the note says once the item is handed over and returned. Reuse the existing status list so the note and the disabled request button can never disagree.
+
+## Drop `item_condition_verifications` and `isConditionVerified`
+
+The condition-verification feature is retired (`condition-verification-retired.test.ts`). The table and the column are no longer written, but code still reads them:
+- `legacy-evidence-cleanup.ts` lists the photos in the table so it can delete the stored files. **Run it to the end before dropping the table**, or those files are orphaned in storage.
+- `broken-condition-photos.ts` and `condition-rating-repair.ts` read the table and `is_condition_verified`.
+- `account-deletion/anonymize.ts` has a manifest entry for the table.
+- The schema in `lib/db` and the retirement test also refer to both.
+
+**Plan.** Finish the evidence cleanup; remove the readers and the manifest entry; drop the schema definitions; add a numbered SQL file in `lib/db/scripts` that drops the table and column, and the matching `ensure...` in `startup-migrations.ts` (production boots from SQL, not drizzle). Check on a scratch database that `drizzle-kit push --verbose --force` then reports no changes.
+
+## Device GPS location detection
+
+**Today.** Location is a postal code. The server turns it into the centre of that postal area (`defaultLatitude` / `defaultLongitude`, `postal-areas.ts`), and distances are shown as approximate.
+
+**Plan.** Add "Use my current location" to the location step on the web (browser Geolocation API, HTTPS only) and mobile (the location permission). Keep the postal code entry as the fallback for a refusal, a timeout, no signal, or a position outside the places ShareSwap is offered.
+- Send the coordinates to the server once and have it find the postal area they fall in. Store the postal area, not the exact position, so the "approximate distance" promise stays true.
+- Update the permission text in the iOS and Android config, the Privacy Policy, and the App Store and Play data-safety answers (location now collected from the device).
+- Tests: permission granted, denied and timed out; a position outside the service area falls back to postal entry.
+
+## Sponsored games: re-enable, and put them back in the tour
+
+**Today.** Three sample games ("Memory Match", "Number Puzzle", "Word Quest", with invented sponsors) are created by the boot when the table is empty. They are hidden with `UPDATE sponsored_games SET is_active = false;` (do not delete them: the boot recreates them, see `docs/pre-deploy-checklist.md`). The mobile Games tab is hidden (`app/(tabs)/_layout.tsx`, `href: null`). The web tour's ShareCoins step still says "...and playing sponsored games" (`lib/onboarding-content/src/index.ts`); the mobile step does not mention them.
+
+**To do**
+1. Replace the invented sponsors and the CodePen link with real ones, then set `is_active = true`. Finishing a game pays 3.50 to 5.00 ShareCoins, with a monthly cap of 20 and a "complete your first transaction" rule; check those still suit real sponsors.
+2. Show the Games tab and the wallet entry on mobile again.
+3. Put games back in the mobile ShareCoins step text, and keep the web wording in step with it (both come from the one shared file). The tests that pin the exact tour wording (`onboarding-content.test.ts`, `OnboardingTour.test.tsx`) change with it.
+4. Until then, if games stay hidden at launch, take the games sentence out of the web step so the tour does not mention something members cannot find.

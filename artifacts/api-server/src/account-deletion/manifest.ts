@@ -313,7 +313,7 @@ export const DELETION_MANIFEST: Record<string, TableManifest> = {
     retention: "financial",
     note: "Referral reward accounting; device fingerprints go.",
     userColumns: ["referrer_id", "referred_user_id"],
-    keep: ["id", "referrer_id", "referred_user_id", "referral_code", "reward_amount", "is_reward_claimed", "completed_first_transaction", "first_transaction_id", "first_transaction_type", "rewarded_at", "created_at"],
+    keep: ["id", "referrer_id", "referred_user_id", "referral_code", "reward_amount", "is_reward_claimed", "completed_first_transaction", "first_transaction_id", "first_transaction_type", "rewarded_at", "referred_verified_at", "reward_outcome", "created_at"],
     anonymize: [],
     delete: ["referrer_device_fingerprint", "referred_device_fingerprint"],
   },

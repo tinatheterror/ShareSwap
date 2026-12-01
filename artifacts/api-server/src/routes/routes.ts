@@ -40,6 +40,8 @@ import { moderationEmail } from "../moderation-config";
 import { announceReport, sweepAdminAlerts } from "../moderation-alerts";
 import { MAX_MESSAGE_LENGTH, messageLimiter } from "../message-limit";
 import { unverifiedWishlistLimiter } from "../wishlist-limit";
+import { inviteLookupLimiter } from "../referral-invite-limit";
+import { COUNTED_OUTCOMES, findReferrerByCode, inviterLabel } from "../referrals";
 import { rejectDisallowedText } from "../content-policy";
 import { TERMS_VERSION } from "../legal-config";
 import { publicUserGuard } from "../public-user-guard";
@@ -420,9 +422,6 @@ async function finishCompletedGift(gift: {
     console.error("Error awarding gift trust points:", trustError);
   }
 
-  // Check and award referral bonus for both users (first transaction completion)
-  await checkAndAwardReferralBonus(giverId, requestId, 'GIFT');
-  await checkAndAwardReferralBonus(receiverId, requestId, 'GIFT');
   // Check and award any newly unlocked badges
   await checkAndAwardAchievements(giverId);
   await checkAndAwardAchievements(receiverId);
@@ -464,7 +463,7 @@ async function finishCompletedGift(gift: {
 /**
  * What a completed swap earns and says, once its status is COMPLETED and its items are marked swapped: the other pending
  * requests for those items are declined, both people get the first-swap bonus, the coin offset settles (from the hold, or the
- * quote), both get the swap trust points, referral bonuses and badges. Shared by the manual confirmation, the code, the
+ * quote), both get the swap trust points and badges. Shared by the manual confirmation, the code, the
  * sweep and an admin's decision for the owner. Failures are logged and never undo the completion. `settleCoins: false` when
  * the caller has already settled the hold (the admin decision does it in the same transaction as the status change).
  */
@@ -495,8 +494,6 @@ async function finishCompletedSwap(
       { userId: swap.ownerId, type: "trust_score_changed", title: "Trust Score", message: "Swap completed +20", itemId: swap.itemId, requestId: swap.requestId, isRead: false },
       { userId: swap.requesterId, type: "trust_score_changed", title: "Trust Score", message: "Swap completed +20", itemId: swap.itemId, requestId: swap.requestId, isRead: false },
     ]);
-    await checkAndAwardReferralBonus(swap.ownerId, swap.requestId, 'SWAP');
-    await checkAndAwardReferralBonus(swap.requesterId, swap.requestId, 'SWAP');
     await checkAndAwardAchievements(swap.ownerId);
     await checkAndAwardAchievements(swap.requesterId);
   } catch (swapRewardError) {
@@ -573,169 +570,6 @@ async function applySwapCoinOffset(
   ]);
 
   console.log(`✅ Swap offset: ${paid} SC from user ${payerId} to user ${receiverId} for swap on "${itemName}"`);
-}
-
-// Helper function to check and award referral bonus when a referred user completes their first transaction
-// Requirements: Transaction must be completed (not cancelled/disputed), different accounts AND different devices
-async function checkAndAwardReferralBonus(
-  userId: number, 
-  transactionId?: number,
-  transactionType?: string
-): Promise<{ awarded: boolean; referrerId?: number; reason?: string }> {
-  try {
-    // If a transaction ID is provided, verify it's a completed transaction (not cancelled/disputed)
-    if (transactionId) {
-      const [transaction] = await db
-        .select({ status: itemRequests.status })
-        .from(itemRequests)
-        .where(eq(itemRequests.id, transactionId))
-        .limit(1);
-      
-      if (!transaction) {
-        return { awarded: false, reason: "Transaction not found" };
-      }
-      
-      const invalidStatuses = ['CANCELLED', 'REJECTED', 'DISPUTED'];
-      
-      if (invalidStatuses.includes(transaction.status || '')) {
-        console.log(`🚫 Referral not awarded: Transaction ${transactionId} has invalid status ${transaction.status}`);
-        return { awarded: false, reason: `Transaction ${transaction.status} - not eligible for referral bonus` };
-      }
-      
-      // Type-specific status validation:
-      // - SWAP and GIFT complete at acceptance (no return phase)
-      // - BORROW, LEND, RENT require COMPLETED status (after return)
-      const immediateCompletionTypes = ['SWAP', 'GIFT'];
-      const requiresReturnTypes = ['BORROW', 'LEND', 'RENT'];
-      
-      const isCompleted = (s: string | null) => s === 'COMPLETED' || s === 'COMPLETED_EARLY';
-      
-      if (transactionType && immediateCompletionTypes.includes(transactionType)) {
-        if (!['ACCEPTED', 'COMPLETED', 'COMPLETED_EARLY'].includes(transaction.status || '')) {
-          console.log(`🚫 Referral not awarded: ${transactionType} transaction ${transactionId} not yet accepted/completed (status: ${transaction.status})`);
-          return { awarded: false, reason: "Transaction not yet completed" };
-        }
-      } else if (transactionType && requiresReturnTypes.includes(transactionType)) {
-        if (!isCompleted(transaction.status)) {
-          console.log(`🚫 Referral not awarded: ${transactionType} transaction ${transactionId} not yet completed (status: ${transaction.status})`);
-          return { awarded: false, reason: "Transaction not yet completed - item must be returned" };
-        }
-      } else {
-        if (!isCompleted(transaction.status)) {
-          console.log(`🚫 Referral not awarded: Transaction ${transactionId} not yet completed (status: ${transaction.status})`);
-          return { awarded: false, reason: "Transaction not yet completed" };
-        }
-      }
-    }
-
-    // Find a referral record for this user that hasn't been rewarded yet
-    const [referral] = await db
-      .select()
-      .from(referrals)
-      .where(
-        and(
-          eq(referrals.referredUserId, userId),
-          eq(referrals.completedFirstTransaction, false),
-          eq(referrals.isRewardClaimed, false)
-        )
-      )
-      .limit(1);
-
-    if (!referral || !referral.referrerId) {
-      return { awarded: false, reason: "No pending referral found" };
-    }
-
-    // Security check: Ensure referred user and referrer are different accounts
-    if (referral.referrerId === userId) {
-      console.log(`🚫 Referral fraud detected: User ${userId} tried to self-refer`);
-      return { awarded: false, reason: "Self-referral not allowed" };
-    }
-
-    // Security check: Different devices required
-    // Use the CURRENT device fingerprint from users table (updated on each login) for accurate comparison
-    const [referrer] = await db
-      .select({ deviceFingerprint: users.deviceFingerprint })
-      .from(users)
-      .where(eq(users.id, referral.referrerId))
-      .limit(1);
-    
-    const referrerFingerprint = referrer?.deviceFingerprint || referral.referrerDeviceFingerprint;
-    const referredFingerprint = referral.referredDeviceFingerprint;
-    
-    if (referrerFingerprint && referredFingerprint && referrerFingerprint === referredFingerprint) {
-      console.log(`🚫 Referral fraud detected: Same device fingerprint for referrer (${referral.referrerId}) and referred user (${userId})`);
-      return { awarded: false, reason: "Same device detected - referral bonus requires different devices" };
-    }
-
-    // Award 10 ShareCoins to the referrer
-    const rewardAmount = 10;
-
-    await db.insert(shareCoinsTransactions).values({
-      userId: referral.referrerId,
-      amount: rewardAmount.toString(),
-      description: `Referral bonus: Friend completed their first ${transactionType || 'transaction'}`,
-      transactionType: "EARNED",
-    });
-
-    await db
-      .update(users)
-      .set({
-        shareCoins: sql`share_coins + ${rewardAmount}`,
-      })
-      .where(eq(users.id, referral.referrerId));
-
-    // Mark the referral as completed and rewarded with transaction details
-    await db
-      .update(referrals)
-      .set({
-        completedFirstTransaction: true,
-        isRewardClaimed: true,
-        firstTransactionId: transactionId || null,
-        firstTransactionType: transactionType || null,
-        rewardedAt: new Date(),
-      })
-      .where(eq(referrals.id, referral.id));
-
-    console.log(`🎉 Referral bonus: Awarded ${rewardAmount} ShareCoins to user ${referral.referrerId} for referring user ${userId} (${transactionType})`);
-
-    // Award 5 welcome ShareCoins to the referred user
-    const welcomeReward = 5;
-    await db.insert(shareCoinsTransactions).values({
-      userId,
-      amount: welcomeReward.toString(),
-      description: `Welcome bonus: Joined via referral and completed your first ${transactionType || 'transaction'}`,
-      transactionType: "EARNED",
-    });
-    await db
-      .update(users)
-      .set({ shareCoins: sql`share_coins + ${welcomeReward}` })
-      .where(eq(users.id, userId));
-
-    console.log(`🎁 Welcome bonus: Awarded ${welcomeReward} ShareCoins to referred user ${userId}`);
-
-    // Notify the referrer that their friend completed their first transaction
-    await db.insert(notifications).values({
-      userId: referral.referrerId,
-      type: "referral_joined",
-      title: "Your Referral Paid Off!",
-      message: `Your referral completed their first ${transactionType?.toLowerCase() || 'transaction'}. You earned ${rewardAmount} ShareCoins!`,
-      isRead: false,
-    });
-
-    // Notify the referred user of their welcome bonus
-    await db.insert(notifications).values({
-      userId,
-      type: "system",
-      title: "Welcome Bonus!",
-      message: `You earned ${welcomeReward} ShareCoins for completing your first transaction as a referred member. Happy sharing!`,
-      isRead: false,
-    });
-
-    return { awarded: true, referrerId: referral.referrerId };
-  } catch (error) {
-    console.error("Error checking/awarding referral bonus:", error);
-    return { awarded: false, reason: "Internal error" };
-  }
 }
 
 // ── Achievement / Badge System ─────────────────────────────────────────────────
@@ -893,7 +727,7 @@ export async function checkAndAwardAchievements(userId: number) {
       // Reviews left by user
       executor.select({ cnt: sql<number>`count(*)` }).from(userReviews).where(eq(userReviews.reviewerId, userId)),
       // Successful referrals (completed and rewarded)
-      executor.select({ cnt: sql<number>`count(*)` }).from(referrals).where(and(eq(referrals.referrerId, userId), eq(referrals.isRewardClaimed, true))),
+      executor.select({ cnt: sql<number>`count(*)` }).from(referrals).where(and(eq(referrals.referrerId, userId), inArray(referrals.rewardOutcome, COUNTED_OUTCOMES))),
       // Completed transactions in the past 7 days
       executor.select({ cnt: sql<number>`count(*)` }).from(itemRequests).where(and(
         or(eq(itemRequests.requesterId, userId), ownerItemsSub),
@@ -2027,15 +1861,6 @@ async function runConfirmedReturnPostEffects(context: ReturnRecoveryContext) {
     console.error("Error awarding ShareCoins on return:", coinError);
   }
 
-  const transactionType = request.requestType === "RENT" ? "RENT" : "BORROW";
-  await checkAndAwardReferralBonus(request.requesterId!, request.id, transactionType);
-  if (item.ownerId) {
-    await checkAndAwardReferralBonus(
-      item.ownerId,
-      request.id,
-      transactionType === "RENT" ? "RENT" : "LEND",
-    );
-  }
   await checkAndAwardAchievements(request.requesterId!);
   if (item.ownerId) await checkAndAwardAchievements(item.ownerId);
 }
@@ -2685,9 +2510,9 @@ export function registerRoutes(
   // Security: Apply CSRF protection to all routes except login/register/csrf-token/referrals
   // CSRF protection automatically applies to POST, PUT, DELETE, PATCH (not GET, HEAD, OPTIONS)
   app.use((req, res, next) => {
-    // Skip CSRF for login, register, csrf-token, and referrals endpoints, and for routes only another
+    // Skip CSRF for login, register and csrf-token, and for routes only another
     // server calls (Stripe's webhook has no cookie or token; it is authenticated by its signature).
-    const skipPaths = ['/api/login', '/api/register', '/api/csrf-token', '/api/referrals/generate', '/api/auth/google-reactivate'];
+    const skipPaths = ['/api/login', '/api/register', '/api/csrf-token', '/api/auth/google-reactivate'];
     if (skipPaths.includes(req.path) || isServerToServerPath(req.path)) {
       return next();
     }
@@ -5615,6 +5440,15 @@ Respond with ONLY the category name, nothing else.`
   });
 
   // Chat API endpoints
+  // The invite page behind a shared link (/register?ref=CODE) asks who invited the visitor. Public. Says only the first name and the
+  // initial of the last name, and nothing else about the person.
+  app.get("/api/referrals/invite", inviteLookupLimiter, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const referrer = await findReferrerByCode(req.query.code);
+    if (!referrer) return res.json({ found: false });
+    return res.json({ found: true, inviter: inviterLabel(referrer) });
+  });
+
   app.post("/api/messages", requireEmailVerified, messageLimiter, async (req: any, res) => {
     const body = req.body ?? {};
     const receiverId = Number(body.receiverId);
@@ -5906,7 +5740,7 @@ Respond with ONLY the category name, nothing else.`
         )),
       computeActiveStatusFromDb(targetId, user.lastActiveAt ?? null),
       computeResponseTime(targetId),
-      db.select({ count: sql<number>`count(*)` }).from(referrals).where(and(eq(referrals.referrerId, targetId), eq(referrals.isRewardClaimed, true))),
+      db.select({ count: sql<number>`count(*)` }).from(referrals).where(and(eq(referrals.referrerId, targetId), inArray(referrals.rewardOutcome, COUNTED_OUTCOMES))),
       // Transactions where a late_return tag was left for this user as borrower
       db.select({ transactionId: userReviews.transactionId })
         .from(userReviews)
@@ -7550,7 +7384,7 @@ Respond with ONLY the category name, nothing else.`
           });
         }
         
-        // Coins, trust points, referral bonuses, and achievements are awarded at handoff confirmation
+        // Coins, trust points and achievements are awarded at handoff confirmation
         // (not at acceptance) — see confirm-handoff route below
         if (!measures.awardShareCoins) {
           console.log(`🚫 ShareCoins will not be awarded at handoff due to farming detection (${farmingDetection.riskLevel})`);
@@ -9613,7 +9447,7 @@ Respond with ONLY the category name, nothing else.`
           senderId: ownerId, receiverId: borrowerId, messageType: "system", requestId,
         });
 
-        // The swap is finished: the other requests for its items are declined, then the bonuses, offset, points, referrals, badges.
+        // The swap is finished: the other requests for its items are declined, then the bonuses, offset, points, badges.
         await finishCompletedSwap({
           requestId, ownerId, requesterId: borrowerId!, itemId: request.item_requests.itemId!, itemName: request.items.name,
           swapOfferedItemIds: request.item_requests.swapOfferedItemIds as number[] | null,
@@ -12048,7 +11882,7 @@ Respond with ONLY the category name, nothing else.`
       const [referralCount] = await db
         .select({ count: sql<number>`count(*)` })
         .from(referrals)
-        .where(and(eq(referrals.referrerId, userId), eq(referrals.isRewardClaimed, true)));
+        .where(and(eq(referrals.referrerId, userId), inArray(referrals.rewardOutcome, COUNTED_OUTCOMES)));
 
       // Count urgent requests helped (responded to high urgency wishlists within 24 hours)
       // For now, count if user has lent to requests that came from wishlists
@@ -13374,10 +13208,6 @@ Respond with ONLY the category name, nothing else.`
         console.error("Error awarding rental trust points:", trustError);
       }
 
-      // Check and award referral bonus for both users (first transaction completion)
-      await checkAndAwardReferralBonus(renterId, requestId, 'RENT');
-      if (ownerId) await checkAndAwardReferralBonus(ownerId, requestId, 'RENT');
-
       res.json({
         success: true,
         message: "Rental marked as returned successfully",
@@ -13456,10 +13286,6 @@ Respond with ONLY the category name, nothing else.`
         .update(itemRequests)
         .set({ status: "COMPLETED" })
         .where(eq(itemRequests.id, requestId));
-
-      // Check and award referral bonus for both users (first transaction completion)
-      await checkAndAwardReferralBonus(borrowerId, requestId, 'BORROW');
-      if (ownerId) await checkAndAwardReferralBonus(ownerId, requestId, 'LEND');
 
       res.json({
         success: true,

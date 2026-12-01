@@ -32,11 +32,12 @@ import { TERMS_VERSION, supportEmail, termsAcceptanceRequired } from "./legal-co
 import { csrfProtection } from "./csrf";
 import { backgroundJobs } from "./background-jobs-registry";
 import { isBannedEmail } from "./account-deletion/banned-email";
-import { registerAppleRoutes } from "./apple-routes";
+import { allowedAppRedirect, registerAppleRoutes } from "./apple-routes";
 import { getVerificationForUser, googleEmailIsVerified, verificationRecipient } from "./verification";
 import { EMAIL_ALREADY_REGISTERED_MESSAGE, MIN_PASSWORD_LENGTH, checkSignUpName } from "./sign-up";
 import { emailVerifiedPage } from "./email-verified-page";
 import { VERIFICATION_TOKEN_LIFETIME_MS, resendCooldownRemaining } from "./verification-resend";
+import { REFERRAL_NOT_FOUND_CODE, REFERRAL_NOT_FOUND_MESSAGE, findReferrerByCode } from "./referrals";
 
 // ---------------------------------------------------------------------------
 // Postgres-backed rate-limit store
@@ -868,24 +869,19 @@ export function setupAuth(app: Express) {
         return res.status(403).json({ message: "This email address cannot be used to register." });
       }
 
-      // Check if a referral code was provided
-      const { referralCode, deviceFingerprint } = req.body;
+      // A referral code, if one was typed, must belong to someone: an unknown one is refused, not ignored.
+      const { deviceFingerprint } = req.body;
+      const referralCode = typeof req.body.referralCode === "string" ? req.body.referralCode.trim() : "";
       let referrerId: number | null = null;
       let referrerDeviceFingerprint: string | null = null;
 
       if (referralCode) {
-        // Find the user who owns this referral code
-        const [referrer] = await db
-          .select()
-          .from(users)
-          .where(eq(users.referralCode, referralCode))
-          .limit(1);
-
-        if (referrer) {
-          referrerId = referrer.id;
-          referrerDeviceFingerprint =
-            (referrer as any).deviceFingerprint || null;
+        const referrer = await findReferrerByCode(referralCode);
+        if (!referrer) {
+          return res.status(400).json({ code: REFERRAL_NOT_FOUND_CODE, message: REFERRAL_NOT_FOUND_MESSAGE });
         }
+        referrerId = referrer.id;
+        referrerDeviceFingerprint = referrer.deviceFingerprint || null;
       }
 
       // Generate unique userCode (handle = referralCode = same 6-char code)
@@ -961,7 +957,12 @@ export function setupAuth(app: Express) {
   });
 
   // Google OAuth routes
-  app.get("/api/auth/google", authLimiter, (req, res, next) => {
+  app.get("/api/auth/google", authLimiter, async (req, res, next) => {
+    // A referral code that belongs to nobody is refused before the person is sent to Google; the page (or the app) says so.
+    if (typeof req.query.ref === "string" && req.query.ref.trim() && !(await findReferrerByCode(req.query.ref))) {
+      const appUrl = req.query.platform === "native" ? allowedAppRedirect(req.query.redirect_uri) : null;
+      return res.redirect(appUrl ? `${appUrl}${appUrl.includes("?") ? "&" : "?"}referral=not_found` : "/auth?referral=not_found");
+    }
     console.log("[Google OAuth] /api/auth/google hit");
     console.log(
       "[Google OAuth] Client ID exists:",

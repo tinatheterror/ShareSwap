@@ -611,6 +611,18 @@ export async function ensureOnboardingTutorialColumn() {
   await runMigrationFile(ONBOARDING_TUTORIAL_FILE);
 }
 
+const REFERRAL_REWARDS_FILE = "lib/db/scripts/0046_referral_rewards.sql";
+
+/** referrals.referred_verified_at and reward_outcome (0046): the reward queries read them, so a missing column would fail them; the file is idempotent. */
+export async function ensureReferralRewardColumns() {
+  const { rows } = await pool.query(
+    `SELECT count(*)::int AS present FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'referrals' AND column_name IN ('referred_verified_at', 'reward_outcome')`,
+  );
+  if (rows[0]?.present === 2) return;
+  await runMigrationFile(REFERRAL_REWARDS_FILE);
+}
+
 const POSTAL_AREAS_FILE = "lib/db/scripts/0043_postal_areas_and_user_coordinates.sql";
 const POSTAL_AREAS_SEED_FILE = "lib/db/scripts/0044_postal_areas_seed.sql";
 /** A seeded table has about 1,650 areas; fewer than this means it is missing or was only partly filled. */
@@ -849,6 +861,7 @@ export async function applyStartupMigrations() {
   await ensureJobSwitchesAttributionConstraint();
   await clearLeftoverPausedItems();
   await ensureOnboardingTutorialColumn();
+  await ensureReferralRewardColumns();
   await ensurePostalAreas();
   await repairLocationsToPostalAreas();
   await snapListingsToPostalAreas();

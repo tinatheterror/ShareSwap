@@ -3,6 +3,7 @@ import { db, notifications, reputationActivities, shareCoinsTransactions, users,
 import { cardIsUsable } from "./card-usable";
 import { sendPushToUser } from "./push-notifications";
 import { trustLevelForSqlScore } from "./trust-score-service";
+import { awardReferralIfVerified } from "./referrals";
 
 // Full verification is two halves: an approved ID and a saved card. Neither half earns anything on its own. When the second one is
 // done (in either order) the member gets the Verified badge, +5 ShareCoins, the Trust Score boost and their notifications, once.
@@ -66,6 +67,11 @@ export async function completeVerificationIfReady(userId: number): Promise<Verif
   if (result.rewarded) {
     // After the commit, so a push is never sent for a reward that was rolled back. It no-ops without a token or when the member opted out.
     void sendPushToUser(userId, { title: VERIFIED_TITLE, body: VERIFIED_MESSAGE, data: { screen: "achievements" } }, "sharecoins").catch(() => {});
+  }
+  // A friend who joined with someone's referral code is paid for when they become Verified. Decided once; a failure here never undoes
+  // the verification (the start-up sweep decides any referral left pending).
+  if (result.verified) {
+    await awardReferralIfVerified(userId).catch((error) => console.error(`[referral] could not decide the referral of user ${userId}:`, error));
   }
   return result;
 }

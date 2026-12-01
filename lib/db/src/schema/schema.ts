@@ -768,6 +768,8 @@ export const referrals = pgTable("referrals", {
   firstTransactionId: integer("first_transaction_id"), // ID of the qualifying transaction
   firstTransactionType: text("first_transaction_type"), // 'BORROW', 'RENT', 'SWAP', 'GIFT'
   rewardedAt: timestamp("rewarded_at"), // When the bonus was awarded
+  referredVerifiedAt: timestamp("referred_verified_at"), // When the friend became fully Verified (ID and card): the moment the referral was decided
+  rewardOutcome: text("reward_outcome"), // null: friend not Verified yet. 'paid', 'monthly_cap' (counts, pays nothing), or 'blocked_same_device' / 'blocked_same_card' / 'blocked_self'
   createdAt: timestamp("created_at").defaultNow(),
 });
 

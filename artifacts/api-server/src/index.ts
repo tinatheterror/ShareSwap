@@ -6,6 +6,7 @@ import { initializeSampleGames } from "./init-games";
 import { initializeAchievements } from "./init-achievements";
 import { startRateLimitCleanup } from "./auth";
 import { applyStartupMigrations } from "./startup-migrations";
+import { payPendingReferrals } from "./referrals";
 import { getUncachableStripeClient, logStripeStartup } from "./stripe.server";
 import { cleanupStuckHandoffRequests } from "./stuck-handoff-cleanup";
 import { requireSubscriptionWebhookSecret } from "./subscription-webhook";
@@ -51,6 +52,12 @@ async function start() {
   // Apply idempotent SQL before any route or background worker can access new
   // columns. This also covers deployed instances where drizzle-kit is absent.
   await applyStartupMigrations();
+
+  // Referrals whose friend is already Verified but was never decided (made before the pay-on-Verified rule, or the card check was
+  // unreachable) are decided now. Not awaited: a slow Stripe call must not hold the boot.
+  void payPendingReferrals()
+    .then((counts) => { if (Object.keys(counts).length) logger.info({ counts }, "pending referrals decided"); })
+    .catch((error) => logger.error({ err: error }, "could not decide pending referrals"));
 
   // One line saying whether the in-process timers run in this process, and why.
   logger.info(backgroundJobsBootLine(process.env));

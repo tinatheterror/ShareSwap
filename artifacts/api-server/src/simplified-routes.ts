@@ -540,34 +540,6 @@ export function addSimplifiedRoutes(app: Express) {
     }
   });
 
-  // Referral code generation
-  app.post("/api/referrals/generate", async (req, res) => {
-    if (!req.isAuthenticated()) {
-      return res.sendStatus(401);
-    }
-
-    try {
-      // Generate unique referral code
-      const referralCode = `SHARE${req.user.id}${Date.now().toString().slice(-6)}`;
-
-      // Update user's referral code in database
-      try {
-        await db
-          .update(users)
-          .set({ referralCode })
-          .where(eq(users.id, req.user.id));
-      } catch (dbError) {
-        // If the column doesn't exist yet, just return the generated code
-        console.log("Referral code column not yet created, returning generated code");
-      }
-
-      res.json({ referralCode });
-    } catch (error) {
-      console.error("Error generating referral code:", error);
-      res.status(500).json({ error: "Failed to generate referral code" });
-    }
-  });
-
   // Auto-match endpoint for connecting lenders and borrowers
   app.post("/api/auto-match", async (req, res) => {
     if (!req.isAuthenticated()) {

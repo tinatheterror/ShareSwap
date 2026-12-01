@@ -15,6 +15,7 @@ import {
 } from "./apple-auth";
 import { APPLE_NOTIFICATIONS_PATH, handleAppleNotification, type AppleNotificationOptions } from "./apple-notifications";
 import { appleFullName, resolveAppleUser, storeAppleRefreshToken, type AppleSignInDeps } from "./apple-signin";
+import { REFERRAL_NOT_FOUND_CODE, REFERRAL_NOT_FOUND_MESSAGE, findReferrerByCode } from "./referrals";
 
 const CALLBACK_PATH = "/api/auth/apple/callback";
 
@@ -159,6 +160,9 @@ export function registerAppleRoutes(app: Express, deps: AppleRouteDeps) {
       if (typeof identityToken !== "string" || typeof nonce !== "string" || nonce.length < 16) {
         return res.status(400).json({ message: "Apple sign-in details are missing." });
       }
+      if (typeof ref === "string" && ref.trim() && !(await findReferrerByCode(ref))) {
+        return res.status(400).json({ code: REFERRAL_NOT_FOUND_CODE, message: REFERRAL_NOT_FOUND_MESSAGE });
+      }
       let identity;
       try {
         identity = await verifyAppleIdentityToken(identityToken, { audience: [config.bundleId], expectedNonce: sha256Hex(nonce), keys: appleRuntime.keys });
@@ -183,10 +187,16 @@ export function registerAppleRoutes(app: Express, deps: AppleRouteDeps) {
   });
 
   // Web: send the browser to Apple. The nonce lives in the session and inside the signed state.
-  app.get("/api/auth/apple/start", deps.authLimiter, (req, res, next) => {
+  app.get("/api/auth/apple/start", deps.authLimiter, async (req, res, next) => {
     const config = appleSignInConfig();
     if (!config) {
       res.redirect("/auth?apple=unavailable");
+      return;
+    }
+    // A referral code that belongs to nobody is refused before the person is sent to Apple; the page (or the app) says so.
+    if (typeof req.query.ref === "string" && req.query.ref.trim() && !(await findReferrerByCode(req.query.ref))) {
+      const appUrl = allowedAppRedirect(req.query.platform === "native" ? req.query.redirect_uri : null);
+      res.redirect(appUrl ? withParams(appUrl, "referral=not_found") : "/auth?referral=not_found");
       return;
     }
     const nonce = randomBytes(24).toString("base64url");

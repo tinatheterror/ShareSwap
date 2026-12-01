@@ -39,6 +39,7 @@ import { reportLimiter } from "../report-limit";
 import { moderationEmail } from "../moderation-config";
 import { announceReport, sweepAdminAlerts } from "../moderation-alerts";
 import { MAX_MESSAGE_LENGTH, messageLimiter } from "../message-limit";
+import { unverifiedWishlistLimiter } from "../wishlist-limit";
 import { rejectDisallowedText } from "../content-policy";
 import { TERMS_VERSION } from "../legal-config";
 import { publicUserGuard } from "../public-user-guard";
@@ -1147,6 +1148,14 @@ async function requireEmailVerified(req: any, res: any, next: any) {
   }
 
   req.verificationLevel = verification;
+  next();
+}
+
+/** A signed-in member, verified or not. For the few actions an unverified email may still do (see requireEmailVerified for the rest). */
+function requireSignedInAnyEmail(req: any, res: any, next: any) {
+  if (!req.isAuthenticated() || !req.user) {
+    return res.status(401).json({ error: "Please sign in to continue" });
+  }
   next();
 }
 
@@ -4959,7 +4968,7 @@ Respond with ONLY the category name, nothing else.`
   });
 
   // Create wishlist from an existing item (looks up name/category server-side)
-  app.post("/api/wishlists/from-item", requireEmailVerified, csrfProtection, async (req: any, res) => {
+  app.post("/api/wishlists/from-item", requireSignedInAnyEmail, csrfProtection, unverifiedWishlistLimiter, async (req: any, res) => {
     try {
       const { itemId } = req.body;
       if (!itemId) return res.status(400).json({ error: "itemId is required" });
@@ -4985,7 +4994,7 @@ Respond with ONLY the category name, nothing else.`
   });
 
   // Create wishlist item
-  app.post("/api/wishlists", requireEmailVerified, async (req: any, res) => {
+  app.post("/api/wishlists", requireSignedInAnyEmail, unverifiedWishlistLimiter, async (req: any, res) => {
     try {
       const { itemName, description, category, needType, maxShareCoinPrice, maxDollarPrice, preferredLocation, neededDate, returnDate, urgency, isPrivate } = req.body;
 
@@ -5020,7 +5029,7 @@ Respond with ONLY the category name, nothing else.`
   });
 
   // Update wishlist item
-  app.patch("/api/wishlists/:id", requireEmailVerified, async (req: any, res) => {
+  app.patch("/api/wishlists/:id", requireSignedInAnyEmail, unverifiedWishlistLimiter, async (req: any, res) => {
     try {
       const wishlistId = parseInt(req.params.id);
       if (isNaN(wishlistId)) {

@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/context/AuthContext";
 import { apiGet } from "@/lib/api";
+import { useGamesAvailable } from "@/hooks/useGamesAvailable";
 
 interface User {
   shareCoins?: number | string | null;
@@ -36,6 +37,8 @@ export default function ShareCoinWalletScreen() {
   });
 
   const balance = Math.round(Number((freshUser ?? user)?.shareCoins ?? 0));
+  // Play Games is hidden while no sponsored game is active, and comes back by itself when one is.
+  const { available: gamesAvailable } = useGamesAvailable(!!user);
 
   function Row({
     Icon,
@@ -90,8 +93,12 @@ export default function ShareCoinWalletScreen() {
 
         {/* Bottom group */}
         <View style={[styles.group, { borderColor: colors.border }]}>
-          <Row Icon={Gamepad2} label="Play Games" route="/games" />
-          <View style={[styles.separator, { backgroundColor: colors.border }]} />
+          {gamesAvailable ? (
+            <>
+              <Row Icon={Gamepad2} label="Play Games" route="/games" />
+              <View style={[styles.separator, { backgroundColor: colors.border }]} />
+            </>
+          ) : null}
           <Row Icon={Users} label="Invite Friends" route="/referrals" />
           <View style={[styles.separator, { backgroundColor: colors.border }]} />
           <Row Icon={HeartHandshake} label="Help Neighbours" route="/(tabs)/wishlist" />

@@ -1,5 +1,6 @@
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Coins, X, Gamepad2, Users } from "lucide-react";
+import { useGamesAvailable } from "@/hooks/use-games-available";
 import { HeartPeopleIcon } from "@/components/ui/heart-people-icon";
 import { useLocation } from "wouter";
 
@@ -24,6 +25,8 @@ export function InsufficientShareCoinsModal({
 }: Props) {
   const [, navigate] = useLocation();
   const shortfall = Math.max(0, required - currentBalance);
+  // Play games is offered only while a sponsored game is active.
+  const { available: gamesAvailable } = useGamesAvailable(isOpen);
 
   const earnRoutes = [
     {
@@ -32,12 +35,14 @@ export function InsufficientShareCoinsModal({
       sub: "Get coins instantly when they join",
       action: () => { onClose(); navigate("/referrals"); },
     },
-    {
-      icon: Gamepad2,
-      label: "Play games",
-      sub: "Earn coins in minutes",
-      action: () => { onClose(); navigate("/games"); },
-    },
+    ...(gamesAvailable
+      ? [{
+          icon: Gamepad2,
+          label: "Play games",
+          sub: "Earn coins in minutes",
+          action: () => { onClose(); navigate("/games"); },
+        }]
+      : []),
     {
       icon: HeartPeopleIcon,
       label: "Help neighbours",

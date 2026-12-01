@@ -15,12 +15,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Link, useLocation } from "wouter";
-import { Coins, Gamepad2, Trophy, Heart, Users, Package, Bell, HandHeart, HelpCircle, Menu, Home, User, LogOut, Mail, MessageSquareText, ChevronRight, Star, TrendingUp, ShieldAlert, DollarSign, Unlock, Flag, Truck, Gift, AlertTriangle, Clock, AlertCircle, ShieldCheck, ArrowLeftRight, UserCheck, CreditCard, Undo2, Scale } from "lucide-react";
+import { Coins, Trophy, Heart, Users, Package, Bell, HandHeart, HelpCircle, Menu, Home, User, LogOut, Mail, MessageSquareText, ChevronRight, Star, TrendingUp, ShieldAlert, DollarSign, Unlock, Flag, Truck, Gift, AlertTriangle, Clock, AlertCircle, ShieldCheck, ArrowLeftRight, UserCheck, CreditCard, Undo2, Scale } from "lucide-react";
 import { HeartPeopleIcon } from "@/components/ui/heart-people-icon";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect, useRef } from "react";
 import { apiRequest } from "@/lib/queryClient";
 import { useResendVerification } from "@/hooks/use-resend-verification";
+import { GamesDropdownItem, GamesMobileMenuItem } from "@/components/games-entry";
 import { WishlistFulfillmentPopup } from "@/components/wishlist-fulfillment-popup";
 import { useUserJot } from "@/hooks/use-userjot";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
@@ -387,12 +388,7 @@ export function Navbar() {
                         </Link>
                         <DropdownMenuSeparator />
                         <h6 className="px-2 py-1.5 text-sm font-semibold text-primary">Earn More ShareCoins</h6>
-                        <Link href="/games">
-                          <DropdownMenuItem className="cursor-pointer hover:text-primary">
-                            <Gamepad2 className="mr-2 h-4 w-4" />
-                            <span>Play Games</span>
-                          </DropdownMenuItem>
-                        </Link>
+                        <GamesDropdownItem />
                         <Link href="/referrals">
                           <DropdownMenuItem className="cursor-pointer hover:text-primary">
                             <Users className="mr-2 h-4 w-4" />
@@ -522,12 +518,7 @@ export function Navbar() {
                     <div className="border-t pt-4">
                       <h6 className="px-3 pb-2 text-sm font-semibold text-primary">Earn More ShareCoins</h6>
                       <div className="flex flex-col gap-1">
-                        <Link href="/games" onClick={() => setMobileWalletOpen(false)}>
-                          <Button variant="ghost" className="w-full justify-start gap-3">
-                            <Gamepad2 className="h-5 w-5" />
-                            Play Games
-                          </Button>
-                        </Link>
+                        <GamesMobileMenuItem onNavigate={() => setMobileWalletOpen(false)} />
                         <Link href="/referrals" onClick={() => setMobileWalletOpen(false)}>
                           <Button variant="ghost" className="w-full justify-start gap-3">
                             <Users className="h-5 w-5" />

@@ -107,3 +107,18 @@ The condition-verification feature is retired (`condition-verification-retired.t
 2. Show the Games tab and the wallet entry on mobile again.
 3. Put games back in the mobile ShareCoins step text, and keep the web wording in step with it (both come from the one shared file). The tests that pin the exact tour wording (`onboarding-content.test.ts`, `OnboardingTour.test.tsx`) change with it.
 4. Until then, if games stay hidden at launch, take the games sentence out of the web step so the tour does not mention something members cannot find.
+
+## Deferred deep linking for referral codes (e.g. Branch)
+
+**Problem.** A shared referral link opens the invite page (`/register?ref=CODE`), which shows the code and sends the visitor to the App Store or Google Play. Once the app is installed the code is gone: the store install does not carry it, so the friend has to remember or copy the code and type it at sign-up. If the app is already installed, **Open in app** (`shareswap://register?ref=CODE`) fills it in, but nothing does for a fresh install.
+
+**What deferred deep linking does.** A link service (Branch is the usual choice; Firebase Dynamic Links is shut down, and AppsFlyer OneLink and Adjust do the same) keeps the code through the store install and hands it to the app the first time it opens. The referral code field is then already filled in, with no copying.
+
+**Plan**
+1. Pick the service and create the account. Check the price at the volume we expect, and what it reports about people (it is another place personal data goes: update the Privacy Policy and the App Store and Play data-safety answers).
+2. Make the shared link a Branch link that carries `ref=CODE`, with the invite page (`/register?ref=CODE`) as the fallback for desktop and for a visitor who cannot be matched. Keep the invite page: it is also the page people see on a computer.
+3. In the app (`expo-router`, `app/register.tsx`): add the Branch SDK (a new native build, not an over-the-air update), read the install parameters at first launch, and put the code in the referral field, the same way `shareswap://register?ref=CODE` does today. Social sign-in already sends the field's code, so Apple and Google sign-up carry it too.
+4. Matching is approximate on iOS without the clipboard or a probabilistic match, so keep the visible code and Copy button on the invite page as the fallback, and keep the "Referral code not found" message for a mistyped code.
+5. Tests: the code arrives at first launch and fills the field; an unknown or already-used code is handled; a returning user (not a first launch) is not changed.
+
+**Needs from you.** The service account and key, the universal-link setup in the entry above (Apple Team ID and Android SHA-256), and the real App Store and Google Play addresses (the invite page uses placeholders until the app is live).

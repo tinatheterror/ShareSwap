@@ -264,8 +264,8 @@ test("a Google account whose email Google did not verify can still verify throug
   assert.deepEqual(before.missing, ["email", "id", "card"]);
 
   const link = await clients.google.request(`/api/auth/verify-email?token=token-${UNIQUE}`, { redirect: "manual" });
-  assert.equal(link.status, 302);
-  assert.match(link.headers.get("location") ?? "", /verified=true/);
+  assert.equal(link.status, 200);
+  assert.match(await link.text(), /Email verified/);
 
   const after = await currentUser(clients.google);
   assert.deepEqual(flags(after), [true, true, true, false, false]);

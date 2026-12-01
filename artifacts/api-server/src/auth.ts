@@ -34,6 +34,9 @@ import { backgroundJobs } from "./background-jobs-registry";
 import { isBannedEmail } from "./account-deletion/banned-email";
 import { registerAppleRoutes } from "./apple-routes";
 import { getVerificationForUser, googleEmailIsVerified, verificationRecipient } from "./verification";
+import { EMAIL_ALREADY_REGISTERED_MESSAGE, MIN_PASSWORD_LENGTH, checkSignUpName } from "./sign-up";
+import { emailVerifiedPage } from "./email-verified-page";
+import { VERIFICATION_TOKEN_LIFETIME_MS, resendCooldownRemaining } from "./verification-resend";
 
 // ---------------------------------------------------------------------------
 // Postgres-backed rate-limit store
@@ -832,8 +835,6 @@ export function setupAuth(app: Express) {
         return res.status(400).json({ message: error.toString() });
       }
 
-      if (rejectDisallowedText(res, { fullName: req.body.fullName })) return;
-
       // Creating an account means agreeing to the Terms and Community Guidelines, which say objectionable content and
       // abusive users are not tolerated. The box must be ticked; the server records when and which version.
       if (req.body.acceptedTerms !== true) {
@@ -848,9 +849,19 @@ export function setupAuth(app: Express) {
       const ageCheck = checkAgeEligibility({ dateOfBirth: req.body.dateOfBirth, region: req.body.region });
       if (!ageCheck.ok) return res.status(ageCheck.reason === "underage" ? 403 : 400).json(ageErrorResponse(ageCheck));
 
+      // The password is the only way back into an email account, so it must be a real one (8 or more characters).
+      if (typeof result.data.password !== "string" || result.data.password.length < MIN_PASSWORD_LENGTH) {
+        return res.status(400).json({ code: "PASSWORD_TOO_SHORT", message: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.` });
+      }
+
+      // A first and a last name, both required. They are stored as one full name; other members only ever see "Tina L."
+      const nameCheck = checkSignUpName(req.body.firstName, req.body.lastName);
+      if (!nameCheck.ok) return res.status(400).json({ code: nameCheck.code, message: nameCheck.message });
+      if (rejectDisallowedText(res, { firstName: nameCheck.firstName, lastName: nameCheck.lastName })) return;
+
       const [existingUser] = await getUserByUsername(result.data.username);
       if (existingUser) {
-        return res.status(400).json({ message: "Username already exists" });
+        return res.status(409).json({ code: "EMAIL_ALREADY_REGISTERED", message: EMAIL_ALREADY_REGISTERED_MESSAGE });
       }
 
       if (await isBannedEmail(result.data.username)) {
@@ -879,16 +890,9 @@ export function setupAuth(app: Express) {
 
       // Generate unique userCode (handle = referralCode = same 6-char code)
       const emailUsername = result.data.username; // username is email in our system
-      const submittedName = (req.body.fullName || "").trim();
-      const displayName = submittedName
-        ? generateDisplayName(undefined, submittedName) // treat submitted name like a Google display name
-        : generateDisplayName(emailUsername);
-      const firstLetter = submittedName
-        ? submittedName.replace(/[^a-zA-Z]/g, "").charAt(0)
-        : emailUsername
-            .split("@")[0]
-            ?.replace(/[^a-zA-Z]/g, "")
-            .charAt(0);
+      const submittedName = nameCheck.fullName;
+      const displayName = nameCheck.displayName;
+      const firstLetter = submittedName.replace(/[^a-zA-Z]/g, "").charAt(0);
       const userCode = await generateUserCode(firstLetter);
 
       // Generate email verification token
@@ -1161,6 +1165,13 @@ export function setupAuth(app: Express) {
     login: (req, user) => new Promise<void>((resolve, reject) => req.login(user as any, (err) => (err ? reject(err) : resolve()))),
   });
 
+  // The link in the email ends here for everyone: "Email verified", with Open the app and Continue on web.
+  const sendEmailVerifiedPage = (res: Response, signedIn: boolean) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    return res.send(emailVerifiedPage({ signedIn }));
+  };
+
   // Email verification endpoint
   app.get("/api/auth/verify-email", async (req, res) => {
     try {
@@ -1287,10 +1298,10 @@ export function setupAuth(app: Express) {
               loginErr,
             );
           }
-          return res.redirect("/?verified=true");
+          return sendEmailVerifiedPage(res, true);
         });
       } else {
-        return res.redirect("/?verified=true");
+        return sendEmailVerifiedPage(res, false);
       }
     } catch (error) {
       console.error("[Auth] Email verification error:", error);
@@ -1316,10 +1327,26 @@ export function setupAuth(app: Express) {
         return res.status(400).json({ message: "No email address on file to verify" });
       }
 
+      // At most one email a minute. Read the stored expiry (the session copy can be stale): it is 24 hours after the last send.
+      const [stored] = await db
+        .select({ expires: users.emailVerificationExpires })
+        .from(users)
+        .where(eq(users.id, user.id))
+        .limit(1);
+      const wait = resendCooldownRemaining(stored?.expires);
+      if (wait > 0) {
+        res.setHeader("Retry-After", String(wait));
+        return res.status(429).json({
+          code: "VERIFICATION_RESEND_COOLDOWN",
+          message: `We just sent you an email. You can ask for another in ${wait} second${wait === 1 ? "" : "s"}.`,
+          retryAfterSeconds: wait,
+        });
+      }
+
       // Generate new token
       const emailVerificationToken = generateEmailVerificationToken();
       const emailVerificationExpires = new Date(
-        Date.now() + 24 * 60 * 60 * 1000,
+        Date.now() + VERIFICATION_TOKEN_LIFETIME_MS,
       );
 
       await db

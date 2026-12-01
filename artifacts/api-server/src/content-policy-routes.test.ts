@@ -122,11 +122,14 @@ test("the note on a request and on a counter-offer are checked", async () => {
   await refused(await client.post("/api/requests/1/counter-proposal", { counterNote: BAD }), "counterNote");
 });
 
-test("sign-up refuses a name that is not allowed, before it looks at anything else", async () => {
+test("sign-up refuses a name that is not allowed, and stores no account", async () => {
   await pool.query("DELETE FROM rate_limit_store WHERE key LIKE 'auth:%'");
   const client = new Client(baseUrl);
-  const response = await client.post("/api/register", { username: `${UNIQUE}-reg@example.com`, password: PASSWORD, fullName: "sh1t head" });
-  await refused(response, "fullName");
+  const response = await client.post("/api/register", {
+    username: `${UNIQUE}-reg@example.com`, password: PASSWORD, firstName: "sh1t", lastName: "head",
+    acceptedTerms: true, dateOfBirth: "1990-05-05", region: "CA-ON",
+  });
+  await refused(response, "firstName");
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM users WHERE username = $1", [`${UNIQUE}-reg@example.com`])).rows[0].n, 0);
 });
 

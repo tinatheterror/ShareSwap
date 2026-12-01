@@ -94,7 +94,7 @@ test("sign-up needs the box ticked, and records when and which version", async (
 
   await clearLimiter();
   const before = Date.now();
-  const ok = await new Client(baseUrl).post("/api/register", { username, password: PASSWORD, acceptedTerms: true, dateOfBirth: "1990-05-05", region: "CA-ON" });
+  const ok = await new Client(baseUrl).post("/api/register", { username, password: PASSWORD, firstName: "Tina", lastName: "Lee", acceptedTerms: true, dateOfBirth: "1990-05-05", region: "CA-ON" });
   assert.equal(ok.status, 201);
   const [created] = await db.select().from(users).where(eq(users.username, username));
   assert.equal(created.termsVersion, TERMS_VERSION);

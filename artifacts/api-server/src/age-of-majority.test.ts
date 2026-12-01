@@ -102,7 +102,7 @@ test("ageConfirmationRequired: needs both the date and a known place", () => {
 
 test("sign-up needs a date of birth and a place, refuses someone under the age of majority there, and stores the place but not the birth date", async () => {
   const username = `${UNIQUE}-new@example.com`;
-  const base = { username, password: PASSWORD, acceptedTerms: true };
+  const base = { username, password: PASSWORD, acceptedTerms: true, firstName: "Tina", lastName: "Lee" };
   const count = async () => (await pool.query("SELECT count(*)::int AS n FROM users WHERE username = $1", [username])).rows[0].n;
 
   await clearLimiter();

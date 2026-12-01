@@ -110,7 +110,7 @@ The condition-verification feature is retired (`condition-verification-retired.t
 
 ## Deferred deep linking for referral codes (e.g. Branch)
 
-**Problem.** A shared referral link opens the invite page (`/register?ref=CODE`), which shows the code and sends the visitor to the App Store or Google Play. Once the app is installed the code is gone: the store install does not carry it, so the friend has to remember or copy the code and type it at sign-up. If the app is already installed, **Open in app** (`shareswap://register?ref=CODE`) fills it in, but nothing does for a fresh install.
+**Problem.** A shared referral link opens the invite page (`/register?ref=CODE`), which shows the code and sends the visitor to the App Store or Google Play. Once the app is installed the code is gone: the store install does not carry it, so the friend has to remember or copy the code and type it at sign-up. If the app is already installed, **Already have the app? Open it** (`shareswap://register?ref=CODE`) fills it in, but nothing does for a fresh install.
 
 **What deferred deep linking does.** A link service (Branch is the usual choice; Firebase Dynamic Links is shut down, and AppsFlyer OneLink and Adjust do the same) keeps the code through the store install and hands it to the app the first time it opens. The referral code field is then already filled in, with no copying.
 

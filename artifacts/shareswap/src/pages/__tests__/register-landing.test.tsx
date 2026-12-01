@@ -70,7 +70,7 @@ describe("the invite landing page for /register?ref=CODE", () => {
     await screen.findByText("Tina L. invited you to ShareSwap");
     expect(screen.getByRole("link", { name: /App Store/ }).getAttribute("href")).toBe(APP_STORE_URL);
     expect(screen.getByRole("link", { name: /Google Play/ }).getAttribute("href")).toBe(PLAY_STORE_URL);
-    expect(screen.getByRole("link", { name: /Open in app/ }).getAttribute("href")).toBe("shareswap://register?ref=ABC123");
+    expect(screen.getByRole("link", { name: "Already have the app? Open it" }).getAttribute("href")).toBe("shareswap://register?ref=ABC123");
     expect(screen.getByRole("link", { name: /Continue on the web/ }).getAttribute("href")).toBe("/auth?ref=ABC123");
   });
 
@@ -83,7 +83,7 @@ describe("the invite landing page for /register?ref=CODE", () => {
     expect(screen.queryByText(/invited you/)).toBeNull();
     expect(screen.queryByTestId("landing-code")).toBeNull();
     expect(screen.queryByText(/Enter the code/)).toBeNull();
-    expect(screen.getByRole("link", { name: /Open in app/ }).getAttribute("href")).toBe("shareswap://register");
+    expect(screen.getByRole("link", { name: "Already have the app? Open it" }).getAttribute("href")).toBe("shareswap://register");
     expect(screen.getByRole("link", { name: /App Store/ })).toBeTruthy();
   });
 

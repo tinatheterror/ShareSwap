@@ -70,7 +70,7 @@ export default function RegisterLandingPage() {
             <Button asChild variant="outline" className="w-full h-11">
               <a href={openInAppUrl(invite ? code : null)}>
                 <Smartphone className="h-4 w-4 mr-2" />
-                Open in app
+                Already have the app? Open it
               </a>
             </Button>
           </div>

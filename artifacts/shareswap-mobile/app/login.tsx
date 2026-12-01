@@ -1,12 +1,8 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Feather } from "@expo/vector-icons";
-import * as Linking from "expo-linking";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import * as WebBrowser from "expo-web-browser";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -20,22 +16,17 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
-import { BASE_URL, apiRequest } from "@/lib/api";
-import { LAST_AUTH_METHOD_KEY } from "@/context/AuthContext";
-import { registerPushToken } from "@/hooks/usePushNotifications";
 import { resumeDestination } from "@/lib/sessionNavigation";
 import { ApiEnvironmentLabel } from "@/components/ApiEnvironmentLabel";
-import { AppleSignInButton } from "@/components/AppleSignInButton";
-import { GoogleLogo } from "@/components/ProviderLogos";
-import { APPLE_USER_KEY, AppleSignInCancelled, appleSignInAvailable, requestAppleCredential } from "@/lib/appleSignIn";
-import { parseAppleRedirect, parseGoogleRedirect } from "@/lib/appleRedirect";
+import { SocialSignInButtons } from "@/components/SocialSignInButtons";
+import { useSocialSignIn } from "@/hooks/useSocialSignIn";
 
 export default function LoginScreen() {
   const colors = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { user, login, setUserData } = useAuth();
-  const params = useLocalSearchParams<{ session_expired?: string; returnTo?: string; returnUserId?: string }>();
+  const { user, login } = useAuth();
+  const params = useLocalSearchParams<{ session_expired?: string; returnTo?: string; returnUserId?: string; email?: string }>();
 
   useEffect(() => {
     if (user) router.replace(resumeDestination(params.returnTo, params.returnUserId, user.id) as never);
@@ -43,36 +34,16 @@ export default function LoginScreen() {
 
   const sessionExpired = params.session_expired === "1";
 
-  const [showEmailForm, setShowEmailForm] = useState(false);
-  const [username, setUsername] = useState("");
+  // Arriving from sign-up with an address that already has an account: the email form is open with the address filled in.
+  const [showEmailForm, setShowEmailForm] = useState(!!params.email);
+  const [username, setUsername] = useState(params.email ?? "");
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showReferral, setShowReferral] = useState(false);
   const [referralCode, setReferralCode] = useState("");
-  const [lastAuthMethod, setLastAuthMethod] = useState<"google" | "apple" | "email" | null>(null);
-  // Sign in with Apple: Apple's sheet on iOS (when the device supports it); the browser redirect flow on Android and the web.
-  const [appleAvailable, setAppleAvailable] = useState(Platform.OS !== "ios");
-
-  // Read the previously used sign-in method so we can highlight it.
-  useEffect(() => {
-    AsyncStorage.getItem(LAST_AUTH_METHOD_KEY)
-      .then((val) => {
-        if (val === "google" || val === "apple" || val === "email") setLastAuthMethod(val);
-      })
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    appleSignInAvailable().then((ok) => {
-      if (active && ok) setAppleAvailable(true);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const social = useSocialSignIn(referralCode);
 
   async function handleLogin() {
     if (!username.trim() || !password.trim()) {
@@ -89,150 +60,6 @@ export default function LoginScreen() {
       setLoginError(msg);
     } finally {
       setLoading(false);
-    }
-  }
-
-  /** Apple (or Google) confirmed an account that is deactivated: ask, then redeem the token to bring it back. */
-  async function offerReactivation(token: string): Promise<boolean> {
-    const confirmed = await new Promise<boolean>((resolve) =>
-      Alert.alert(
-        "Account deactivated",
-        "Your account is deactivated and your listings are hidden. Reactivate it now?",
-        [
-          { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-          { text: "Reactivate", onPress: () => resolve(true) },
-        ],
-        { cancelable: true, onDismiss: () => resolve(false) },
-      ),
-    );
-    if (!confirmed) return false;
-    const resp = await apiRequest("POST", "/api/auth/oauth-reactivate", { token });
-    const reactivated = await resp.json();
-    if (!reactivated?.user?.id) throw new Error("Unable to reactivate your account. Please try again.");
-    setUserData(reactivated.user);
-    return true;
-  }
-
-  async function handleAppleLogin() {
-    if (Platform.OS === "web") {
-      window.location.href = `${BASE_URL}/api/auth/apple/start`;
-      return;
-    }
-    setLoading(true);
-    try {
-      let signedIn: boolean;
-      let appleUser: string | null = null;
-      if (Platform.OS === "ios") {
-        const { appleUser: credentialUser, ...payload } = await requestAppleCredential();
-        appleUser = credentialUser;
-        const resp = await apiRequest("POST", "/api/auth/apple/native", payload);
-        const body = await resp.json();
-        if (body?.reactivate && typeof body.token === "string") {
-          signedIn = await offerReactivation(body.token);
-        } else if (body?.id) {
-          setUserData(body);
-          signedIn = true;
-        } else {
-          throw new Error("Unable to verify your sign-in. Please try again.");
-        }
-      } else {
-        // Android has no native Apple sheet: the server's redirect flow runs in the system browser and returns here.
-        const redirectUri = Linking.createURL("/");
-        const ref = referralCode.trim() ? `&ref=${encodeURIComponent(referralCode.trim())}` : "";
-        const startUrl = `${BASE_URL}/api/auth/apple/start?platform=native&redirect_uri=${encodeURIComponent(redirectUri)}${ref}`;
-        const result = await WebBrowser.openAuthSessionAsync(startUrl, redirectUri);
-        if (result.type !== "success") return;
-        const outcome = parseAppleRedirect(result.url);
-        if (outcome.kind === "cancelled") return;
-        if (outcome.kind === "error") throw new Error(outcome.message);
-        if (outcome.kind === "reactivate") {
-          signedIn = await offerReactivation(outcome.token);
-        } else {
-          const resp = await apiRequest("POST", "/api/auth/exchange-token", { token: outcome.token });
-          const userData = await resp.json();
-          if (!userData?.id) throw new Error("Unable to verify your sign-in. Please try again.");
-          setUserData(userData);
-          signedIn = true;
-        }
-      }
-      if (!signedIn) return;
-      await AsyncStorage.setItem(LAST_AUTH_METHOD_KEY, "apple");
-      if (appleUser) await AsyncStorage.setItem(APPLE_USER_KEY, appleUser);
-      registerPushToken().catch(() => {});
-    } catch (err: unknown) {
-      if (err instanceof AppleSignInCancelled) return;
-      const msg = err instanceof Error ? err.message : "Apple sign-in failed.";
-      Alert.alert("Sign-in failed", msg);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleGoogleLogin() {
-    if (Platform.OS === "web") {
-      window.location.href = `${BASE_URL}/api/auth/google`;
-    } else {
-      const redirectUri = Linking.createURL("/");
-      const googleUrl = `${BASE_URL}/api/auth/google?platform=native&redirect_uri=${encodeURIComponent(redirectUri)}`;
-      setLoading(true);
-      try {
-        const result = await WebBrowser.openAuthSessionAsync(googleUrl, redirectUri);
-        if (result.type === "success") {
-          // The server encodes a one-time token in the deep-link URL because
-          // the OAuth session cookie lives in the in-app browser's isolated
-          // cookie jar and never reaches the native app's fetch credential
-          // store.  We extract the token and exchange it via a normal fetch
-          // call so the session cookie is set in the right jar.
-          const url = result.url;
-          const redirect = parseGoogleRedirect(url);
-          if (redirect.reactivate && redirect.token) {
-            // Google confirmed the account, but it is deactivated: offer to bring it back.
-            const reactivateToken = redirect.token;
-            const confirmed = await new Promise<boolean>((resolve) =>
-              Alert.alert(
-                "Account deactivated",
-                "Your account is deactivated and your listings are hidden. Reactivate it now?",
-                [
-                  { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-                  { text: "Reactivate", onPress: () => resolve(true) },
-                ],
-                { cancelable: true, onDismiss: () => resolve(false) },
-              ),
-            );
-            if (!confirmed) return;
-            const resp = await apiRequest("POST", "/api/auth/google-reactivate", { token: reactivateToken });
-            const reactivated = await resp.json();
-            if (!reactivated?.user?.id) throw new Error("Unable to reactivate your account. Please try again.");
-            setUserData(reactivated.user);
-          } else if (redirect.token) {
-            // Exchange the one-time token for a session cookie via a regular
-            // native fetch call. The response body is the user object — we set
-            // it directly so the app knows the user is logged in before
-            // navigating (avoids a race where refetchUser sees 401 while the
-            // cookie is still propagating through the native cookie jar).
-            const resp = await apiRequest("POST", "/api/auth/exchange-token", {
-              token: redirect.token,
-            });
-            const userData = await resp.json();
-            if (userData?.id) {
-              setUserData(userData);
-            } else {
-              throw new Error("Unable to verify your sign-in. Please try again.");
-            }
-          } else {
-            throw new Error("Unable to verify your sign-in. Please try again.");
-          }
-          await AsyncStorage.setItem(LAST_AUTH_METHOD_KEY, "google");
-          // Register push token after Google OAuth — mirrors what login() and
-          // register() do so no auth path is left uncovered.
-          registerPushToken().catch(() => {});
-        }
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "Google sign-in failed.";
-        Alert.alert("Sign-in failed", msg);
-      } finally {
-        setLoading(false);
-      }
     }
   }
 
@@ -271,35 +98,13 @@ export default function LoginScreen() {
             Sign in and discover a world of shared resources
           </Text>
 
-          {appleAvailable && (
-            <View style={styles.appleRow}>
-              <AppleSignInButton onPress={handleAppleLogin} disabled={loading} />
-              {lastAuthMethod === "apple" && (
-                <View pointerEvents="none" style={[styles.lastUsedBadge, styles.appleBadge]}>
-                  <Text style={styles.lastUsedBadgeText}>Last used</Text>
-                </View>
-              )}
-            </View>
-          )}
-
-          <Pressable
-            style={({ pressed }) => [
-              styles.googleBtn,
-              { backgroundColor: "#ffffff", opacity: pressed ? 0.88 : 1 },
-              lastAuthMethod === "google" && styles.googleBtnHighlighted,
-            ]}
-            onPress={handleGoogleLogin}
-          >
-            <GoogleLogo size={20} />
-            <Text style={[styles.googleBtnText, { color: "#000000" }]}>
-              Continue with Google
-            </Text>
-            {lastAuthMethod === "google" && (
-              <View style={styles.lastUsedBadge}>
-                <Text style={styles.lastUsedBadgeText}>Last used</Text>
-              </View>
-            )}
-          </Pressable>
+          <SocialSignInButtons
+            appleAvailable={social.appleAvailable}
+            lastAuthMethod={social.lastAuthMethod}
+            disabled={loading || social.loading}
+            onApple={social.handleAppleLogin}
+            onGoogle={social.handleGoogleLogin}
+          />
 
           {!showEmailForm ? (
             <Pressable onPress={() => setShowEmailForm(true)}>
@@ -482,40 +287,6 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_500Medium",
     color: "#ea580c",
     flex: 1,
-  },
-  appleRow: { marginBottom: 12, width: "100%" },
-  appleBadge: { position: "absolute", right: 12, top: 14 },
-  googleBtn: {
-    borderWidth: 1,
-    borderColor: "#000000",
-    borderRadius: 12,
-    height: 48,
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 8,
-  },
-  googleBtnHighlighted: {
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 6,
-    elevation: 4,
-  },
-  googleBtnText: {
-    fontSize: 16,
-    fontFamily: "Inter_600SemiBold",
-  },
-  lastUsedBadge: {
-    backgroundColor: "#0DCEA1",
-    borderRadius: 8,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-  },
-  lastUsedBadgeText: {
-    fontSize: 11,
-    fontFamily: "Inter_500Medium",
-    color: "#002319",
   },
   emailLink: {
     fontSize: 15,

@@ -1,5 +1,6 @@
 import Constants from "expo-constants";
 import { friendlyMessage, isNetworkFailure, networkError, parseErrorBody } from "./friendlyError";
+import { EMAIL_NOT_VERIFIED_CODE, handleEmailNotVerified } from "./emailNotVerified";
 
 const API_DOMAIN = process.env.EXPO_PUBLIC_DOMAIN?.trim();
 if (!API_DOMAIN) {
@@ -115,6 +116,11 @@ async function throwIfNotOk(res: Response) {
     // The server's body must not overwrite the friendly text.
     err.message = msg;
     if (err.code === "TERMS_ACCEPTANCE_REQUIRED" || err.code === "AGE_CONFIRMATION_REQUIRED") termsListeners.forEach((listener) => listener());
+    // The email is not verified yet: one sheet explains it, so the screen that asked must not also pop its own alert.
+    if (err.code === EMAIL_NOT_VERIFIED_CODE) {
+      err.handled = true;
+      handleEmailNotVerified(msg);
+    }
     throw err;
   }
 }

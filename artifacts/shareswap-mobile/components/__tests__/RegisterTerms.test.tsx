@@ -12,6 +12,14 @@ jest.mock("@/hooks/useColors", () => ({
   }),
 }));
 jest.mock("@/context/AuthContext", () => ({ useAuth: () => ({ register: mockRegister }) }));
+jest.mock("@/hooks/useSocialSignIn", () => ({
+  useSocialSignIn: () => ({ loading: false, appleAvailable: true, lastAuthMethod: null, handleAppleLogin: jest.fn(), handleGoogleLogin: jest.fn() }),
+}));
+jest.mock("@/components/AppleSignInButton", () => {
+  const { Pressable, Text } = require("react-native");
+  const mockReact = require("react");
+  return { AppleSignInButton: () => mockReact.createElement(Pressable, { testID: "apple-button" }, mockReact.createElement(Text, null, "Continue with Apple")) };
+});
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: mockReplace }),
   useLocalSearchParams: () => ({}),
@@ -34,6 +42,7 @@ import RegisterScreen from "../../app/register";
 import { openLegalLink } from "@/lib/legalLinks";
 
 const find = (tree: renderer.ReactTestRenderer, testID: string) => tree.root.findByProps({ testID });
+const textOf = (node: renderer.ReactTestInstance): string => node.children.map((c) => (typeof c === "string" ? c : textOf(c))).join("");
 const inputs = (tree: renderer.ReactTestRenderer) => tree.root.findAll((n) => typeof n.type === "string" && typeof n.props.onChangeText === "function");
 
 describe("Create account asks for explicit agreement", () => {
@@ -46,11 +55,12 @@ describe("Create account asks for explicit agreement", () => {
     (openLegalLink as jest.Mock).mockClear();
     alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     await act(async () => { tree = renderer.create(<RegisterScreen />); });
-    const [first, second, third] = inputs(tree);
+    const [first, last, email, password] = inputs(tree);
     await act(async () => {
-      first.props.onChangeText("Avery Smith");
-      second.props.onChangeText("avery@example.com");
-      third.props.onChangeText("a-good-password");
+      first.props.onChangeText("Avery");
+      last.props.onChangeText("Smith");
+      email.props.onChangeText("avery@example.com");
+      password.props.onChangeText("a-good-password");
     });
   });
   afterEach(() => {
@@ -89,7 +99,8 @@ describe("Create account asks for explicit agreement", () => {
     expect(find(tree, "create-account-button").props.disabled).toBe(false);
     await act(async () => { find(tree, "create-account-button").props.onPress(); });
     expect(mockRegister).toHaveBeenCalledTimes(1);
-    expect(mockRegister.mock.calls[0][0]).toMatchObject({ acceptedTerms: true, email: "avery@example.com", dateOfBirth: "1990-05-05", region: "CA-ON" });
+    expect(mockRegister.mock.calls[0][0]).toMatchObject({ acceptedTerms: true, email: "avery@example.com", firstName: "Avery", lastName: "Smith", dateOfBirth: "1990-05-05", region: "CA-ON" });
+    expect(mockRegister.mock.calls[0][0]).not.toHaveProperty("fullName");
   });
 
   test("unticking it again blocks the sign-up again", async () => {
@@ -103,5 +114,46 @@ describe("Create account asks for explicit agreement", () => {
     for (const link of links) act(() => { link.props.onPress(); });
     const opened = (openLegalLink as jest.Mock).mock.calls.map((c) => c[0]);
     expect(opened).toEqual(expect.arrayContaining(["https://shareswap.app/terms", "https://shareswap.app/community-guidelines", "https://shareswap.app/privacy"]));
+  });
+
+  const tickAndFillAge = async () => {
+    await act(async () => { find(tree, "age-dob").props.onChangeText("19900505"); });
+    await act(async () => { find(tree, "age-region").props.onPress(); });
+    await act(async () => { find(tree, "age-region-CA-ON").props.onPress(); });
+    await act(async () => { find(tree, "accept-terms-checkbox").props.onPress(); });
+  };
+
+  test("both names are required, and an 8-character password", async () => {
+    await tickAndFillAge();
+    const [first, last, , password] = inputs(tree);
+    await act(async () => { last.props.onChangeText(""); });
+    await act(async () => { find(tree, "create-account-button").props.onPress(); });
+    expect(alert).toHaveBeenLastCalledWith("Missing fields", "Please enter your first and last name.");
+    await act(async () => { last.props.onChangeText("Smith"); first.props.onChangeText("  "); });
+    await act(async () => { find(tree, "create-account-button").props.onPress(); });
+    expect(alert).toHaveBeenLastCalledWith("Missing fields", "Please enter your first and last name.");
+    await act(async () => { first.props.onChangeText("Avery"); password.props.onChangeText("1234567"); });
+    await act(async () => { find(tree, "create-account-button").props.onPress(); });
+    expect(alert).toHaveBeenLastCalledWith("Weak password", "Password must be at least 8 characters.");
+    expect(mockRegister).not.toHaveBeenCalled();
+  });
+
+  test("says what the last name is for and what verification unlocks, and offers Apple, Google and email", () => {
+    const text = (testID: string) => find(tree, testID).props.children;
+    expect(text("last-name-helper")).toBe("Only your last initial is shown to neighbours.");
+    expect(text("register-verify-copy")).toBe("Verify your email to list, message or request items. You can browse right away.");
+    expect(tree.root.findAll((n) => n.props.testID === "apple-button").length).toBeGreaterThan(0);
+    expect(JSON.stringify(tree.toJSON())).toContain("Continue with Google");
+    expect(JSON.stringify(tree.toJSON())).toContain("Create your account");
+  });
+
+  test("an address that already has an account says to sign in, with a Sign in button that opens sign-in with the address filled in", async () => {
+    mockRegister.mockRejectedValueOnce(Object.assign(new Error("An account with this email already exists. Sign in instead."), { code: "EMAIL_ALREADY_REGISTERED" }));
+    await tickAndFillAge();
+    await act(async () => { find(tree, "create-account-button").props.onPress(); });
+    expect(alert).not.toHaveBeenCalled();
+    expect(textOf(find(tree, "duplicate-email"))).toContain("An account with this email already exists. Sign in instead.");
+    await act(async () => { find(tree, "duplicate-email-sign-in").props.onPress(); });
+    expect(mockReplace).toHaveBeenCalledWith({ pathname: "/login", params: { email: "avery@example.com" } });
   });
 });

@@ -1,9 +1,9 @@
 import { Feather } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import React, { useState } from "react";
+import React from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
+import { useResendVerification } from "@/hooks/useResendVerification";
 import { needsEmailVerification } from "@/lib/verificationCapabilities";
 
 /**
@@ -12,53 +12,36 @@ import { needsEmailVerification } from "@/lib/verificationCapabilities";
  * Tapping "Resend" calls POST /api/auth/resend-verification.
  */
 export function EmailVerificationBanner() {
-  const { user, resendVerification } = useAuth();
+  const { user } = useAuth();
   const colors = useColors();
-  const router = useRouter();
-  const [resending, setResending] = useState(false);
-  const [sent, setSent] = useState(false);
-  const [error, setError] = useState(false);
+  const { resend, sending, sent, error, secondsLeft } = useResendVerification();
 
   if (!user || !needsEmailVerification(user)) return null;
 
-  async function handleResend() {
-    if (resending || sent) return;
-    setResending(true);
-    setError(false);
-    try {
-      await resendVerification();
-      setSent(true);
-    } catch {
-      setError(true);
-    } finally {
-      setResending(false);
-    }
-  }
+  const waiting = sending || secondsLeft > 0;
 
   return (
     <View style={[styles.banner, { backgroundColor: "#fffbeb", borderBottomColor: "#fde68a" }]}>
       <Feather name="mail" size={14} color="#d97706" style={styles.icon} />
       <Text style={styles.message} numberOfLines={2}>
-        {sent
+        {sent && secondsLeft > 0
           ? "Verification email sent! Check your inbox."
           : error
           ? "Failed to send. Please try again."
           : "Please verify your email to access all features."}
       </Text>
-      {!sent && (
-        <Pressable
-          onPress={handleResend}
-          disabled={resending}
-          hitSlop={8}
-          style={({ pressed }) => [styles.btn, { opacity: pressed ? 0.7 : 1 }]}
-        >
-          {resending ? (
-            <ActivityIndicator size="small" color="#d97706" />
-          ) : (
-            <Text style={[styles.btnText, { color: colors.primary }]}>Resend</Text>
-          )}
-        </Pressable>
-      )}
+      <Pressable
+        onPress={() => void resend()}
+        disabled={waiting}
+        hitSlop={8}
+        style={({ pressed }) => [styles.btn, { opacity: pressed || waiting ? 0.7 : 1 }]}
+      >
+        {sending ? (
+          <ActivityIndicator size="small" color="#d97706" />
+        ) : (
+          <Text style={[styles.btnText, { color: colors.primary }]}>{secondsLeft > 0 ? `${secondsLeft}s` : "Resend"}</Text>
+        )}
+      </Pressable>
     </View>
   );
 }

@@ -19,6 +19,10 @@ import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import { GUIDELINES_URL, openLegalLink, PRIVACY_URL, TERMS_URL } from "@/lib/legalLinks";
 import { AgeFields, ageComplete, emptyAge, type AgeValue } from "@/components/AgeFields";
+import { SocialSignInButtons } from "@/components/SocialSignInButtons";
+import { useSocialSignIn } from "@/hooks/useSocialSignIn";
+
+const MIN_PASSWORD_LENGTH = 8;
 
 export default function RegisterScreen() {
   const colors = useColors();
@@ -29,15 +33,23 @@ export default function RegisterScreen() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [fullName, setFullName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  // Set when sign-up says this email already has an account: shown with a Sign in button.
+  const [duplicateEmail, setDuplicateEmail] = useState<string | null>(null);
   const [referralCode, setReferralCode] = useState(params.ref ?? "");
   const [showPassword, setShowPassword] = useState(false);
   const [showReferral, setShowReferral] = useState(!!params.ref);
   const [loading, setLoading] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [age, setAge] = useState<AgeValue>(emptyAge);
+  const social = useSocialSignIn(referralCode);
 
   async function handleRegister() {
+    if (!firstName.trim() || !lastName.trim()) {
+      Alert.alert("Missing fields", "Please enter your first and last name.");
+      return;
+    }
     if (!email.trim() || !password.trim()) {
       Alert.alert("Missing fields", "Please enter your email and password.");
       return;
@@ -46,8 +58,8 @@ export default function RegisterScreen() {
       Alert.alert("Invalid email", "Please enter a valid email address.");
       return;
     }
-    if (password.length < 6) {
-      Alert.alert("Weak password", "Password must be at least 6 characters.");
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      Alert.alert("Weak password", `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
       return;
     }
     if (!ageComplete(age)) {
@@ -63,7 +75,8 @@ export default function RegisterScreen() {
       await register({
         email: email.trim().toLowerCase(),
         password,
-        fullName: fullName.trim() || undefined,
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
         referralCode: referralCode.trim() || undefined,
         acceptedTerms,
         dateOfBirth: age.dateOfBirth,
@@ -72,6 +85,10 @@ export default function RegisterScreen() {
       router.replace("/verify-email-prompt");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Registration failed. Please try again.";
+      if ((err as { code?: string })?.code === "EMAIL_ALREADY_REGISTERED") {
+        setDuplicateEmail(msg);
+        return;
+      }
       Alert.alert("Registration failed", msg);
     } finally {
       setLoading(false);
@@ -102,20 +119,52 @@ export default function RegisterScreen() {
             Create your account
           </Text>
 
-          {/* Full Name */}
+          <SocialSignInButtons
+            appleAvailable={social.appleAvailable}
+            lastAuthMethod={social.lastAuthMethod}
+            disabled={loading || social.loading}
+            onApple={social.handleAppleLogin}
+            onGoogle={social.handleGoogleLogin}
+          />
+
+          <Text style={[styles.orText, { color: colors.mutedForeground }]}>or sign up with email</Text>
+
+          {/* First name */}
           <View style={[styles.inputWrapper, { backgroundColor: colors.muted, borderColor: colors.border }]}>
             <Feather name="user" size={15} color={colors.mutedForeground} />
             <TextInput
+              testID="first-name-input"
               style={[styles.input, { color: colors.foreground }]}
-              placeholder="Full Name (optional)"
+              placeholder="First name"
               placeholderTextColor={colors.mutedForeground}
-              value={fullName}
-              onChangeText={setFullName}
+              value={firstName}
+              onChangeText={setFirstName}
               autoCapitalize="words"
               autoCorrect={false}
+              autoComplete="given-name"
               returnKeyType="next"
             />
           </View>
+
+          {/* Last name */}
+          <View style={[styles.inputWrapper, { backgroundColor: colors.muted, borderColor: colors.border }]}>
+            <Feather name="user" size={15} color={colors.mutedForeground} />
+            <TextInput
+              testID="last-name-input"
+              style={[styles.input, { color: colors.foreground }]}
+              placeholder="Last name"
+              placeholderTextColor={colors.mutedForeground}
+              value={lastName}
+              onChangeText={setLastName}
+              autoCapitalize="words"
+              autoCorrect={false}
+              autoComplete="family-name"
+              returnKeyType="next"
+            />
+          </View>
+          <Text style={[styles.helper, { color: colors.mutedForeground }]} testID="last-name-helper">
+            Only your last initial is shown to neighbours.
+          </Text>
 
           {/* Email */}
           <View style={[styles.inputWrapper, { backgroundColor: colors.muted, borderColor: colors.border }]}>
@@ -125,13 +174,27 @@ export default function RegisterScreen() {
               placeholder="Email"
               placeholderTextColor={colors.mutedForeground}
               value={email}
-              onChangeText={setEmail}
+              onChangeText={(value) => { setEmail(value); setDuplicateEmail(null); }}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="email-address"
               returnKeyType="next"
             />
           </View>
+
+          {duplicateEmail ? (
+            <View accessibilityRole="alert" testID="duplicate-email" style={styles.duplicateBox}>
+              <Text style={styles.duplicateText}>{duplicateEmail}</Text>
+              <Pressable
+                testID="duplicate-email-sign-in"
+                accessibilityRole="button"
+                onPress={() => router.replace({ pathname: "/login", params: { email: email.trim().toLowerCase() } } as never)}
+                hitSlop={8}
+              >
+                <Text style={[styles.duplicateLink, { color: colors.primary }]}>Sign in</Text>
+              </Pressable>
+            </View>
+          ) : null}
 
           {/* Password */}
           <View style={[styles.inputWrapper, { backgroundColor: colors.muted, borderColor: colors.border }]}>
@@ -151,6 +214,8 @@ export default function RegisterScreen() {
               <Feather name={showPassword ? "eye-off" : "eye"} size={15} color={colors.mutedForeground} />
             </Pressable>
           </View>
+
+          <Text style={[styles.helper, { color: colors.mutedForeground }]}>At least {MIN_PASSWORD_LENGTH} characters.</Text>
 
           {/* Referral code toggle */}
           <Pressable style={styles.referralRow} onPress={() => setShowReferral((v) => !v)}>
@@ -177,6 +242,10 @@ export default function RegisterScreen() {
 
           {/* Age of majority where they live: checked by the server, birth date not kept. */}
           <AgeFields value={age} onChange={setAge} />
+
+          <Text style={[styles.helper, { color: colors.mutedForeground }]} testID="register-verify-copy">
+            Verify your email to list, message or request items. You can browse right away.
+          </Text>
 
           {/* Agreement: explicit, and required before the account is created. */}
           <View style={styles.agreeRow}>
@@ -275,6 +344,11 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     elevation: 3,
   },
+  orText: { fontSize: 13, fontFamily: "Inter_500Medium", textAlign: "center" },
+  helper: { fontSize: 12, lineHeight: 17, fontFamily: "Inter_400Regular", marginTop: -6 },
+  duplicateBox: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, borderRadius: 12, borderWidth: 1, borderColor: "#fecaca", backgroundColor: "#fef2f2", padding: 12 },
+  duplicateText: { flex: 1, fontSize: 13, lineHeight: 18, fontFamily: "Inter_500Medium", color: "#b91c1c" },
+  duplicateLink: { fontSize: 14, fontFamily: "Inter_700Bold", textDecorationLine: "underline" },
   heading: {
     fontSize: 20,
     fontFamily: "Inter_700Bold",

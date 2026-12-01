@@ -63,7 +63,7 @@ interface AuthContextValue {
   sessionExpired: boolean;
   clearSessionExpired: () => void;
   login: (username: string, password: string) => Promise<void>;
-  register: (opts: { email: string; password: string; fullName?: string; referralCode?: string; acceptedTerms: boolean; dateOfBirth: string; region: string }) => Promise<void>;
+  register: (opts: { email: string; password: string; firstName: string; lastName: string; referralCode?: string; acceptedTerms: boolean; dateOfBirth: string; region: string }) => Promise<void>;
   logout: () => Promise<void>;
   refetchUser: () => Promise<number | null>;
   resendVerification: () => Promise<void>;
@@ -222,13 +222,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const register = useCallback(
-    async (opts: { email: string; password: string; fullName?: string; referralCode?: string; acceptedTerms: boolean; dateOfBirth: string; region: string }) => {
+    async (opts: { email: string; password: string; firstName: string; lastName: string; referralCode?: string; acceptedTerms: boolean; dateOfBirth: string; region: string }) => {
       authGeneration.current++;
       const deviceFingerprint = await getDeviceFingerprint();
       await apiPost("/api/register", {
         username: opts.email,
         password: opts.password,
-        fullName: opts.fullName,
+        firstName: opts.firstName,
+        lastName: opts.lastName,
         referralCode: opts.referralCode,
         acceptedTerms: opts.acceptedTerms,
         dateOfBirth: opts.dateOfBirth,

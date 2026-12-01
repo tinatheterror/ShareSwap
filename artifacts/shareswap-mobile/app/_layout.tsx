@@ -28,6 +28,7 @@ import { ShareCoinAnimation } from "@/components/ShareCoinAnimation";
 import { LevelUpBanner } from "@/components/LevelUpBanner";
 import { PushPrePrompt } from "@/components/PushPrePrompt";
 import { TermsGate } from "@/components/TermsGate";
+import { EmailNotVerifiedSheet } from "@/components/EmailNotVerifiedSheet";
 import { LocationGate } from "@/components/LocationStep";
 import { OnboardingTour } from "@/components/OnboardingTour";
 import { OnboardingProvider } from "@/context/OnboardingContext";
@@ -75,6 +76,7 @@ function RootLayoutNav() {
       <LevelUpBanner />
       <PushPrePrompt />
       <TermsGate />
+      <EmailNotVerifiedSheet />
       <LocationGate />
       {/* The first-run tour starts once the Terms, age and location steps above are done */}
       <OnboardingTour />
@@ -91,7 +93,7 @@ function RootLayoutNav() {
       <Stack.Screen
         name="register"
         options={{
-          title: "Create Account",
+          title: "Create your account",
           headerBackButtonDisplayMode: "minimal",
           presentation: "modal",
         }}
@@ -199,6 +201,10 @@ function RootLayoutNav() {
       <Stack.Screen
         name="verification"
         options={{ headerShown: false }}
+      />
+      <Stack.Screen
+        name="email-verified"
+        options={{ headerShown: false, gestureEnabled: false }}
       />
       <Stack.Screen
         name="verify-email-prompt"

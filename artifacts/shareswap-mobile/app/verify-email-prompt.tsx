@@ -1,13 +1,17 @@
 /**
  * Post-registration email verification prompt.
- * Shown immediately after a new user registers so they know to check their inbox.
+ * Shown immediately after a new user registers so they know to check their inbox, and again when an action needs a verified email.
  */
 import React from "react";
-import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from "react-native";
 import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { resendLabel, useResendVerification } from "@/hooks/useResendVerification";
 
 export default function VerifyEmailPromptScreen() {
+  const resend = useResendVerification();
+  const waiting = resend.sending || resend.secondsLeft > 0;
+
   function goHome() {
     router.replace("/(tabs)");
   }
@@ -18,10 +22,25 @@ export default function VerifyEmailPromptScreen() {
         <Text style={styles.emoji}>✉️</Text>
         <Text style={styles.title}>Check your inbox</Text>
         <Text style={styles.body}>
-          We sent a verification link to your email address. Tap it to confirm
-          your account — you can still browse ShareSwap in the meantime.
+          We sent a verification link to your email address. Tap it to confirm your account.
         </Text>
-        <TouchableOpacity style={styles.button} onPress={goHome}>
+        <Text style={styles.body} testID="verify-prompt-copy">
+          Verify your email to list, message or request items. You can browse right away.
+        </Text>
+        {resend.sent && resend.secondsLeft > 0 ? (
+          <Text style={styles.note}>Verification email sent. Check your inbox (and spam folder).</Text>
+        ) : null}
+        {resend.error ? <Text accessibilityRole="alert" style={styles.error}>{resend.error}</Text> : null}
+        <TouchableOpacity
+          testID="verify-prompt-resend"
+          style={[styles.secondaryButton, waiting && styles.disabled]}
+          disabled={waiting}
+          accessibilityState={{ disabled: waiting }}
+          onPress={() => void resend.resend()}
+        >
+          {resend.sending ? <ActivityIndicator color="#0D9488" /> : <Text style={styles.secondaryButtonText}>{resendLabel(resend)}</Text>}
+        </TouchableOpacity>
+        <TouchableOpacity testID="verify-prompt-continue" style={styles.button} onPress={goHome}>
           <Text style={styles.buttonText}>Continue to ShareSwap</Text>
         </TouchableOpacity>
       </View>
@@ -66,8 +85,10 @@ const styles = StyleSheet.create({
     color: "#64748b",
     textAlign: "center",
     lineHeight: 22,
-    marginBottom: 28,
+    marginBottom: 14,
   },
+  note: { fontSize: 13, fontFamily: "Inter_500Medium", color: "#0D9488", textAlign: "center", marginBottom: 10 },
+  error: { fontSize: 13, fontFamily: "Inter_500Medium", color: "#dc2626", textAlign: "center", marginBottom: 10 },
   button: {
     backgroundColor: "#0D9488",
     borderRadius: 12,
@@ -81,4 +102,16 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontFamily: "Inter_600SemiBold",
   },
+  secondaryButton: {
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: "#0D9488",
+    paddingVertical: 13,
+    paddingHorizontal: 32,
+    width: "100%",
+    alignItems: "center",
+    marginBottom: 12,
+  },
+  secondaryButtonText: { color: "#0D9488", fontSize: 16, fontFamily: "Inter_600SemiBold" },
+  disabled: { opacity: 0.6 },
 });

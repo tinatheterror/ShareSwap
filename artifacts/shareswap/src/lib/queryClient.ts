@@ -1,5 +1,6 @@
 import { QueryClient, QueryFunction } from "@tanstack/react-query";
 import { friendlyMessage, isNetworkFailure, networkError, parseErrorBody } from "./friendly-error";
+import { EMAIL_NOT_VERIFIED_CODE, handleEmailNotVerified } from "./email-not-verified";
 
 /** fetch that turns "Failed to fetch" and friends into one readable message. */
 async function safeFetch(input: string, init?: RequestInit): Promise<Response> {
@@ -24,6 +25,11 @@ async function throwIfResNotOk(res: Response) {
     error.message = message;
     // The server refuses writes until the current Terms are accepted: refetch the user so the acceptance screen opens.
     if (error.code === "TERMS_ACCEPTANCE_REQUIRED") void queryClient.invalidateQueries({ queryKey: ["/api/user"] });
+    // The email is not verified yet: one sheet explains it, so the page that asked must not also show its own alert.
+    if (error.code === EMAIL_NOT_VERIFIED_CODE) {
+      error.handled = true;
+      handleEmailNotVerified(message);
+    }
     throw error;
   }
 }

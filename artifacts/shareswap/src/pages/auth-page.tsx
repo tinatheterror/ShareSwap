@@ -20,6 +20,8 @@ import { useToast } from "@/hooks/use-toast";
 import { googleSignInHref, isEmbeddedBrowser } from "@/lib/google-sign-in";
 import { APPLE_SIGN_IN_MESSAGES, appleSignInHref } from "@/lib/apple-sign-in";
 
+const MIN_PASSWORD_LENGTH = 8;
+
 // Generate a simple device fingerprint for anti-fraud
 function generateDeviceFingerprint(): string {
   const canvas = document.createElement("canvas");
@@ -53,7 +55,10 @@ export default function AuthPage() {
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [fullName, setFullName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  // Set when sign-up says this email already has an account: shows the message with a Sign in button.
+  const [duplicateEmail, setDuplicateEmail] = useState<string | null>(null);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [age, setAge] = useState<AgeValue>(emptyAge);
   const [referralCode, setReferralCode] = useState("");
@@ -247,7 +252,7 @@ export default function AuthPage() {
   });
 
   const registerMutation = useMutation({
-    mutationFn: async (credentials: { username: string; password: string; fullName?: string; referralCode?: string; deviceFingerprint?: string; acceptedTerms: boolean; dateOfBirth: string; region: string }) => {
+    mutationFn: async (credentials: { username: string; password: string; firstName: string; lastName: string; referralCode?: string; deviceFingerprint?: string; acceptedTerms: boolean; dateOfBirth: string; region: string }) => {
       const response = await fetch("/api/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -255,7 +260,7 @@ export default function AuthPage() {
       });
       if (!response.ok) {
         const error = await response.json();
-        throw new Error(error.message || "Registration failed");
+        throw Object.assign(new Error(error.message || "Registration failed"), { code: error.code as string | undefined });
       }
       return response.json();
     },
@@ -269,7 +274,11 @@ export default function AuthPage() {
       });
       window.location.href = "/";
     },
-    onError: (error: Error) => {
+    onError: (error: Error & { code?: string }) => {
+      if (error.code === "EMAIL_ALREADY_REGISTERED") {
+        setDuplicateEmail(error.message);
+        return;
+      }
       toast({
         title: "Registration failed",
         description: error.message,
@@ -288,7 +297,8 @@ export default function AuthPage() {
       registerMutation.mutate({ 
         username: email, 
         password,
-        fullName: fullName.trim() || undefined,
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
         referralCode: referralCode.trim() || undefined,
         deviceFingerprint,
         acceptedTerms,
@@ -349,10 +359,6 @@ export default function AuthPage() {
                   Apple and Google sign-in open in a new tab. Continue using ShareSwap in that tab.
                 </p>
               )}
-
-              <Button variant="outline" className="w-full h-11" disabled>
-                Continue with Phone Number
-              </Button>
 
               <div className="text-center mt-6">
                 <button
@@ -436,22 +442,37 @@ export default function AuthPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {isLogin ? "Sign in with Email" : "Create Account"}
+              {isLogin ? "Sign in with Email" : "Create your account"}
             </DialogTitle>
           </DialogHeader>
           <form onSubmit={handleEmailAuth} className="space-y-4">
             {!isLogin && (
-              <div className="space-y-2">
-                <Label htmlFor="fullName">Full Name</Label>
-                <Input
-                  id="fullName"
-                  type="text"
-                  placeholder="Avery Smith"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  required
-                  autoComplete="name"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-2">
+                  <Label htmlFor="firstName">First name</Label>
+                  <Input
+                    id="firstName"
+                    type="text"
+                    placeholder="Avery"
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                    required
+                    autoComplete="given-name"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="lastName">Last name</Label>
+                  <Input
+                    id="lastName"
+                    type="text"
+                    placeholder="Smith"
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                    required
+                    autoComplete="family-name"
+                  />
+                </div>
+                <p className="col-span-2 -mt-1 text-xs text-gray-500">Only your last initial is shown to neighbours.</p>
               </div>
             )}
             <div className="space-y-2">
@@ -461,10 +482,18 @@ export default function AuthPage() {
                 type="text"
                 placeholder="your@email.com"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => { setEmail(e.target.value); setDuplicateEmail(null); }}
                 required
                 autoComplete="username"
               />
+              {!isLogin && duplicateEmail && (
+                <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">
+                  <span>{duplicateEmail}</span>
+                  <Button type="button" size="sm" variant="outline" onClick={() => { setIsLogin(true); setDuplicateEmail(null); }}>
+                    Sign in
+                  </Button>
+                </div>
+              )}
             </div>
             <div className="space-y-2">
               <Label htmlFor="password">Password</Label>
@@ -477,6 +506,7 @@ export default function AuthPage() {
                   onChange={(e) => setPassword(e.target.value)}
                   required
                   autoComplete={isLogin ? "current-password" : "new-password"}
+                  minLength={isLogin ? undefined : MIN_PASSWORD_LENGTH}
                   className="pr-10"
                 />
                 <button
@@ -491,6 +521,7 @@ export default function AuthPage() {
                   )}
                 </button>
               </div>
+              {!isLogin && <p className="text-xs text-gray-500">At least {MIN_PASSWORD_LENGTH} characters.</p>}
             </div>
             {!isLogin && referralCode && (
               <div className="flex items-center gap-2 p-2 bg-green-50 rounded-lg border border-green-200">
@@ -523,7 +554,7 @@ export default function AuthPage() {
             <Button
               type="submit"
               className="w-full"
-              disabled={loginMutation.isPending || registerMutation.isPending || (!isLogin && (!acceptedTerms || !ageComplete(age)))}
+              disabled={loginMutation.isPending || registerMutation.isPending || (!isLogin && (!acceptedTerms || !ageComplete(age) || !firstName.trim() || !lastName.trim() || password.length < MIN_PASSWORD_LENGTH))}
             >
               {loginMutation.isPending || registerMutation.isPending
                 ? "Please wait..."
@@ -549,8 +580,7 @@ export default function AuthPage() {
             )}
             {!isLogin && (
               <p className="text-xs text-gray-500 text-center">
-                You can browse right away. Verification is only required for
-                borrowing and renting.
+                Verify your email to list, message or request items. You can browse right away.
               </p>
             )}
             <div className="text-center">

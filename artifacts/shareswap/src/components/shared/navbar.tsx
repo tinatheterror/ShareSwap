@@ -20,6 +20,7 @@ import { HeartPeopleIcon } from "@/components/ui/heart-people-icon";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useEffect, useRef } from "react";
 import { apiRequest } from "@/lib/queryClient";
+import { useResendVerification } from "@/hooks/use-resend-verification";
 import { WishlistFulfillmentPopup } from "@/components/wishlist-fulfillment-popup";
 import { useUserJot } from "@/hooks/use-userjot";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
@@ -288,31 +289,15 @@ function NotificationBell() {
 
 function EmailVerificationBanner() {
   const { user } = useAuth();
-  const queryClient = useQueryClient();
-  const [isResending, setIsResending] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  
+  const { resend, sending: isResending, sent, error, secondsLeft } = useResendVerification();
+
   if (!user || !needsEmailVerification(user as any)) {
     return null;
   }
-  
-  const handleResend = async () => {
-    setIsResending(true);
-    setMessage(null);
-    try {
-      const response = await apiRequest('POST', '/api/auth/resend-verification');
-      if (response.ok) {
-        setMessage('Verification email sent! Check your inbox (and spam folder).');
-      } else {
-        const data = await response.json().catch(() => ({}));
-        setMessage(data.message || 'Failed to send. Please try again.');
-      }
-    } catch (error) {
-      setMessage('Failed to send verification email. Please try again.');
-    }
-    setIsResending(false);
-  };
-  
+
+  const message = error ?? (sent ? 'Verification email sent! Check your inbox (and spam folder).' : null);
+  const handleResend = () => void resend();
+
   return (
     <div className="bg-amber-50 border-b border-amber-200 px-4 py-2">
       <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2 text-sm">
@@ -322,15 +307,13 @@ function EmailVerificationBanner() {
             {message || 'Please verify your email address to access all features.'}
           </span>
         </div>
-        {!message && (
-          <button
-            onClick={handleResend}
-            disabled={isResending}
-            className="text-amber-700 hover:text-amber-900 font-medium underline underline-offset-2 disabled:opacity-50 text-left sm:text-right"
-          >
-            {isResending ? 'Sending...' : 'Resend email'}
-          </button>
-        )}
+        <button
+          onClick={handleResend}
+          disabled={isResending || secondsLeft > 0}
+          className="text-amber-700 hover:text-amber-900 font-medium underline underline-offset-2 disabled:opacity-50 text-left sm:text-right"
+        >
+          {isResending ? 'Sending...' : secondsLeft > 0 ? `Resend in ${secondsLeft}s` : 'Resend email'}
+        </button>
       </div>
     </div>
   );

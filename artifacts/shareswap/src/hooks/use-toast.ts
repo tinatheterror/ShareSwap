@@ -5,6 +5,8 @@ import type {
   ToastProps,
 } from "@/components/ui/toast"
 
+import { wasJustHandled } from "@/lib/email-not-verified"
+
 const TOAST_LIMIT = 1
 const TOAST_REMOVE_DELAY = 1000000
 
@@ -140,6 +142,11 @@ function dispatch(action: Action) {
 type Toast = Omit<ToasterToast, "id">
 
 function toast({ ...props }: Toast) {
+  // An error the "verify your email" sheet has just explained is not shown a second time as a toast.
+  if (props.variant === "destructive" && wasJustHandled(props.description)) {
+    return { id: "", dismiss: () => {}, update: (_props: ToasterToast) => {} }
+  }
+
   const id = genId()
 
   const update = (props: ToasterToast) =>

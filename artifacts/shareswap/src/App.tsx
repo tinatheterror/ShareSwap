@@ -40,6 +40,7 @@ import CommunityGuidelinesPage from "@/pages/community-guidelines-page";
 import ChargebacksPage from "@/pages/chargebacks-page";
 import DisputeEvidencePage from "@/pages/dispute-evidence-page";
 import { TermsGate } from "@/components/terms-gate";
+import { EmailNotVerifiedSheet } from "@/components/email-not-verified-sheet";
 import { AiConsentProvider } from "@/components/ai-consent";
 import AdminDashboardPage from "@/pages/admin/index";
 import AdminUsersPage from "@/pages/admin/users";
@@ -164,6 +165,7 @@ function App() {
             <ReturnAfterSignIn />
             <DeletionPendingBanner />
             <TermsGate />
+            <EmailNotVerifiedSheet />
             <Router />
             <ChatWidget />
             <LocationSetupWrapper />

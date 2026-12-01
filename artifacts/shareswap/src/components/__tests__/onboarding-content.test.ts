@@ -34,10 +34,11 @@ describe("the shared tour content", () => {
     expect(stepsFor("web").some((s) => s.id === "sharedItems" && s.target === "sharedItems")).toBe(true);
   });
 
-  it("joins the wallet, earning and games steps into one Your ShareCoins step, with Achievements separate", () => {
+  it("joins the wallet and earning steps into one Your ShareCoins step (no games), with Achievements separate", () => {
     const web = stepsFor("web");
     const coins = web.find((s) => s.title === "Your ShareCoins")!;
-    expect(coins.text).toBe("Your balance. Earn more by lending, inviting friends and playing sponsored games. Spend it to borrow. Tap for your history.");
+    expect(coins.text).toBe("Earn ShareCoins by lending, inviting friends, and unlocking achievements. Tap for your ShareCoin history.");
+    expect(coins.text).not.toMatch(/game/i);
     expect(coins.target).toBe("wallet");
     expect(web.filter((s) => s.target === "wallet").map((s) => s.title)).toEqual(["Your ShareCoins", "Earn Achievements"]);
     expect(web.some((s) => /Play Games|Earn More ShareCoins/.test(s.title))).toBe(false);

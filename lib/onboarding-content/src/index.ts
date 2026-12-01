@@ -94,7 +94,7 @@ const DEFINITIONS: Record<TourStepId, StepDefinition> = {
   shareCoins: {
     id: "shareCoins",
     title: "Your ShareCoins",
-    text: "Your balance. Earn more by lending, inviting friends and playing sponsored games. Spend it to borrow. Tap for your history.",
+    text: "Earn ShareCoins by lending, inviting friends, and unlocking achievements. Tap for your ShareCoin history.",
     target: "wallet",
     mobile: {
       title: "ShareCoin Wallet",

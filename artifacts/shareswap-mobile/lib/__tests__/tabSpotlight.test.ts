@@ -6,10 +6,10 @@ test("the five tour targets are the five bottom tabs, in the bar's order", () =>
   expect(["browse", "list", "inbox", "wishlist", "profile"].map((t) => tabIndexFor(t as never))).toEqual([0, 1, 2, 3, 4]);
 });
 
-test("a step with no tab to point at has no ring and no screen to open", () => {
+test("a step with no tab to point at has no tab ring, and opens no screen except the wallet step, which opens Home", () => {
   for (const target of ["none", "wallet", "sharedItems"] as const) {
     expect(tabIndexFor(target)).toBe(-1);
-    expect(tabRouteFor(target)).toBeNull();
+    expect(tabRouteFor(target)).toBe(target === "wallet" ? "/(tabs)" : null);
     expect(tabSpotlightRect(tabIndexFor(target), { x: 0, y: 0, width: 400, height: 80 })).toBeNull();
   }
 });

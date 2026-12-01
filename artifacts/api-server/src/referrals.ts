@@ -1,5 +1,5 @@
 // Referrals: a member shares their code; when the friend who joined with it becomes fully Verified (an approved ID and a usable card),
-// the referrer gets 10 ShareCoins and the friend gets 5. Decided once per referred account, in awardReferralIfVerified, which
+// the referrer gets 10 ShareCoins and the friend gets 5 (the 10 stops at 20 friends a month; the 5 does not). Decided once per referred account, in awardReferralIfVerified, which
 // completeVerificationIfReady calls. It replaces the old rule (first completed transaction).
 
 import { and, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
@@ -9,7 +9,8 @@ import { isEmailShaped } from "./public-identity";
 
 export const REFERRER_REWARD = 10;
 export const FRIEND_REWARD = 5;
-/** Referrals paid per referrer per calendar month (UTC). Beyond it a referral still counts, and pays nothing. */
+/** Referrals the referrer is paid for per calendar month (UTC). Beyond it the referral still counts and the friend still gets their
+ *  welcome bonus; only the referrer's 10 is not paid. */
 export const MAX_REWARDED_REFERRALS_PER_MONTH = 20;
 export const REFERRAL_NOT_FOUND_CODE = "REFERRAL_CODE_NOT_FOUND";
 export const REFERRAL_NOT_FOUND_MESSAGE = "Referral code not found";
@@ -89,7 +90,7 @@ async function isFullyVerified(userId: number): Promise<boolean> {
 
 /**
  * Decide the referral of a member who is fully Verified, once. Stopped (and settled, so it is never paid later) when the friend and
- * the referrer are the same account, share a device, or share a card. Past the referrer's monthly limit it counts and pays nothing.
+ * the referrer are the same account, share a device, or share a card. Past the referrer's monthly limit it counts, the referrer is not paid, and the friend still gets their 5.
  * Safe to call again and again: a referral that has an outcome is left alone.
  */
 export async function awardReferralIfVerified(friendId: number, deps: ReferralDeps = {}): Promise<ReferralAward> {
@@ -145,34 +146,42 @@ export async function awardReferralIfVerified(friendId: number, deps: ReferralDe
       outcome = n >= MAX_REWARDED_REFERRALS_PER_MONTH ? "monthly_cap" : "paid";
     }
 
-    if (outcome !== "paid") {
+    if (outcome !== "paid" && outcome !== "monthly_cap") {
       console.log(`🚫 Referral ${row.id} not paid: ${outcome} (referrer ${referrerId}, friend ${friendId})`);
       await tx.update(referrals).set({ rewardOutcome: outcome, referredVerifiedAt: now }).where(eq(referrals.id, row.id));
       return { status: outcome, referrerId };
     }
 
+    // The friend's welcome bonus is paid either way; the referrer's 10 only while they are under the monthly limit.
+    const referrerPaid = outcome === "paid";
     await tx.insert(shareCoinsTransactions).values([
-      { userId: referrerId, amount: REFERRER_REWARD.toString(), description: "Referral bonus: Your friend got verified", transactionType: "EARNED" },
+      ...(referrerPaid ? [{ userId: referrerId, amount: REFERRER_REWARD.toString(), description: "Referral bonus: Your friend got verified", transactionType: "EARNED" }] : []),
       { userId: friendId, amount: FRIEND_REWARD.toString(), description: "Welcome bonus: Joined with a referral and got verified", transactionType: "EARNED" },
     ]);
-    await tx.update(users).set({ shareCoins: sql`share_coins + ${REFERRER_REWARD}` }).where(eq(users.id, referrerId));
+    if (referrerPaid) await tx.update(users).set({ shareCoins: sql`share_coins + ${REFERRER_REWARD}` }).where(eq(users.id, referrerId));
     await tx.update(users).set({ shareCoins: sql`share_coins + ${FRIEND_REWARD}` }).where(eq(users.id, friendId));
     await tx
       .update(referrals)
-      .set({ rewardOutcome: "paid", referredVerifiedAt: now, isRewardClaimed: true, completedFirstTransaction: true, rewardedAt: now })
+      .set(
+        referrerPaid
+          ? { rewardOutcome: "paid", referredVerifiedAt: now, isRewardClaimed: true, completedFirstTransaction: true, rewardedAt: now }
+          : { rewardOutcome: "monthly_cap", referredVerifiedAt: now },
+      )
       .where(eq(referrals.id, row.id));
     await tx.insert(notifications).values([
-      {
-        userId: referrerId, type: "referral_joined", title: "Your Referral Paid Off!",
-        message: `Your friend got verified. You earned ${REFERRER_REWARD} ShareCoins!`, isRead: false,
-      },
+      ...(referrerPaid
+        ? [{
+            userId: referrerId, type: "referral_joined", title: "Your Referral Paid Off!",
+            message: `Your friend got verified. You earned ${REFERRER_REWARD} ShareCoins!`, isRead: false,
+          }]
+        : []),
       {
         userId: friendId, type: "system", title: "Welcome Bonus!",
         message: `You earned ${FRIEND_REWARD} ShareCoins for joining with a referral and getting verified. Happy sharing!`, isRead: false,
       },
     ]);
-    console.log(`🎉 Referral ${row.id} paid: ${REFERRER_REWARD} to ${referrerId}, ${FRIEND_REWARD} to ${friendId}`);
-    return { status: "paid", referrerId };
+    console.log(`🎉 Referral ${row.id} ${referrerPaid ? `paid: ${REFERRER_REWARD} to ${referrerId}, ` : `over ${referrerId}'s monthly limit: nothing to the referrer, `}${FRIEND_REWARD} to ${friendId}`);
+    return { status: outcome, referrerId };
   });
 }
 

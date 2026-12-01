@@ -198,7 +198,7 @@ test("referrals made before this rule are paid if the friend is already Verified
   assert.equal(await coins(verifiedAlready.referrer.id), REFERRER_REWARD, "a second sweep pays nothing more");
 });
 
-test("a referrer is paid for at most 20 friends a calendar month; the rest count and pay nothing; next month pays again", async () => {
+test("a referrer is paid for at most 20 friends a calendar month; the rest count, the referrer gets nothing for them, the friend still gets 5; next month pays again", async () => {
   const referrer = await makeUser("cap-referrer");
   const friends: number[] = [];
   for (let i = 0; i < MAX_REWARDED_REFERRALS_PER_MONTH + 2; i++) {
@@ -216,7 +216,17 @@ test("a referrer is paid for at most 20 friends a calendar month; the rest count
   const capped = rows.find((r) => r.rewardOutcome === "monthly_cap")!;
   assert.equal(capped.isRewardClaimed, false);
   assert.ok(capped.referredVerifiedAt, "it still counts");
-  assert.equal(await coins(capped.referredUserId!), 0, "the friend of a capped referral gets no bonus either");
+  assert.equal(capped.rewardedAt, null, "the referrer was not paid for it");
+  assert.equal(await earned(referrer.id, "Referral bonus: Your friend got verified"), MAX_REWARDED_REFERRALS_PER_MONTH, "no referrer bonus past the limit");
+  assert.equal(await coins(capped.referredUserId!), FRIEND_REWARD, "the friend of a capped referral still gets their welcome bonus");
+  assert.equal(await earned(capped.referredUserId!, "Welcome bonus: Joined with a referral and got verified"), 1);
+  const friendNotes = await db.select().from(notifications).where(eq(notifications.userId, capped.referredUserId!));
+  assert.ok(friendNotes.some((n) => n.title === "Welcome Bonus!"));
+  const referrerNotes = await db.select().from(notifications).where(and(eq(notifications.userId, referrer.id), eq(notifications.type, "referral_joined")));
+  assert.equal(referrerNotes.length, MAX_REWARDED_REFERRALS_PER_MONTH, "no 'paid off' notice for a capped one");
+  // Asking again changes nothing: the friend is not paid twice.
+  assert.equal((await awardReferralIfVerified(capped.referredUserId!, { ...NO_CARD_CHECK, now: december })).status, "none");
+  assert.equal(await coins(capped.referredUserId!), FRIEND_REWARD);
 
   // The following month the limit starts again.
   const { friend: january } = await referredFriend("cap-january", { referrer });

@@ -1,14 +1,14 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { Switch, Route, Redirect, useSearch, useLocation, Router as WouterRouter } from "wouter";
+import { Switch, Route, Redirect, useLocation, Router as WouterRouter } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { Toaster } from "@/components/ui/toaster";
 import { AuthProvider } from "./hooks/use-auth";
 import { ChatWidget } from "@/components/chat-widget";
 import NotFound from "@/pages/not-found";
 import AuthPage from "@/pages/auth-page";
+import RegisterLandingPage from "@/pages/register-landing-page";
 
-// Redirect component for /register and /join routes to preserve referral code
 /**
  * There is no Requests page: requests are managed in the inbox panel. An old /requests link lands on the home
  * page with that panel open.
@@ -22,12 +22,6 @@ function RequestsRedirect() {
   return <Redirect to="/" />;
 }
 
-function RegisterRedirect() {
-  const searchString = useSearch();
-  const params = new URLSearchParams(searchString);
-  const ref = params.get("ref");
-  return <Redirect to={ref ? `/auth?ref=${ref}` : "/auth"} />;
-}
 import HomePage from "@/pages/home-page";
 import VerificationPage from "@/pages/verification-page";
 import ShareOptionsPage from "@/pages/share-options";
@@ -103,8 +97,8 @@ function Router() {
     <Switch>
       <Route path="/auth" component={AuthPage} />
       <Route path="/reset-password" component={ResetPasswordPage} />
-      <Route path="/register" component={RegisterRedirect} />
-      <Route path="/join" component={RegisterRedirect} />
+      <Route path="/register" component={RegisterLandingPage} />
+      <Route path="/join" component={RegisterLandingPage} />
       <ProtectedRoute path="/" component={HomePage} />
       <ProtectedRoute path="/verification" component={VerificationPage} />
       <ProtectedRoute path="/share-options" component={ShareOptionsPage} />

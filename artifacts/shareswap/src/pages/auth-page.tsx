@@ -69,6 +69,8 @@ export default function AuthPage() {
   const [reactivateProvider, setReactivateProvider] = useState<"google" | "apple">("google");
   const [showPassword, setShowPassword] = useState(false);
   const [showReferralInput, setShowReferralInput] = useState(false);
+  // "Referral code not found": the server refused a code that belongs to nobody (at sign-up, or before Google or Apple).
+  const [referralError, setReferralError] = useState<string | null>(null);
   const [isEmbeddedPreview, setIsEmbeddedPreview] = useState(false);
   // Forgot-password state
   const [showForgotPassword, setShowForgotPassword] = useState(false);
@@ -95,6 +97,11 @@ export default function AuthPage() {
       setGoogleReactivateToken(reactivateToken);
       setShowReactivate(true);
       // Keep the token out of the address bar and the history.
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+    if (params.get("referral") === "not_found") {
+      setReferralError("Referral code not found");
+      setShowReferralInput(true);
       window.history.replaceState(null, "", window.location.pathname);
     }
     const ref = params.get("ref");
@@ -275,6 +282,11 @@ export default function AuthPage() {
       window.location.href = "/";
     },
     onError: (error: Error & { code?: string }) => {
+      if (error.code === "REFERRAL_CODE_NOT_FOUND") {
+        setReferralError(error.message);
+        setShowReferralInput(true);
+        return;
+      }
       if (error.code === "EMAIL_ALREADY_REGISTERED") {
         setDuplicateEmail(error.message);
         return;
@@ -391,10 +403,14 @@ export default function AuthPage() {
                     type="text"
                     placeholder="Enter referral code"
                     value={referralCode}
-                    onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+                    onChange={(e) => { setReferralCode(e.target.value.toUpperCase()); setReferralError(null); }}
                     className="h-9 text-sm"
                     autoFocus
+                    aria-invalid={!!referralError}
                   />
+                  {referralError && (
+                    <p role="alert" className="text-xs text-center font-medium text-red-100" data-testid="referral-error">{referralError}</p>
+                  )}
                 </div>
               )}
 
@@ -523,7 +539,13 @@ export default function AuthPage() {
               </div>
               {!isLogin && <p className="text-xs text-gray-500">At least {MIN_PASSWORD_LENGTH} characters.</p>}
             </div>
-            {!isLogin && referralCode && (
+            {!isLogin && referralError && (
+              <div role="alert" className="flex items-center gap-2 p-2 bg-red-50 rounded-lg border border-red-200 text-xs text-red-700" data-testid="referral-error-dialog">
+                <Users className="h-4 w-4 text-red-600" />
+                <span>{referralError}. Check the code, or clear it to sign up without one.</span>
+              </div>
+            )}
+            {!isLogin && referralCode && !referralError && (
               <div className="flex items-center gap-2 p-2 bg-green-50 rounded-lg border border-green-200">
                 <Users className="h-4 w-4 text-green-600" />
                 <p className="text-xs text-green-700">

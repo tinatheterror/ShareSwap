@@ -2,46 +2,21 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
-import { apiRequest } from "@/lib/queryClient";
+import { REFERRAL_REWARD_COPY, referralShareText, referralShareUrl } from "@/lib/app-links";
 import { Navbar } from "@/components/shared/navbar";
 import { Users, Gift, Copy, Share } from "lucide-react";
-import { useState } from "react";
 
 export default function ReferralsPage() {
   const { toast } = useToast();
-  const queryClient = useQueryClient();
-  const [referralCode, setReferralCode] = useState("");
 
   const { data: user } = useQuery<any>({
     queryKey: ["/api/user"],
   });
 
-  const generateCodeMutation = useMutation({
-    mutationFn: async () => {
-      const response = await apiRequest("POST", "/api/referrals/generate", {});
-      return response.json();
-    },
-    onSuccess: (data) => {
-      setReferralCode(data.referralCode);
-      queryClient.invalidateQueries({ queryKey: ["/api/user"] });
-      toast({
-        title: "Referral code generated!",
-        description: "Share this code with friends to earn ShareCoins.",
-      });
-    },
-    onError: () => {
-      toast({
-        title: "Error",
-        description: "Failed to generate referral code. Please try again.",
-        variant: "destructive",
-      });
-    },
-  });
-
   const copyToClipboard = async () => {
-    const code = referralCode || user?.referralCode;
+    const code = user?.referralCode;
     if (code) {
       await navigator.clipboard.writeText(code);
       toast({
@@ -52,13 +27,13 @@ export default function ReferralsPage() {
   };
 
   const shareReferral = async () => {
-    const code = referralCode || user?.referralCode;
+    const code = user?.referralCode;
     if (code && navigator.share) {
       try {
         await navigator.share({
           title: "Join ShareSwap",
-          text: `Hi! Join me on ShareSwap with code ${code} it helps me earn ShareCoins.`,
-          url: `${window.location.origin}/register?ref=${code}`,
+          text: referralShareText(code),
+          url: referralShareUrl(window.location.origin, code),
         });
       } catch (error) {
         // Fallback to clipboard
@@ -78,10 +53,7 @@ export default function ReferralsPage() {
             <Users className="h-8 w-8 text-primary" />
             Invite Friends
           </h1>
-          <p className="text-muted-foreground">
-            Earn 10 ShareCoins everytime a friend joins and completes their
-            first transaction
-          </p>
+          <p className="text-muted-foreground" data-testid="referral-reward-copy">{REFERRAL_REWARD_COPY}</p>
         </div>
 
         {/* Referral Code Section */}
@@ -93,10 +65,10 @@ export default function ReferralsPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            {user?.referralCode || referralCode ? (
+            {user?.referralCode ? (
               <div className="space-y-3">
                 <Input
-                  value={referralCode || user?.referralCode}
+                  value={user.referralCode}
                   readOnly
                   className="font-mono text-base font-bold text-center"
                 />
@@ -123,26 +95,17 @@ export default function ReferralsPage() {
                     <li>• Share your code with friends</li>
                     <li>• They sign up using your code</li>
                     <li>
-                      • When they complete their first transaction, you get 10
-                      ShareCoins!
+                      • When they get verified (ID and card), you get 10 ShareCoins
+                      and they get 5
                     </li>
                   </ul>
                 </div>
               </div>
             ) : (
               <div className="text-center py-8">
-                <p className="text-muted-foreground mb-4">
-                  When neighbours sign up using your code you'll earn ShareCoins
-                  to use on future rentals or requests.
+                <p className="text-muted-foreground">
+                  We couldn't find your referral code. Please contact support.
                 </p>
-                <Button
-                  onClick={() => generateCodeMutation.mutate()}
-                  disabled={generateCodeMutation.isPending}
-                >
-                  {generateCodeMutation.isPending
-                    ? "Generating..."
-                    : "Generate Referral Code"}
-                </Button>
               </div>
             )}
           </CardContent>
@@ -161,7 +124,7 @@ export default function ReferralsPage() {
                 </div>
                 <h3 className="font-semibold mb-2">Earn ShareCoins</h3>
                 <p className="text-sm text-muted-foreground">
-                  Get 10 ShareCoins for each successful referral
+                  10 ShareCoins for you and 5 for your friend, once they are verified
                 </p>
               </div>
 

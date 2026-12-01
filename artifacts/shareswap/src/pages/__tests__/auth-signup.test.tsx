@@ -99,4 +99,24 @@ describe("the web sign-up form", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(screen.getByText("Sign in with Email")).toBeTruthy();
   });
+
+  it("shows 'Referral code not found' when sign-up is refused for an unknown code, in the form and on the referral field", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === "/api/register") {
+        return { ok: false, status: 400, json: async () => ({ code: "REFERRAL_CODE_NOT_FOUND", message: "Referral code not found" }) };
+      }
+      return { ok: true, json: async () => ({ itemsShared: 0, totalUsers: 0, successfulTransactions: 0 }) };
+    });
+    renderPage();
+    openSignUp();
+    fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Tina" } });
+    fireEvent.change(screen.getByLabelText("Last name"), { target: { value: "Lee" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "tina@example.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "12345678" } });
+    fireEvent.submit(screen.getByLabelText("Email").closest("form")!);
+    expect(await screen.findByTestId("referral-error-dialog")).toBeTruthy();
+    expect(screen.getByTestId("referral-error-dialog").textContent).toContain("Referral code not found");
+    expect(screen.getByTestId("referral-error").textContent).toBe("Referral code not found");
+    expect(mocks.toast).not.toHaveBeenCalled();
+  });
 });

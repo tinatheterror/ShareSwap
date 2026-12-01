@@ -2,17 +2,18 @@ import { describe, expect, it } from "vitest";
 import { FINISH, REPLAY_LABEL, TOUR_ORDER, stepsFor } from "@workspace/onboarding-content";
 
 describe("the shared tour content", () => {
-  it("is seven steps on mobile, in the agreed words", () => {
+  it("is eight steps on mobile, in the agreed words", () => {
     const steps = stepsFor("mobile");
-    expect(steps).toHaveLength(7);
+    expect(steps).toHaveLength(8);
     expect(steps.map((s) => [s.title, s.text, s.target])).toEqual([
       ["Welcome to ShareSwap!", "Borrow, lend, rent, swap and gift with neighbours.", "none"],
-      ["Browse nearby", "See what neighbours are sharing. Borrow with ShareCoins, rent, or request a swap or gift.", "browse"],
-      ["List your items", "Add something to lend, rent, swap or give away. Manage everything you've listed in My Shared Items, also here.", "list"],
-      ["Requests and chats", "Accept requests, chat, and arrange a meetup here.", "inbox"],
-      ["How a borrow works", "Request → owner accepts → meet and enter the PIN → return it → deposit released.", "none"],
-      ["Can't find it?", "Add it to your wishlist and we'll tell you when it's listed.", "wishlist"],
-      ["Your profile", "Your ShareCoins, achievements and verification.", "profile"],
+      ["Browse nearby", "Search for items to borrow with ShareCoins, rent with money, swap items or receive as a gift.", "browse"],
+      ["ShareCoin Wallet", "Earn ShareCoins by lending, inviting friends, and unlocking achievements. Tap to see ShareCoin and trust score history. Trust score reflects your reliability and participation in the community, unlocking benefits as you build trust.", "wallet"],
+      ["List your items", "Add something to lend, rent, swap or give away. Manage all your listings in My Shared Items.", "list"],
+      ["Requests and chats", "Accept, decline or counter requests, and arrange meetups in chat. Deposits, payments, and claims are also handled here.", "inbox"],
+      ["How borrowing works", "Request → owner accepts → pay with ShareCoins and place a deposit → meet and enter the PIN → return it → deposit released.", "none"],
+      ["Can't find what you're looking for?", "Add it to your wishlist so neighbours can see what you need and we'll notify you when it's listed.", "wishlist"],
+      ["Your profile", "Tap your profile card to see what neighbours see. Manage your cash balance, verification, subscription and settings here too.", "profile"],
     ]);
   });
 
@@ -28,7 +29,7 @@ describe("the shared tour content", () => {
   });
 
   it("keeps the My Shared Items sentence on mobile only, because the web has a step for it", () => {
-    expect(stepsFor("mobile")[2].text).toContain("My Shared Items");
+    expect(stepsFor("mobile")[3].text).toContain("My Shared Items");
     expect(stepsFor("web")[2].text).not.toContain("My Shared Items");
     expect(stepsFor("web").some((s) => s.id === "sharedItems" && s.target === "sharedItems")).toBe(true);
   });
@@ -45,13 +46,13 @@ describe("the shared tour content", () => {
   it("gives both apps the same inbox and borrow steps, and neither app the other's steps", () => {
     const [web, mobile] = [stepsFor("web"), stepsFor("mobile")];
     for (const id of ["inbox", "borrow"] as const) expect(web.find((s) => s.id === id)).toEqual(mobile.find((s) => s.id === id));
-    expect(mobile.some((s) => ["shareCoins", "achievements", "sharedItems", "done"].includes(s.id))).toBe(false);
+    expect(mobile.some((s) => ["achievements", "sharedItems", "done"].includes(s.id))).toBe(false);
     expect(web.some((s) => s.id === "profile")).toBe(false);
   });
 
-  it("offers Finish on the web and List something / Start browsing on mobile", () => {
+  it("offers Finish on the web and only Start browsing on mobile", () => {
     expect(FINISH.web).toEqual({ label: "Finish", actions: [] });
-    expect(FINISH.mobile.actions.map((a) => [a.key, a.label])).toEqual([["list", "List something"], ["browse", "Start browsing"]]);
+    expect(FINISH.mobile.actions.map((a) => [a.key, a.label])).toEqual([["browse", "Start browsing"]]);
     expect(REPLAY_LABEL).toBe("Take the app tour");
   });
 

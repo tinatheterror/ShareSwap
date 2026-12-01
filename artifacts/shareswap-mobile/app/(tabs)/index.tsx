@@ -23,6 +23,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/context/AuthContext";
 import { apiGet, photoUrl } from "@/lib/api";
+import { reportAnchor } from "@/lib/tourAnchors";
 import { LocationStep } from "@/components/LocationStep";
 import { approxDistanceLabel, nextWiderRadius } from "@/lib/location";
 import { NotificationBell } from "@/components/NotificationBell";
@@ -458,6 +459,14 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [suggestedIndex, setSuggestedIndex] = useState(0);
   const suggestedRef = useRef<FlatList>(null);
+  // The ShareCoin balance badge: its place on screen is handed to the first-run tour, which rings it on the wallet step.
+  const walletBadgeRef = useRef<View>(null);
+  const measureWalletBadge = () => {
+    walletBadgeRef.current?.measureInWindow((x, y, width, height) => {
+      if (width > 0 && height > 0) reportAnchor("wallet", { x, y, width, height });
+    });
+  };
+  useEffect(() => () => reportAnchor("wallet", null), []);
   const [locationModal, setLocationModal] = useState(false);
   const queryClient = useQueryClient();
 
@@ -578,6 +587,8 @@ export default function HomeScreen() {
           </View>
 
           <Pressable
+            ref={walletBadgeRef}
+            onLayout={measureWalletBadge}
             style={({ pressed }) => [
               styles.walletBadge,
               { backgroundColor: "rgba(255,255,255,0.95)" },

@@ -2,11 +2,12 @@ import { Feather } from "@expo/vector-icons";
 import { FINISH, stepsFor } from "@workspace/onboarding-content";
 import { isLiquidGlassAvailable } from "expo-glass-effect";
 import { useRouter } from "expo-router";
-import React, { useEffect } from "react";
-import { Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import React, { useEffect, useSyncExternalStore } from "react";
+import { BackHandler, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
+import { getAnchor, padRect, subscribeAnchors } from "@/lib/tourAnchors";
 import { tabBarRect, tabIndexFor, tabRouteFor, tabSpotlightRect, type BarKind } from "@/lib/tabSpotlight";
 
 const STEPS = stepsFor("mobile");
@@ -47,17 +48,30 @@ export function OnboardingTour() {
   const index = Math.min(Math.max(step, 0), STEPS.length - 1);
   const current = STEPS[index];
   const route = tabRouteFor(current.target);
+  const walletRect = useSyncExternalStore(subscribeAnchors, () => getAnchor("wallet"));
 
   // Show the screen the step is about. A navigation that fails must not take the tour down with it.
   useEffect(() => {
     if (active && route) open(router, route);
   }, [active, route]);
 
+  // The back button skips the tour (Android); on iOS the Skip button is always on the card.
+  useEffect(() => {
+    if (!active) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      void finish();
+      return true;
+    });
+    return () => sub.remove();
+  }, [active, finish]);
+
   if (!active) return null;
 
   const isLast = index === STEPS.length - 1;
   const bar = tabBarRect({ screenWidth: width, screenHeight: height, bottomInset: insets.bottom, kind: barKind(), android: Platform.OS === "android" });
-  const ring = tabSpotlightRect(tabIndexFor(current.target), bar);
+  const ring = current.target === "wallet"
+    ? (walletRect ? padRect(walletRect) : null)
+    : tabSpotlightRect(tabIndexFor(current.target), bar);
 
   const goTo = (action: "list" | "browse") => {
     void finish();
@@ -74,23 +88,6 @@ export function OnboardingTour() {
       <Text style={[styles.title, { color: colors.foreground }]} testID="tour-title">{current.title}</Text>
       <Text style={[styles.text, { color: colors.mutedForeground }]} testID="tour-text">{current.text}</Text>
       <Text style={[styles.count, { color: colors.primary }]} testID="tour-step-count">Step {index + 1} of {STEPS.length}</Text>
-
-      {isLast ? (
-        <View style={styles.finishRow}>
-          {FINISH.mobile.actions.map((action, i) => (
-            <Pressable
-              key={action.key}
-              testID={`tour-finish-${action.key}`}
-              accessibilityRole="button"
-              hitSlop={6}
-              onPress={() => goTo(action.key)}
-              style={[styles.button, styles.finishButton, i === 0 ? { backgroundColor: colors.primary } : { borderColor: colors.primary, borderWidth: 1.5 }]}
-            >
-              <Text style={[styles.buttonText, { color: i === 0 ? colors.primaryForeground : colors.primary }]}>{action.label}</Text>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
 
       <View style={styles.row}>
         <Pressable
@@ -116,7 +113,21 @@ export function OnboardingTour() {
             <Text style={[styles.buttonText, { color: colors.primaryForeground }]}>Next</Text>
             <Feather name="chevron-right" size={16} color={colors.primaryForeground} />
           </Pressable>
-        ) : null}
+        ) : (
+          // The last step: Back and the one way out, side by side.
+          FINISH.mobile.actions.map((action) => (
+            <Pressable
+              key={action.key}
+              testID={`tour-finish-${action.key}`}
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={() => goTo(action.key)}
+              style={[styles.button, { backgroundColor: colors.primary }]}
+            >
+              <Text style={[styles.buttonText, { color: colors.primaryForeground }]}>{action.label}</Text>
+            </Pressable>
+          ))
+        )}
       </View>
 
       {!isLast ? (
@@ -128,8 +139,9 @@ export function OnboardingTour() {
   );
 
   return (
-    // The back gesture and the hardware back button skip the tour: there is always a way out.
-    <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={() => void finish()}>
+    // A plain overlay over the whole app, not a native Modal: iOS silently refuses to present a modal while another screen change or
+    // modal is in flight, which left the tour invisible. Skip is always on the card, and the Android back button skips it too.
+    <View style={styles.overlay} pointerEvents="box-none">
       <View style={styles.fill} testID="tour-overlay">
         {ring ? (
           <>
@@ -151,11 +163,12 @@ export function OnboardingTour() {
           </>
         )}
       </View>
-    </Modal>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  overlay: { ...StyleSheet.absoluteFillObject, zIndex: 9999, elevation: 9999 },
   fill: { flex: 1 },
   dim: { position: "absolute", backgroundColor: DIM },
   ring: { position: "absolute", borderWidth: 3, borderRadius: 16 },
@@ -168,9 +181,7 @@ const styles = StyleSheet.create({
   text: { fontSize: 14, lineHeight: 21, fontFamily: "Inter_400Regular" },
   count: { fontSize: 12, fontFamily: "Inter_600SemiBold", textAlign: "center", marginTop: 2 },
   row: { flexDirection: "row", gap: 10, marginTop: 6 },
-  finishRow: { gap: 8, marginTop: 6 },
   button: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, borderRadius: 12, paddingVertical: 12 },
-  finishButton: { flex: 0 },
   outline: { borderWidth: 1 },
   buttonText: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
   skip: { alignItems: "center", paddingVertical: 4 },

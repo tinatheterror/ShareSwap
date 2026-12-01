@@ -15,6 +15,9 @@ export const TAB_TARGETS: { target: TourTarget; route: TabRoute }[] = [
   { target: "profile", route: "/(tabs)/profile" },
 ];
 
+/** How far (points) the Home ring moves right to sit on its icon. */
+export const HOME_NUDGE = 8;
+
 export const TAB_COUNT = TAB_TARGETS.length;
 
 export function tabIndexFor(target: TourTarget): number {
@@ -22,6 +25,8 @@ export function tabIndexFor(target: TourTarget): number {
 }
 
 export function tabRouteFor(target: TourTarget): TabRoute | null {
+  // The ShareCoin balance is on the Home screen, so the wallet step opens Home.
+  if (target === "wallet") return "/(tabs)";
   return TAB_TARGETS.find((tab) => tab.target === target)?.route ?? null;
 }
 
@@ -47,5 +52,7 @@ export function tabSpotlightRect(index: number, bar: Rect): Rect | null {
   if (!Number.isInteger(index) || index < 0 || index >= TAB_COUNT) return null;
   const slot = bar.width / TAB_COUNT;
   const pad = 4;
-  return { x: bar.x + slot * index + pad, y: bar.y + pad, width: slot - pad * 2, height: bar.height - pad * 2 };
+  // The first tab's icon sits a little right of the middle of its slot, so its ring is moved over to centre on the icon.
+  const nudge = index === 0 ? HOME_NUDGE : 0;
+  return { x: bar.x + slot * index + pad + nudge, y: bar.y + pad, width: slot - pad * 2, height: bar.height - pad * 2 };
 }

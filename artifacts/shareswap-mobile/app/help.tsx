@@ -486,15 +486,16 @@ export default function HelpScreen() {
   const { replay } = useOnboarding();
   const [tab, setTab] = useState<ModeTab>("borrow");
 
-  // Clears the account's "seen the tour" mark and starts it again from step 1, on the Home tab.
+  // Goes to the Home tab first and only then clears the account's "seen the tour" mark. The tour is a native modal: turning it on
+  // while this screen is still being popped off makes iOS drop it, so nothing would show.
   async function takeTheTour() {
+    router.navigate("/(tabs)" as never);
+    await new Promise((resolve) => setTimeout(resolve, 600));
     try {
       await replay();
     } catch {
       Alert.alert("Couldn't start the tour", "Please try again.");
-      return;
     }
-    router.navigate("/(tabs)" as never);
   }
 
   return (

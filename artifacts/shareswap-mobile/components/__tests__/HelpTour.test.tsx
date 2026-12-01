@@ -47,10 +47,18 @@ test("it restarts the tour from step 1 and opens the Home tab", async () => {
   expect(mockNavigate).toHaveBeenCalledWith("/(tabs)");
 });
 
-test("when the tour cannot be restarted it says so and stays on Help", async () => {
+test("it leaves Help before the tour is switched on, so iOS has no screen change to drop the tour modal in", async () => {
+  const order: string[] = [];
+  mockNavigate.mockImplementation(() => { order.push("navigate"); });
+  mockReplay.mockImplementation(async () => { order.push("replay"); });
+  const tree = await mount();
+  await act(async () => { await find(tree, "take-app-tour").props.onPress(); });
+  expect(order).toEqual(["navigate", "replay"]);
+});
+
+test("when the tour cannot be restarted it says so", async () => {
   mockReplay.mockRejectedValue(new Error("offline"));
   const tree = await mount();
   await act(async () => { await find(tree, "take-app-tour").props.onPress(); });
   expect(mockAlert).toHaveBeenCalledWith("Couldn't start the tour", "Please try again.");
-  expect(mockNavigate).not.toHaveBeenCalled();
 });

@@ -22,6 +22,7 @@ jest.mock("@/lib/api", () => ({ apiPost: jest.fn() }));
 import { OnboardingTour } from "@/components/OnboardingTour";
 import { OnboardingProvider, useOnboarding } from "@/context/OnboardingContext";
 import { apiPost } from "@/lib/api";
+import { reportAnchor } from "@/lib/tourAnchors";
 
 const READY = { id: 1, hasCompletedLocationSetup: true, defaultLatitude: "49.2788", onboardingTutorialCompletedAt: null };
 const find = (tree: renderer.ReactTestRenderer, testID: string) => tree.root.findByProps({ testID });
@@ -61,7 +62,7 @@ describe("when the tour starts", () => {
     const tree = await mount();
     expect(maybe(tree, "tour-card").length).toBeGreaterThan(0);
     expect(textOf(find(tree, "tour-title"))).toBe("Welcome to ShareSwap!");
-    expect(textOf(find(tree, "tour-step-count"))).toBe("Step 1 of 7");
+    expect(textOf(find(tree, "tour-step-count"))).toBe("Step 1 of 8");
   });
 
   test.each([
@@ -91,23 +92,36 @@ describe("when the tour starts", () => {
 });
 
 describe("walking the seven steps", () => {
-  test("Next opens the tab each step is about, rings it, and counts N of 7", async () => {
+  test("Next opens the tab each step is about, rings it, and counts N of 8", async () => {
     const tree = await mount();
     const seen: { title: string; ring: boolean; route: string | undefined }[] = [];
-    for (let n = 1; n <= 7; n++) {
-      expect(textOf(find(tree, "tour-step-count"))).toBe(`Step ${n} of 7`);
+    for (let n = 1; n <= 8; n++) {
+      expect(textOf(find(tree, "tour-step-count"))).toBe(`Step ${n} of 8`);
       seen.push({ title: textOf(find(tree, "tour-title")), ring: maybe(tree, "tour-ring").length > 0, route: mockRouter.navigate.mock.calls.at(-1)?.[0] });
-      if (n < 7) await press(tree, "tour-next");
+      if (n < 8) await press(tree, "tour-next");
     }
     expect(seen).toEqual([
       { title: "Welcome to ShareSwap!", ring: false, route: undefined },
       { title: "Browse nearby", ring: true, route: "/(tabs)" },
+      { title: "ShareCoin Wallet", ring: false, route: "/(tabs)" },
       { title: "List your items", ring: true, route: "/(tabs)/share" },
       { title: "Requests and chats", ring: true, route: "/(tabs)/inbox" },
-      { title: "How a borrow works", ring: false, route: "/(tabs)/inbox" },
-      { title: "Can't find it?", ring: true, route: "/(tabs)/wishlist" },
+      { title: "How borrowing works", ring: false, route: "/(tabs)/inbox" },
+      { title: "Can't find what you're looking for?", ring: true, route: "/(tabs)/wishlist" },
       { title: "Your profile", ring: true, route: "/(tabs)/profile" },
     ]);
+  });
+
+  test("the ShareCoins step rings the balance badge once Home has said where it is, and shows a plain card until then", async () => {
+    const tree = await mount();
+    await press(tree, "tour-next");
+    await press(tree, "tour-next");
+    expect(textOf(find(tree, "tour-title"))).toBe("ShareCoin Wallet");
+    expect(maybe(tree, "tour-ring")).toHaveLength(0);
+    await act(async () => { reportAnchor("wallet", { x: 200, y: 120, width: 150, height: 44 }); });
+    const ring = find(tree, "tour-ring");
+    expect(ring.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ left: 196, top: 116, width: 158, height: 52 })]));
+    await act(async () => { reportAnchor("wallet", null); });
   });
 
   test("Back goes a step back, and is off on the first step", async () => {
@@ -116,15 +130,16 @@ describe("walking the seven steps", () => {
     await press(tree, "tour-next");
     await press(tree, "tour-next");
     await press(tree, "tour-back");
-    expect(textOf(find(tree, "tour-step-count"))).toBe("Step 2 of 7");
+    expect(textOf(find(tree, "tour-step-count"))).toBe("Step 2 of 8");
   });
 
-  test("the last step offers List something and Start browsing instead of Next and Skip", async () => {
+  test("the last step has only Back and Start browsing, in place of Next and Skip", async () => {
     const tree = await mount();
-    for (let n = 1; n < 7; n++) await press(tree, "tour-next");
+    for (let n = 1; n < 8; n++) await press(tree, "tour-next");
     expect(maybe(tree, "tour-next")).toHaveLength(0);
     expect(maybe(tree, "tour-skip")).toHaveLength(0);
-    expect(textOf(find(tree, "tour-finish-list"))).toBe("List something");
+    expect(maybe(tree, "tour-finish-list")).toHaveLength(0);
+    expect(find(tree, "tour-back").props.disabled).toBeFalsy();
     expect(textOf(find(tree, "tour-finish-browse"))).toBe("Start browsing");
   });
 });
@@ -158,31 +173,24 @@ describe("skipping and finishing never leave it stuck", () => {
     mockRouter.navigate.mockReset();
   });
 
-  test("the system back gesture skips it", async () => {
+  test("the hardware back button skips it", async () => {
+    const { BackHandler } = require("react-native");
+    let handler: (() => boolean) | undefined;
+    const spy = jest.spyOn(BackHandler, "addEventListener").mockImplementation((_e: string, h: () => boolean) => { handler = h; return { remove: () => {} } as any; });
     const tree = await mount();
-    const modal = tree.root.findByType(require("react-native").Modal);
-    await act(async () => { modal.props.onRequestClose(); });
+    await act(async () => { handler?.(); });
     expect(maybe(tree, "tour-card")).toHaveLength(0);
     expect(posted()).toEqual([{ completed: true }]);
-  });
+    spy.mockRestore();
+  });;
 
-  test("List something finishes it and opens the Share tab; Start browsing opens Home", async () => {
-    let tree = await mount();
-    for (let n = 1; n < 7; n++) await press(tree, "tour-next");
-    mockRouter.navigate.mockClear();
-    await press(tree, "tour-finish-list");
-    expect(mockRouter.navigate).toHaveBeenCalledWith("/(tabs)/share");
-    expect(maybe(tree, "tour-card")).toHaveLength(0);
-    expect(posted()).toEqual([{ completed: true }]);
-    await act(async () => { tree.unmount(); });
-
-    (apiPost as jest.Mock).mockClear();
-    mockUser = { ...READY, id: 2 };
-    tree = await mount();
-    for (let n = 1; n < 7; n++) await press(tree, "tour-next");
+  test("Start browsing finishes it, saves it and opens Home", async () => {
+    const tree = await mount();
+    for (let n = 1; n < 8; n++) await press(tree, "tour-next");
     mockRouter.navigate.mockClear();
     await press(tree, "tour-finish-browse");
     expect(mockRouter.navigate).toHaveBeenCalledWith("/(tabs)");
+    expect(maybe(tree, "tour-card")).toHaveLength(0);
     expect(posted()).toEqual([{ completed: true }]);
   });
 });
@@ -196,7 +204,7 @@ describe("taking the tour again from Help & FAQ", () => {
     await act(async () => { await replay(); });
     expect(posted()).toEqual([{ completed: true }, { completed: false }]);
     expect(maybe(tree, "tour-card").length).toBeGreaterThan(0);
-    expect(textOf(find(tree, "tour-step-count"))).toBe("Step 1 of 7");
+    expect(textOf(find(tree, "tour-step-count"))).toBe("Step 1 of 8");
   });
 
   test("says so when the flag could not be cleared", async () => {

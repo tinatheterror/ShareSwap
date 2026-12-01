@@ -44,7 +44,7 @@ const DEFINITIONS: Record<TourStepId, StepDefinition> = {
   browse: {
     id: "browse",
     title: "Browse nearby",
-    text: "See what neighbours are sharing. Borrow with ShareCoins, rent, or request a swap or gift.",
+    text: "Search for items to borrow with ShareCoins, rent with money, swap items or receive as a gift.",
     target: "browse",
     // The web's own label for this button is Take, so the step says Take: what is spoken of is what is highlighted.
     web: {
@@ -55,7 +55,7 @@ const DEFINITIONS: Record<TourStepId, StepDefinition> = {
   list: {
     id: "list",
     title: "List your items",
-    text: "Add something to lend, rent, swap or give away. Manage everything you've listed in My Shared Items, also here.",
+    text: "Add something to lend, rent, swap or give away. Manage all your listings in My Shared Items.",
     target: "list",
     // The web has My Shared Items as a step of its own, so the sentence about it is left out here.
     web: {
@@ -66,19 +66,19 @@ const DEFINITIONS: Record<TourStepId, StepDefinition> = {
   inbox: {
     id: "inbox",
     title: "Requests and chats",
-    text: "Accept requests, chat, and arrange a meetup here.",
+    text: "Accept, decline or counter requests, and arrange meetups in chat. Deposits, payments, and claims are also handled here.",
     target: "inbox",
   },
   borrow: {
     id: "borrow",
-    title: "How a borrow works",
-    text: "Request → owner accepts → meet and enter the PIN → return it → deposit released.",
+    title: "How borrowing works",
+    text: "Request → owner accepts → pay with ShareCoins and place a deposit → meet and enter the PIN → return it → deposit released.",
     target: "none",
   },
   wishlist: {
     id: "wishlist",
-    title: "Can't find it?",
-    text: "Add it to your wishlist and we'll tell you when it's listed.",
+    title: "Can't find what you're looking for?",
+    text: "Add it to your wishlist so neighbours can see what you need and we'll notify you when it's listed.",
     target: "wishlist",
     web: {
       title: "My Wishlist",
@@ -88,7 +88,7 @@ const DEFINITIONS: Record<TourStepId, StepDefinition> = {
   profile: {
     id: "profile",
     title: "Your profile",
-    text: "Your ShareCoins, achievements and verification.",
+    text: "Tap your profile card to see what neighbours see. Manage your cash balance, verification, subscription and settings here too.",
     target: "profile",
   },
   shareCoins: {
@@ -96,6 +96,10 @@ const DEFINITIONS: Record<TourStepId, StepDefinition> = {
     title: "Your ShareCoins",
     text: "Your balance. Earn more by lending, inviting friends and playing sponsored games. Spend it to borrow. Tap for your history.",
     target: "wallet",
+    mobile: {
+      title: "ShareCoin Wallet",
+      text: "Earn ShareCoins by lending, inviting friends, and unlocking achievements. Tap to see ShareCoin and trust score history. Trust score reflects your reliability and participation in the community, unlocking benefits as you build trust.",
+    },
   },
   achievements: {
     id: "achievements",
@@ -120,7 +124,7 @@ const DEFINITIONS: Record<TourStepId, StepDefinition> = {
 /** The order each app shows its steps in. A step in neither list is simply not part of that app's tour. */
 export const TOUR_ORDER: Record<TourPlatform, readonly TourStepId[]> = {
   web: ["welcome", "browse", "list", "inbox", "borrow", "shareCoins", "achievements", "sharedItems", "wishlist", "done"],
-  mobile: ["welcome", "browse", "list", "inbox", "borrow", "wishlist", "profile"],
+  mobile: ["welcome", "browse", "shareCoins", "list", "inbox", "borrow", "wishlist", "profile"],
 };
 
 /** The tour for one app, in order, with that app's wording. */
@@ -134,16 +138,13 @@ export function stepsFor(platform: TourPlatform): TourStep[] {
 export type FinishAction = { key: "list" | "browse"; label: string };
 
 /**
- * What the last step offers. The web's last step has one plain button; mobile's two take the member straight to listing or browsing.
+ * What the last step offers. The web's last step has one plain button; mobile's one button takes the member straight to browsing, beside Back.
  */
 export const FINISH: Record<TourPlatform, { label: string; actions: readonly FinishAction[] }> = {
   web: { label: "Finish", actions: [] },
   mobile: {
     label: "Finish",
-    actions: [
-      { key: "list", label: "List something" },
-      { key: "browse", label: "Start browsing" },
-    ],
+    actions: [{ key: "browse", label: "Start browsing" }],
   },
 };
 

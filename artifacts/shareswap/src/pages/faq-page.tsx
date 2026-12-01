@@ -66,6 +66,10 @@ export default function FAQPage() {
       toast({ title: "Couldn't start the tour", description: "Please try again.", variant: "destructive" });
       return;
     }
+    // The old browser-only "seen" mark would make the home page treat the tour as finished again, so it goes too.
+    if (user) {
+      try { localStorage.removeItem(`hasSeenTutorial_${user.id}`); } catch { /* storage can be blocked */ }
+    }
     await queryClient.invalidateQueries({ queryKey: ["/api/user"] });
     navigate("/");
   };

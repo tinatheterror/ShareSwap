@@ -4,6 +4,8 @@ import { Alert } from "react-native";
 
 const mockRegister = jest.fn().mockResolvedValue(undefined);
 const mockReplace = jest.fn();
+let mockParams: Record<string, string> = {};
+let mockSocialCallback: (() => void) | undefined;
 
 jest.mock("@/hooks/useColors", () => ({
   useColors: () => ({
@@ -13,7 +15,10 @@ jest.mock("@/hooks/useColors", () => ({
 }));
 jest.mock("@/context/AuthContext", () => ({ useAuth: () => ({ register: mockRegister }) }));
 jest.mock("@/hooks/useSocialSignIn", () => ({
-  useSocialSignIn: () => ({ loading: false, appleAvailable: true, lastAuthMethod: null, handleAppleLogin: jest.fn(), handleGoogleLogin: jest.fn() }),
+  useSocialSignIn: (_code: string, onReferralNotFound?: () => void) => {
+    mockSocialCallback = onReferralNotFound;
+    return { loading: false, appleAvailable: true, lastAuthMethod: null, handleAppleLogin: jest.fn(), handleGoogleLogin: jest.fn() };
+  },
 }));
 jest.mock("@/components/AppleSignInButton", () => {
   const { Pressable, Text } = require("react-native");
@@ -22,7 +27,7 @@ jest.mock("@/components/AppleSignInButton", () => {
 });
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: mockReplace }),
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => mockParams,
 }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock("@expo/vector-icons", () => {
@@ -155,5 +160,39 @@ describe("Create account asks for explicit agreement", () => {
     expect(textOf(find(tree, "duplicate-email"))).toContain("An account with this email already exists. Sign in instead.");
     await act(async () => { find(tree, "duplicate-email-sign-in").props.onPress(); });
     expect(mockReplace).toHaveBeenCalledWith({ pathname: "/login", params: { email: "avery@example.com" } });
+  });
+
+  test("the referral code is a visible, labelled optional field, empty by default", () => {
+    expect(JSON.stringify(tree.toJSON())).toContain("Referral code (optional)");
+    expect(find(tree, "referral-code-input").props.value).toBe("");
+    expect(JSON.stringify(tree.toJSON())).not.toContain("Have a referral code?");
+  });
+
+  test("an unknown code is reported as 'Referral code not found' under the field, not as an alert", async () => {
+    mockRegister.mockRejectedValueOnce(Object.assign(new Error("Referral code not found"), { code: "REFERRAL_CODE_NOT_FOUND" }));
+    await tickAndFillAge();
+    await act(async () => { find(tree, "referral-code-input").props.onChangeText("NOSUCH"); });
+    await act(async () => { find(tree, "create-account-button").props.onPress(); });
+    expect(mockRegister.mock.calls.at(-1)?.[0]).toMatchObject({ referralCode: "NOSUCH" });
+    expect(alert).not.toHaveBeenCalled();
+    expect(textOf(find(tree, "referral-error"))).toBe("Referral code not found");
+    await act(async () => { find(tree, "referral-code-input").props.onChangeText("GOOD1"); });
+    expect(tree.root.findAllByProps({ testID: "referral-error" })).toHaveLength(0);
+  });
+
+  test("an unknown code found by Google or Apple sign-in shows the same message under the field", async () => {
+    await act(async () => { mockSocialCallback?.(); });
+    expect(textOf(find(tree, "referral-error"))).toBe("Referral code not found");
+  });
+});
+
+describe("opening the app from an invite link (shareswap://register?ref=CODE)", () => {
+  test("the code is already in the field", async () => {
+    mockParams = { ref: "TINA42" };
+    let opened!: renderer.ReactTestRenderer;
+    await act(async () => { opened = renderer.create(<RegisterScreen />); });
+    expect(find(opened, "referral-code-input").props.value).toBe("TINA42");
+    act(() => { opened.unmount(); });
+    mockParams = {};
   });
 });

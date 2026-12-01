@@ -4,6 +4,7 @@ export type AppleRedirectResult =
   | { kind: "token"; token: string }
   | { kind: "reactivate"; token: string }
   | { kind: "cancelled" }
+  | { kind: "referral_not_found" }
   | { kind: "error"; message: string };
 
 const APPLE_REDIRECT_MESSAGES: Record<string, string> = {
@@ -13,16 +14,17 @@ const APPLE_REDIRECT_MESSAGES: Record<string, string> = {
 };
 
 /** The one-time token (and whether it only reactivates) from the server's Google redirect; ignores a trailing #fragment. */
-export function parseGoogleRedirect(url: string): { token: string | null; reactivate: boolean } {
+export function parseGoogleRedirect(url: string): { token: string | null; reactivate: boolean; referralNotFound: boolean } {
   const query = url.includes("?") ? url.slice(url.indexOf("?") + 1).split("#")[0] : "";
   const params = new URLSearchParams(query);
-  return { token: params.get("token") || null, reactivate: params.get("reactivate") === "1" };
+  return { token: params.get("token") || null, reactivate: params.get("reactivate") === "1", referralNotFound: params.get("referral") === "not_found" };
 }
 
-/** What the server's redirect back into the app means: ?token=, ?reactivate=1&token=, or ?apple=<reason>. */
+/** What the server's redirect back into the app means: ?token=, ?reactivate=1&token=, ?apple=<reason>, or ?referral=not_found. */
 export function parseAppleRedirect(url: string): AppleRedirectResult {
   const query = url.includes("?") ? url.slice(url.indexOf("?") + 1).split("#")[0] : "";
   const params = new URLSearchParams(query);
+  if (params.get("referral") === "not_found") return { kind: "referral_not_found" };
   const reason = params.get("apple");
   if (reason === "cancelled") return { kind: "cancelled" };
   if (reason) return { kind: "error", message: APPLE_REDIRECT_MESSAGES[reason] ?? APPLE_REDIRECT_MESSAGES.failed };

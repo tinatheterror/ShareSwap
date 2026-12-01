@@ -53,11 +53,12 @@ describe("requestAppleCredential", () => {
 
 describe("parseGoogleRedirect", () => {
   it("reads the token and ignores a trailing fragment", () => {
-    expect(parseGoogleRedirect("shareswap://?token=abc")).toEqual({ token: "abc", reactivate: false });
-    expect(parseGoogleRedirect("shareswap://?token=abc#")).toEqual({ token: "abc", reactivate: false });
-    expect(parseGoogleRedirect("exp://h/--/?token=abc&x=1#frag")).toEqual({ token: "abc", reactivate: false });
-    expect(parseGoogleRedirect("shareswap://?reactivate=1&token=reactivate-x#")).toEqual({ token: "reactivate-x", reactivate: true });
-    expect(parseGoogleRedirect("shareswap://")).toEqual({ token: null, reactivate: false });
+    expect(parseGoogleRedirect("shareswap://?token=abc")).toEqual({ token: "abc", reactivate: false, referralNotFound: false });
+    expect(parseGoogleRedirect("shareswap://?token=abc#")).toEqual({ token: "abc", reactivate: false, referralNotFound: false });
+    expect(parseGoogleRedirect("exp://h/--/?token=abc&x=1#frag")).toEqual({ token: "abc", reactivate: false, referralNotFound: false });
+    expect(parseGoogleRedirect("shareswap://?reactivate=1&token=reactivate-x#")).toEqual({ token: "reactivate-x", reactivate: true, referralNotFound: false });
+    expect(parseGoogleRedirect("shareswap://")).toEqual({ token: null, reactivate: false, referralNotFound: false })
+    expect(parseGoogleRedirect("shareswap://?referral=not_found")).toEqual({ token: null, reactivate: false, referralNotFound: true });
   });
 });
 
@@ -66,6 +67,7 @@ describe("parseAppleRedirect", () => {
     expect(parseAppleRedirect("shareswap://login?token=abc")).toEqual({ kind: "token", token: "abc" });
     expect(parseAppleRedirect("shareswap://?reactivate=1&token=reactivate-x")).toEqual({ kind: "reactivate", token: "reactivate-x" });
     expect(parseAppleRedirect("shareswap://?apple=cancelled")).toEqual({ kind: "cancelled" });
+    expect(parseAppleRedirect("shareswap://?referral=not_found")).toEqual({ kind: "referral_not_found" });
     expect(parseAppleRedirect("shareswap://?apple=refused")).toEqual({ kind: "error", message: "This account cannot be used on ShareSwap." });
     expect(parseAppleRedirect("shareswap://?apple=failed")).toMatchObject({ kind: "error" });
     expect(parseAppleRedirect("shareswap://?apple=somethingnew")).toMatchObject({ kind: "error" });

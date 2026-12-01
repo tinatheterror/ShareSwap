@@ -1,9 +1,7 @@
 import { Check, Copy, Gift, Share2, Users } from "lucide-react-native";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import React, { useState } from "react";
 import {
-  ActivityIndicator,
-  Alert,
   Clipboard,
   Pressable,
   ScrollView,
@@ -16,7 +14,8 @@ import { ScreenHeader } from "@/components/ScreenHeader";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/context/AuthContext";
-import { apiGet, apiPost, BASE_URL } from "@/lib/api";
+import { apiGet, BASE_URL } from "@/lib/api";
+import { REFERRAL_REWARD_COPY, referralInviteLink, referralShareText } from "@/lib/referralCopy";
 
 interface User {
   referralCode?: string;
@@ -26,9 +25,7 @@ interface User {
 export default function ReferralsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const queryClient = useQueryClient();
   const { user: authenticatedUser } = useAuth();
-  const [generatedCode, setGeneratedCode] = useState<string | null>(null);
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
 
   const { data: user } = useQuery<User>({
@@ -37,20 +34,9 @@ export default function ReferralsScreen() {
     enabled: !!authenticatedUser,
   });
 
-  const code = generatedCode ?? user?.referralCode ?? null;
+  const code = user?.referralCode ?? null;
 
-  const generateMutation = useMutation({
-    mutationFn: () => apiPost<{ referralCode: string }>("/api/referrals/generate", {}),
-    onSuccess: (data) => {
-      setGeneratedCode(data.referralCode);
-      queryClient.invalidateQueries({ queryKey: ["/api/user"] });
-    },
-    onError: () => {
-      Alert.alert("Error", "Failed to generate referral code. Please try again.");
-    },
-  });
-
-  const registerLink = code ? `${BASE_URL}/register?ref=${code}` : null;
+  const registerLink = code ? referralInviteLink(BASE_URL, code) : null;
 
   async function copyCode() {
     if (!code) return;
@@ -72,7 +58,7 @@ export default function ReferralsScreen() {
       await Share.share({
         title: "Join ShareSwap",
         // Match web: text + url
-        message: `Hi! Join me on ShareSwap with code ${code} — it helps me earn ShareCoins.\n${registerLink}`,
+        message: `${referralShareText(code)}\n${registerLink}`,
         url: registerLink, // iOS uses this; Android uses message
       });
     } catch {
@@ -93,8 +79,8 @@ export default function ReferralsScreen() {
             <Users size={26} color={colors.primary} strokeWidth={1.75} />
             <Text style={[styles.heroTitle, { color: colors.foreground }]}>Invite Friends</Text>
           </View>
-          <Text style={[styles.heroSub, { color: colors.mutedForeground }]}>
-            Help grow your neighbourhood community and earn rewards.
+          <Text style={[styles.heroSub, { color: colors.mutedForeground }]} testID="referral-reward-copy">
+            {REFERRAL_REWARD_COPY}
           </Text>
         </View>
 
@@ -160,29 +146,15 @@ export default function ReferralsScreen() {
                 <Text style={[styles.howItem, { color: colors.primary + "cc" }]}>• Share your code with friends</Text>
                 <Text style={[styles.howItem, { color: colors.primary + "cc" }]}>• They sign up using your code</Text>
                 <Text style={[styles.howItem, { color: colors.primary + "cc" }]}>
-                  • After they complete their first transaction, you earn 10 ShareCoins
+                  • When they get verified (ID and card), you get 10 ShareCoins and they get 5
                 </Text>
               </View>
             </View>
           ) : (
             <View style={styles.noCodeSection}>
-              <Text style={[styles.noCodeText, { color: colors.mutedForeground }]}>
-                When neighbours sign up using your code you'll earn ShareCoins to use on future rentals or requests.
+              <Text style={[styles.noCodeText, { color: colors.mutedForeground }]} testID="referral-no-code">
+                We couldn't find your referral code. Please contact support.
               </Text>
-              <Pressable
-                style={({ pressed }) => [
-                  styles.generateBtn,
-                  { backgroundColor: pressed ? colors.primary + "cc" : colors.primary },
-                ]}
-                onPress={() => generateMutation.mutate()}
-                disabled={generateMutation.isPending}
-              >
-                {generateMutation.isPending ? (
-                  <ActivityIndicator size="small" color="#fff" />
-                ) : (
-                  <Text style={styles.generateBtnText}>Generate Referral Code</Text>
-                )}
-              </Pressable>
             </View>
           )}
         </View>
@@ -196,9 +168,9 @@ export default function ReferralsScreen() {
               <View style={[styles.benefitIcon, { backgroundColor: colors.primary + "18" }]}>
                 <Gift size={28} color={colors.primary} strokeWidth={1.5} />
               </View>
-              <Text style={[styles.benefitTitle, { color: colors.foreground }]}>Earn 10 ShareCoins</Text>
+              <Text style={[styles.benefitTitle, { color: colors.foreground }]}>Earn ShareCoins</Text>
               <Text style={[styles.benefitText, { color: colors.mutedForeground }]}>
-                For every friend who completes their first transaction.
+                10 for you and 5 for your friend, once they are verified.
               </Text>
             </View>
 
@@ -299,18 +271,6 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_400Regular",
     textAlign: "center",
     lineHeight: 20,
-  },
-  generateBtn: {
-    paddingHorizontal: 24,
-    paddingVertical: 13,
-    borderRadius: 10,
-    minWidth: 200,
-    alignItems: "center",
-  },
-  generateBtnText: {
-    fontSize: 15,
-    fontFamily: "Inter_600SemiBold",
-    color: "#fff",
   },
 
   copyLinkBtn: {

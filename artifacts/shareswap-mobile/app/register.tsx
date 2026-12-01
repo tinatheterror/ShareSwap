@@ -21,6 +21,7 @@ import { GUIDELINES_URL, openLegalLink, PRIVACY_URL, TERMS_URL } from "@/lib/leg
 import { AgeFields, ageComplete, emptyAge, type AgeValue } from "@/components/AgeFields";
 import { SocialSignInButtons } from "@/components/SocialSignInButtons";
 import { useSocialSignIn } from "@/hooks/useSocialSignIn";
+import { REFERRAL_NOT_FOUND_MESSAGE } from "@/lib/referralCopy";
 
 const MIN_PASSWORD_LENGTH = 8;
 
@@ -39,11 +40,12 @@ export default function RegisterScreen() {
   const [duplicateEmail, setDuplicateEmail] = useState<string | null>(null);
   const [referralCode, setReferralCode] = useState(params.ref ?? "");
   const [showPassword, setShowPassword] = useState(false);
-  const [showReferral, setShowReferral] = useState(!!params.ref);
+  // "Referral code not found": the server refused a code that belongs to nobody (here, or before Google or Apple).
+  const [referralError, setReferralError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [age, setAge] = useState<AgeValue>(emptyAge);
-  const social = useSocialSignIn(referralCode);
+  const social = useSocialSignIn(referralCode, () => setReferralError(REFERRAL_NOT_FOUND_MESSAGE));
 
   async function handleRegister() {
     if (!firstName.trim() || !lastName.trim()) {
@@ -85,6 +87,10 @@ export default function RegisterScreen() {
       router.replace("/verify-email-prompt");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Registration failed. Please try again.";
+      if ((err as { code?: string })?.code === "REFERRAL_CODE_NOT_FOUND") {
+        setReferralError(REFERRAL_NOT_FOUND_MESSAGE);
+        return;
+      }
       if ((err as { code?: string })?.code === "EMAIL_ALREADY_REGISTERED") {
         setDuplicateEmail(msg);
         return;
@@ -217,28 +223,31 @@ export default function RegisterScreen() {
 
           <Text style={[styles.helper, { color: colors.mutedForeground }]}>At least {MIN_PASSWORD_LENGTH} characters.</Text>
 
-          {/* Referral code toggle */}
-          <Pressable style={styles.referralRow} onPress={() => setShowReferral((v) => !v)}>
-            <Feather name="tag" size={16} color={colors.mutedForeground} />
-            <Text style={[styles.referralLink, { color: colors.mutedForeground }]}>
-              Have a referral code?
-            </Text>
-          </Pressable>
-
-          {showReferral && (
-            <View style={[styles.inputWrapper, { backgroundColor: colors.muted, borderColor: colors.border, marginTop: -4 }]}>
+          {/* Referral code: a labelled optional field, filled in when the app was opened from an invite link */}
+          <View style={styles.fieldBlock}>
+            <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Referral code (optional)</Text>
+            <View
+              style={[
+                styles.inputWrapper,
+                { backgroundColor: colors.muted, borderColor: referralError ? "#dc2626" : colors.border },
+              ]}
+            >
               <Feather name="tag" size={15} color={colors.mutedForeground} />
               <TextInput
+                testID="referral-code-input"
                 style={[styles.input, { color: colors.foreground }]}
-                placeholder="Referral code"
+                placeholder="Enter referral code"
                 placeholderTextColor={colors.mutedForeground}
                 value={referralCode}
-                onChangeText={setReferralCode}
+                onChangeText={(value) => { setReferralCode(value); setReferralError(null); }}
                 autoCapitalize="characters"
                 autoCorrect={false}
               />
             </View>
-          )}
+            {referralError ? (
+              <Text testID="referral-error" accessibilityRole="alert" style={styles.fieldError}>{referralError}</Text>
+            ) : null}
+          </View>
 
           {/* Age of majority where they live: checked by the server, birth date not kept. */}
           <AgeFields value={age} onChange={setAge} />
@@ -344,6 +353,9 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     elevation: 3,
   },
+  fieldBlock: { gap: 6 },
+  fieldLabel: { fontSize: 13, fontFamily: "Inter_600SemiBold" },
+  fieldError: { fontSize: 13, fontFamily: "Inter_500Medium", color: "#dc2626" },
   orText: { fontSize: 13, fontFamily: "Inter_500Medium", textAlign: "center" },
   helper: { fontSize: 12, lineHeight: 17, fontFamily: "Inter_400Regular", marginTop: -6 },
   duplicateBox: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, borderRadius: 12, borderWidth: 1, borderColor: "#fecaca", backgroundColor: "#fef2f2", padding: 12 },
@@ -369,16 +381,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 15,
     fontFamily: "Inter_400Regular",
-  },
-  referralRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  referralLink: {
-    fontSize: 14,
-    fontFamily: "Inter_400Regular",
-    textDecorationLine: "underline",
   },
   submitBtn: {
     borderRadius: 14,

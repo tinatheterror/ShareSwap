@@ -8,15 +8,18 @@ import { registerPushToken } from "@/hooks/usePushNotifications";
 import { BASE_URL, apiRequest } from "@/lib/api";
 import { APPLE_USER_KEY, AppleSignInCancelled, appleSignInAvailable, requestAppleCredential } from "@/lib/appleSignIn";
 import { parseAppleRedirect, parseGoogleRedirect } from "@/lib/appleRedirect";
+import { REFERRAL_NOT_FOUND_MESSAGE } from "@/lib/referralCopy";
 
 /**
  * Continue with Apple and Continue with Google, for the sign-in screen and the sign-up screen alike. Both end the same way: the person
  * is signed in, and a new account is asked for the Terms and their age by the blocking screen that follows (the server decides).
- * `referralCode` is carried to the Apple browser flow on Android.
+ * `referralCode` goes with the sign-in (Apple's sheet on iOS, the browser flows). When the server says it belongs to nobody,
+ * `onReferralNotFound` is called (the sign-up screen shows "Referral code not found"); without it an alert says so.
  */
-export function useSocialSignIn(referralCode: string = "") {
+export function useSocialSignIn(referralCode: string = "", onReferralNotFound?: () => void) {
   const { setUserData } = useAuth();
   const [loading, setLoading] = useState(false);
+  const referralNotFound = () => (onReferralNotFound ? onReferralNotFound() : Alert.alert("Sign-in failed", REFERRAL_NOT_FOUND_MESSAGE));
   const [lastAuthMethod, setLastAuthMethod] = useState<"google" | "apple" | "email" | null>(null);
   // Sign in with Apple: Apple's sheet on iOS (when the device supports it); the browser redirect flow on Android and the web.
   const [appleAvailable, setAppleAvailable] = useState(Platform.OS !== "ios");
@@ -73,7 +76,8 @@ export function useSocialSignIn(referralCode: string = "") {
       if (Platform.OS === "ios") {
         const { appleUser: credentialUser, ...payload } = await requestAppleCredential();
         appleUser = credentialUser;
-        const resp = await apiRequest("POST", "/api/auth/apple/native", payload);
+        const ref = referralCode.trim();
+        const resp = await apiRequest("POST", "/api/auth/apple/native", ref ? { ...payload, ref } : payload);
         const body = await resp.json();
         if (body?.reactivate && typeof body.token === "string") {
           signedIn = await offerReactivation(body.token);
@@ -92,6 +96,7 @@ export function useSocialSignIn(referralCode: string = "") {
         if (result.type !== "success") return;
         const outcome = parseAppleRedirect(result.url);
         if (outcome.kind === "cancelled") return;
+        if (outcome.kind === "referral_not_found") return referralNotFound();
         if (outcome.kind === "error") throw new Error(outcome.message);
         if (outcome.kind === "reactivate") {
           signedIn = await offerReactivation(outcome.token);
@@ -109,6 +114,7 @@ export function useSocialSignIn(referralCode: string = "") {
       registerPushToken().catch(() => {});
     } catch (err: unknown) {
       if (err instanceof AppleSignInCancelled) return;
+      if ((err as { code?: string })?.code === "REFERRAL_CODE_NOT_FOUND") return referralNotFound();
       const msg = err instanceof Error ? err.message : "Apple sign-in failed.";
       Alert.alert("Sign-in failed", msg);
     } finally {
@@ -118,10 +124,11 @@ export function useSocialSignIn(referralCode: string = "") {
 
   async function handleGoogleLogin() {
     if (Platform.OS === "web") {
-      window.location.href = `${BASE_URL}/api/auth/google`;
+      window.location.href = `${BASE_URL}/api/auth/google${referralCode.trim() ? `?ref=${encodeURIComponent(referralCode.trim())}` : ""}`;
     } else {
       const redirectUri = Linking.createURL("/");
-      const googleUrl = `${BASE_URL}/api/auth/google?platform=native&redirect_uri=${encodeURIComponent(redirectUri)}`;
+      const ref = referralCode.trim() ? `&ref=${encodeURIComponent(referralCode.trim())}` : "";
+      const googleUrl = `${BASE_URL}/api/auth/google?platform=native&redirect_uri=${encodeURIComponent(redirectUri)}${ref}`;
       setLoading(true);
       try {
         const result = await WebBrowser.openAuthSessionAsync(googleUrl, redirectUri);
@@ -133,6 +140,7 @@ export function useSocialSignIn(referralCode: string = "") {
           // call so the session cookie is set in the right jar.
           const url = result.url;
           const redirect = parseGoogleRedirect(url);
+          if (redirect.referralNotFound) return referralNotFound();
           if (redirect.reactivate && redirect.token) {
             // Google confirmed the account, but it is deactivated: offer to bring it back.
             const reactivateToken = redirect.token;

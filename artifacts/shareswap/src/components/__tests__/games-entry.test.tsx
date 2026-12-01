@@ -111,9 +111,16 @@ describe("Games entry points once a sponsored game is active", () => {
 });
 
 describe("when the list of games cannot be read", () => {
-  it("the entry shows, and the Games page explains itself", async () => {
+  it("the entries stay hidden, in the wallet menu and in the sheet", async () => {
     games = new Error("offline");
-    wrap(<GamesMobileMenuItem onNavigate={() => {}} />);
-    await waitFor(() => expect(screen.getByRole("link", { name: /Play Games/ })).toBeTruthy());
+    const first = wrap(<GamesMobileMenuItem onNavigate={() => {}} />);
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(first.container.textContent).toBe("");
+    first.unmount();
+
+    wrap(modal);
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(screen.queryByRole("button", { name: /Play games/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /Invite friends/i })).toBeTruthy();
   });
 });

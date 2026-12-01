@@ -176,13 +176,13 @@ describe("skipping and finishing never leave it stuck", () => {
   test("the hardware back button skips it", async () => {
     const { BackHandler } = require("react-native");
     let handler: (() => boolean) | undefined;
-    const spy = jest.spyOn(BackHandler, "addEventListener").mockImplementation((_e: string, h: () => boolean) => { handler = h; return { remove: () => {} } as any; });
+    const spy = jest.spyOn(BackHandler, "addEventListener").mockImplementation((_event: unknown, listener: unknown) => { handler = listener as () => boolean; return { remove: () => {} }; });
     const tree = await mount();
     await act(async () => { handler?.(); });
     expect(maybe(tree, "tour-card")).toHaveLength(0);
     expect(posted()).toEqual([{ completed: true }]);
     spy.mockRestore();
-  });;
+  });
 
   test("Start browsing finishes it, saves it and opens Home", async () => {
     const tree = await mount();

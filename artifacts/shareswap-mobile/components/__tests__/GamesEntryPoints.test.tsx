@@ -99,11 +99,15 @@ describe("once a sponsored game is active, the normal entries come back by thems
   });
 });
 
-test("if the games list cannot be read, the entry shows and the Games screen explains itself", async () => {
+test("if the games list cannot be read, the entries stay hidden", async () => {
   mockApiGet.mockImplementation(async (path: string) => {
     if (path === "/api/games") throw new Error("offline");
     return { shareCoins: 4 };
   });
-  const tree = await mount(wallet);
-  expect(allText(tree)).toContain("Play Games");
+  const walletTree = await mount(wallet);
+  expect(allText(walletTree)).not.toMatch(/games/i);
+  expect(allText(walletTree)).toContain("Invite Friends");
+  const modalTree = await mount(modal);
+  expect(allText(modalTree)).not.toMatch(/games/i);
+  expect(allText(modalTree)).toContain("Invite friends");
 });

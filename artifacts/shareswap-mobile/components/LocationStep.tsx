@@ -1,11 +1,13 @@
 import { Feather } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
+import { useSegments } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import { apiGet, apiPost } from "@/lib/api";
+import { AUTH_SHEET_CLOSE_MS, onAuthSheet } from "@/lib/firstRun";
 import { NOT_IN_CANADA_MESSAGE, RADIUS_CHOICES, needsLocationSetup, postalInputProblem, postalLookupKey } from "@/lib/location";
 
 type PostalArea = { fsa: string; name: string; province: string };
@@ -143,11 +145,28 @@ export function LocationStep({
   );
 }
 
-/** A full-screen step nobody can dismiss until a Canadian postal area is saved. It waits for the Terms and age check, which come first. */
+/**
+ * A full-screen step nobody can dismiss until a Canadian postal area is saved. It waits for the Terms and age check, which come first,
+ * and for the sign-in / sign-up sheet to finish closing: iOS drops a full-screen modal presented while another is still animating
+ * away, which left a brand-new member with no location step (and so no tour) after Create Account.
+ */
 export function LocationGate() {
   const { user } = useAuth();
+  const sheetOpen = onAuthSheet(useSegments() as string[]);
+  // On a cold launch there is no sheet to wait for, so start settled.
+  const [settled, setSettled] = useState(!sheetOpen);
+  useEffect(() => {
+    if (sheetOpen) {
+      setSettled(false);
+      return;
+    }
+    const timer = setTimeout(() => setSettled(true), AUTH_SHEET_CLOSE_MS);
+    return () => clearTimeout(timer);
+  }, [sheetOpen]);
+
   if (!user || user.termsAcceptanceRequired === true || user.ageConfirmationRequired === true) return null;
   if (!needsLocationSetup(user)) return null;
+  if (sheetOpen || !settled) return null;
   return (
     <Modal visible animationType="fade" transparent={false} onRequestClose={() => {}}>
       <LocationStep onDone={() => {}} initialPostalCode={user.defaultPostalCode} initialRadius={user.locationRadius} />

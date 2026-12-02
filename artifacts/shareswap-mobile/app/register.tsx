@@ -138,7 +138,9 @@ export default function RegisterScreen() {
         dateOfBirth: age.dateOfBirth,
         region: age.region,
       });
-      router.replace("/verify-email-prompt");
+      // Straight to the app: the location step comes up first, then the tour, and the "Verify your email" banner (with Resend)
+      // stays on the home screen throughout. See lib/firstRun.ts.
+      router.replace("/(tabs)" as never);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Registration failed. Please try again.";
       if ((err as { code?: string })?.code === "REFERRAL_CODE_NOT_FOUND") {

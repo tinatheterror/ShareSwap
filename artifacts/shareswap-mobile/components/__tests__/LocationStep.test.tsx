@@ -14,6 +14,7 @@ jest.mock("@expo/vector-icons", () => {
   const mockReact = require("react");
   return { Feather: (props: object) => mockReact.createElement(View, props) };
 });
+jest.mock("expo-router", () => ({ useSegments: () => ["(tabs)"] }));
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: mockInvalidate }) }));
 jest.mock("@/lib/api", () => ({ apiGet: jest.fn(), apiPost: jest.fn() }));
 jest.mock("@/context/AuthContext", () => ({ useAuth: () => ({ user: mockUser, refetchUser: mockRefetchUser }) }));

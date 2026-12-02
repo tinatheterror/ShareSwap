@@ -5,6 +5,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { X, ArrowRight, BadgeCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLocation } from "wouter";
+import { verificationNudgeReady } from "@/lib/first-run";
 
 const EXCLUDED_PATHS = [
   "/payment-methods",
@@ -43,42 +44,40 @@ export function VerificationNudge() {
     },
   });
 
+  // The tour ends with this event; the account's flag (or the old browser-only mark) says it ended earlier.
+  const [tourJustFinished, setTourJustFinished] = useState(false);
   useEffect(() => {
-    if (
-      !nudgeStatus ||
-      nudgeStatus.hasSeenNudge ||
-      nudgeStatus.isVerified ||
-      !user
-    )
-      return;
+    const handleTutorialComplete = () => setTourJustFinished(true);
+    window.addEventListener("tutorial-complete", handleTutorialComplete);
+    return () => window.removeEventListener("tutorial-complete", handleTutorialComplete);
+  }, []);
 
-    // The tour's flag is on the account; the browser-only mark is what older visits left behind.
-    let legacyDone: string | null = null;
+  let legacyDone: string | null = null;
+  if (user) {
     try {
       legacyDone = localStorage.getItem(`hasSeenTutorial_${user.id}`);
     } catch {
       /* storage can be blocked */
     }
-    const tutorialDone = (user as any).onboardingTutorialCompletedAt || legacyDone;
+  }
+  const tourDone = !!((user as any)?.onboardingTutorialCompletedAt || legacyDone || tourJustFinished);
+  // Location, tour and email verification all come first (see lib/first-run.ts).
+  const ready =
+    !!user && !!nudgeStatus && !nudgeStatus.hasSeenNudge && !nudgeStatus.isVerified && verificationNudgeReady(user as any, tourDone);
 
-    if (tutorialDone) {
-      // Tutorial already completed — show after short delay
-      const timer = setTimeout(() => setIsVisible(true), 1500);
-      return () => clearTimeout(timer);
-    } else {
-      // Tutorial not yet completed — wait for it to finish
-      const handleTutorialComplete = () => {
-        setTimeout(() => setIsVisible(true), 800);
-      };
-      window.addEventListener("tutorial-complete", handleTutorialComplete);
-      return () =>
-        window.removeEventListener("tutorial-complete", handleTutorialComplete);
+  useEffect(() => {
+    if (!ready) {
+      setIsVisible(false);
+      return;
     }
-  }, [nudgeStatus, user]);
+    const timer = setTimeout(() => setIsVisible(true), tourJustFinished ? 800 : 1500);
+    return () => clearTimeout(timer);
+  }, [ready, tourJustFinished]);
 
   if (
     !isVisible ||
     isExcludedPage ||
+    !ready ||
     !nudgeStatus ||
     nudgeStatus.hasSeenNudge ||
     nudgeStatus.isVerified

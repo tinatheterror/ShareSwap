@@ -7,6 +7,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 import { useAuth } from "@/context/AuthContext";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
+import { verificationNudgeReady } from "@/lib/firstRun";
 import { apiGet, apiPost } from "@/lib/api";
 
 interface NudgeStatus {
@@ -43,8 +44,9 @@ export function VerificationNudge() {
     },
   });
 
-  // Don't show if: loading, no user, already seen, already fully verified
-  if (!user || tourActive || isLoading || !nudge || nudge.hasSeenNudge || nudge.isVerified) {
+  // Don't show if: loading, no user, already seen, already fully verified, or anything earlier in the first-run order is still open
+  // (location step, tour, email verification: see lib/firstRun.ts).
+  if (!verificationNudgeReady(user, tourActive) || isLoading || !nudge || nudge.hasSeenNudge || nudge.isVerified) {
     return null;
   }
 

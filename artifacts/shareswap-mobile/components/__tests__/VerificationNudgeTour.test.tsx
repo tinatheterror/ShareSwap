@@ -15,7 +15,7 @@ jest.mock("@tanstack/react-query", () => ({
   useMutation: () => ({ mutate: jest.fn(), isPending: false }),
   useQueryClient: () => ({ setQueryData: jest.fn() }),
 }));
-jest.mock("@/context/AuthContext", () => ({ useAuth: () => ({ user: { id: 1 } }) }));
+jest.mock("@/context/AuthContext", () => ({ useAuth: () => ({ user: { id: 1, hasCompletedLocationSetup: true, defaultLatitude: "49.2", canSwap: true, missing: [] } }) }));
 jest.mock("@/context/OnboardingContext", () => ({ useOnboarding: () => ({ active: mockTourActive }) }));
 jest.mock("@/hooks/useColors", () => ({ useColors: () => ({ primary: "#0d9488", primaryForeground: "#fff", foreground: "#111", mutedForeground: "#666", card: "#fff", border: "#ddd" }) }));
 jest.mock("@/lib/api", () => ({ apiGet: jest.fn(), apiPost: jest.fn() }));

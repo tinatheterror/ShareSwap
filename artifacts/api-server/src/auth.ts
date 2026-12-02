@@ -755,10 +755,14 @@ export function setupAuth(app: Express) {
     try {
       const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
       if (!email || !email.includes("@") || email.length > 254) {
-        return res.status(400).json({ message: "Please enter a valid email address." });
+        res.status(400).json({ message: "Please enter a valid email address." });
+        return;
       }
       const [existing] = await getUserByUsername(email);
-      if (!existing) return res.json({ exists: false, hasPassword: false, providers: [] });
+      if (!existing) {
+        res.json({ exists: false, hasPassword: false, providers: [] });
+        return;
+      }
       // An account that signed up with Apple or Google has no password: the page offers that provider instead.
       const providers: ("apple" | "google")[] = [];
       if (existing.appleId) providers.push("apple");

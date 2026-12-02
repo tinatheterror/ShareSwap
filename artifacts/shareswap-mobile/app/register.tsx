@@ -278,17 +278,6 @@ export default function RegisterScreen() {
             </>
           ) : (
             <>
-              <Pressable
-                testID="signed-up-with-apple-hint"
-                accessibilityRole="button"
-                onPress={social.appleAvailable ? social.handleAppleLogin : () => router.replace("/login" as never)}
-                hitSlop={8}
-              >
-                <Text style={[styles.helper, { color: colors.mutedForeground, marginTop: 0 }]}>
-                  Signed up with Apple before? Use Continue with Apple instead.
-                </Text>
-              </Pressable>
-
               {/* First name */}
               <View style={[styles.inputWrapper, { backgroundColor: colors.muted, borderColor: colors.border }]}>
                 <Feather name="user" size={15} color={colors.mutedForeground} />
@@ -323,7 +312,7 @@ export default function RegisterScreen() {
                 />
               </View>
               <Text style={[styles.helper, { color: colors.mutedForeground }]} testID="last-name-helper">
-                Only your last initial is shown to neighbours.
+                Neighbours only see your last initial.
               </Text>
 
               {/* Referral code: a labelled optional field, filled in when the app was opened from an invite link */}
@@ -354,10 +343,6 @@ export default function RegisterScreen() {
 
               {/* Age of majority where they live: checked by the server, birth date not kept. */}
               <AgeFields value={age} onChange={setAge} />
-
-              <Text style={[styles.helper, { color: colors.mutedForeground }]} testID="register-verify-copy">
-                Verify your email to list, message or request items. You can browse right away.
-              </Text>
 
               {/* Agreement: explicit, and required before the account is created. */}
               <View style={styles.agreeRow}>

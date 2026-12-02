@@ -72,7 +72,7 @@ export function AgeFields({ value, onChange }: { value: AgeValue; onChange: (val
         style={[styles.field, styles.input, { borderColor: colors.border, backgroundColor: colors.card, color: colors.foreground }]}
       />
       <Text style={[styles.hint, { color: colors.mutedForeground }]}>
-        You must have reached the age of majority where you live{chosen ? ` (${chosen.ageOfMajority} in ${chosen.name})` : ""} to use ShareSwap. We use your date of birth only to check this and do not keep it.
+        You must be {chosen ? `${chosen.ageOfMajority}+ in ${chosen.name}` : "of age where you live"} to use ShareSwap. We only use your birth date to check this and don't keep it.
       </Text>
 
       <Modal visible={picking} animationType="slide" onRequestClose={() => setPicking(false)}>

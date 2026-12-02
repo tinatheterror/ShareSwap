@@ -568,15 +568,6 @@ export default function AuthPage() {
               </div>
             )}
             {!isLogin && (
-              <a
-                href={providerHref("apple")}
-                data-testid="signed-up-with-apple-hint"
-                className="block text-xs text-gray-500 underline"
-              >
-                Signed up with Apple before? Use Continue with Apple instead.
-              </a>
-            )}
-            {!isLogin && (
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-2">
                   <Label htmlFor="firstName">First name</Label>
@@ -602,7 +593,7 @@ export default function AuthPage() {
                     autoComplete="family-name"
                   />
                 </div>
-                <p className="col-span-2 -mt-1 text-xs text-gray-500">Only your last initial is shown to neighbours.</p>
+                <p className="col-span-2 -mt-1 text-xs text-gray-500">Neighbours only see your last initial.</p>
               </div>
             )}
 
@@ -677,11 +668,6 @@ export default function AuthPage() {
                   Forgot password?
                 </button>
               </div>
-            )}
-            {!isLogin && (
-              <p className="text-xs text-gray-500 text-center">
-                Verify your email to list, message or request items. You can browse right away.
-              </p>
             )}
           </form>
         </DialogContent>

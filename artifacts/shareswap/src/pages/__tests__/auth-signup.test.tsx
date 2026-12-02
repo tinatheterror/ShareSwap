@@ -75,8 +75,9 @@ describe("the web sign-up form", () => {
     expect((screen.getByLabelText("First name") as HTMLInputElement).required).toBe(true);
     expect((screen.getByLabelText("Last name") as HTMLInputElement).required).toBe(true);
     expect(screen.queryByLabelText("Full Name")).toBeNull();
-    expect(screen.getByText("Only your last initial is shown to neighbours.")).toBeTruthy();
-    expect(screen.getByText("Verify your email to list, message or request items. You can browse right away.")).toBeTruthy();
+    expect(screen.getByText("Neighbours only see your last initial.")).toBeTruthy();
+    expect(screen.queryByText("Verify your email to list, message or request items. You can browse right away.")).toBeNull();
+    expect(screen.getByText(/to use ShareSwap\. We only use your birth date to check this and don't keep it\./)).toBeTruthy();
     expect(screen.queryByText("At least 8 characters.")).toBeNull();
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "1234567" } });
     expect(screen.getByText("At least 8 characters.")).toBeTruthy();
@@ -97,13 +98,11 @@ describe("the web sign-up form", () => {
     expect(submit.disabled).toBe(true);
   });
 
-  it("an address the server says is free opens sign-up with a hint about Apple, and never tries to log in", async () => {
+  it("an address the server says is free opens sign-up without an Apple hint, and never tries to log in", async () => {
     renderPage();
     await openSignUp();
     expect(fetchMock.mock.calls.some(([url]) => url === "/api/login")).toBe(false);
-    const hint = screen.getByTestId("signed-up-with-apple-hint");
-    expect(hint.textContent).toBe("Signed up with Apple before? Use Continue with Apple instead.");
-    expect(hint.getAttribute("href")).toContain("apple");
+    expect(screen.queryByTestId("signed-up-with-apple-hint")).toBeNull();
   });
 
   it("goes back to the password step with a message when sign-up finds the address already registered", async () => {

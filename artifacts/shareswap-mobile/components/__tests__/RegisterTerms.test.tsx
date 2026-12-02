@@ -152,11 +152,13 @@ describe("Create account asks for explicit agreement", () => {
     expect(mockRegister).not.toHaveBeenCalled();
   });
 
-  test("says what the last name is for and what verification unlocks, with no Apple or Google buttons", () => {
+  test("says what the last name is for and the age note, with no Apple or Google buttons", () => {
     const text = (testID: string) => find(tree, testID).props.children;
-    expect(text("last-name-helper")).toBe("Only your last initial is shown to neighbours.");
-    expect(text("register-verify-copy")).toBe("Verify your email to list, message or request items. You can browse right away.");
+    expect(text("last-name-helper")).toBe("Neighbours only see your last initial.");
     const rendered = JSON.stringify(tree.toJSON());
+    expect(rendered).not.toContain("Verify your email to list, message or request items");
+    expect(tree.root.findAllByProps({ testID: "register-verify-copy" })).toHaveLength(0);
+    expect(rendered).toContain("We only use your birth date to check this and don't keep it.");
     expect(rendered).toContain("New here? Sign up. Already a member? Log in.");
     expect(rendered).not.toContain("Continue with Google");
     expect(tree.root.findAllByProps({ testID: "apple-button" })).toHaveLength(0);
@@ -301,11 +303,9 @@ describe("Apple and Google accounts on the email page", () => {
     expect(tree.root.findAllByProps({ testID: "apple-button" })).toHaveLength(0);
   });
 
-  test("no account opens sign-up with a hint about signing up with Apple before, which starts Apple sign-in", async () => {
+  test("no account opens sign-up without any hint about signing up with Apple before", async () => {
     await lookup({ exists: false, hasPassword: false, providers: [] });
-    expect(textOf(find(tree, "signed-up-with-apple-hint"))).toBe("Signed up with Apple before? Use Continue with Apple instead.");
-    await act(async () => { find(tree, "signed-up-with-apple-hint").props.onPress(); });
-    expect(mockApple).toHaveBeenCalledTimes(1);
+    expect(tree.root.findAllByProps({ testID: "signed-up-with-apple-hint" })).toHaveLength(0);
   });
 });
 

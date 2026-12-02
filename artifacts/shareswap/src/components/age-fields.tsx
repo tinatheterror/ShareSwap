@@ -48,7 +48,7 @@ export function AgeFields({ value, onChange, idPrefix = "age" }: { value: AgeVal
         />
       </div>
       <p className="text-xs text-gray-500">
-        You must have reached the age of majority where you live{chosen ? ` (${chosen.ageOfMajority} in ${chosen.name})` : ""} to use ShareSwap. We use your date of birth only to check this and do not keep it.
+        You must be {chosen ? `${chosen.ageOfMajority}+ in ${chosen.name}` : "of age where you live"} to use ShareSwap. We only use your birth date to check this and don't keep it.
       </p>
     </div>
   );

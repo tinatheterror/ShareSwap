@@ -235,6 +235,24 @@ describe("step one: email and password only", () => {
     expect(inputs(tree)).toHaveLength(2);
   });
 
+  test.each([
+    ["a 404 from the server", Object.assign(new Error("We couldn't find that."), { status: 404 })],
+    ["a 500 from the server", Object.assign(new Error("Something went wrong on our side."), { status: 500 })],
+    ["no network", new Error("We couldn't reach ShareSwap. Check your connection and try again.")],
+  ])("when the email check fails with %s it says 'Something went wrong. Try again.' and neither opens sign-up nor logs in", async (_label, failure) => {
+    mockApiPost.mockRejectedValueOnce(failure);
+    await act(async () => { find(tree, "continue-button").props.onPress(); });
+    expect(textOf(find(tree, "login-error"))).toBe("Something went wrong. Try again.");
+    expect(JSON.stringify(tree.toJSON())).not.toContain("We couldn't find that");
+    expect(mockLogin).not.toHaveBeenCalled();
+    expect(inputs(tree)).toHaveLength(2);
+    expect(tree.root.findAllByProps({ testID: "create-account-button" })).toHaveLength(0);
+    // Trying again after the server recovers works.
+    mockApiPost.mockResolvedValueOnce({ exists: false, hasPassword: false, providers: [] });
+    await act(async () => { find(tree, "continue-button").props.onPress(); });
+    expect(find(tree, "create-account-button")).toBeTruthy();
+  });
+
   test("an address with no account opens the sign-up fields without trying to log in", async () => {
     mockApiPost.mockResolvedValueOnce({ exists: false, hasPassword: false, providers: [] });
     await act(async () => { find(tree, "continue-button").props.onPress(); });

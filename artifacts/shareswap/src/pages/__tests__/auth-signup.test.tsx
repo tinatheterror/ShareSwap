@@ -77,7 +77,11 @@ describe("the web sign-up form", () => {
     expect(screen.queryByLabelText("Full Name")).toBeNull();
     expect(screen.getByText("Only your last initial is shown to neighbours.")).toBeTruthy();
     expect(screen.getByText("Verify your email to list, message or request items. You can browse right away.")).toBeTruthy();
+    expect(screen.queryByText("At least 8 characters.")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "1234567" } });
     expect(screen.getByText("At least 8 characters.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "12345678" } });
+    expect(screen.queryByText("At least 8 characters.")).toBeNull();
     expect((screen.getByLabelText("Password") as HTMLInputElement).minLength).toBe(8);
   });
 
@@ -135,6 +139,26 @@ describe("the web sign-up form", () => {
     expect(JSON.parse(fetchMock.mock.calls.find(([url]) => url === "/api/login")![1].body)).toMatchObject({ username: "tina@example.com", password: "12345678" });
     expect(screen.queryByLabelText("First name")).toBeNull();
     expect(screen.getByTestId("or-continue-apple").textContent).toBe("Or continue with Apple");
+  });
+
+  it.each([
+    ["a 404", async () => ({ ok: false, status: 404, json: async () => ({ message: "We couldn't find that." }) })],
+    ["a 500", async () => ({ ok: false, status: 500, json: async () => ({ message: "boom" }) })],
+    ["no network", async () => { throw new TypeError("Failed to fetch"); }],
+  ])("when the email check fails with %s it says something went wrong and neither opens sign-up nor logs in", async (_label, failure) => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === "/api/auth/email-exists") return failure();
+      return { ok: true, json: async () => stats };
+    });
+    renderPage();
+    fireEvent.click(screen.getByText("Continue with Email"));
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "tina@gmail.com" } });
+    fireEvent.submit(screen.getByLabelText("Email").closest("form")!);
+    await waitFor(() => expect(mocks.toast).toHaveBeenCalled());
+    expect(mocks.toast.mock.calls[0][0]).toMatchObject({ description: "Something went wrong. Try again.", variant: "destructive" });
+    expect(JSON.stringify(mocks.toast.mock.calls)).not.toContain("couldn't find");
+    expect(screen.queryByLabelText("First name")).toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => url === "/api/login" || url === "/api/register")).toBe(false);
   });
 
   it("an Apple-only account hides the password field and offers only Continue with Apple in the dialog", async () => {

@@ -339,10 +339,10 @@ export default function AuthPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ email: email.trim().toLowerCase() }),
         });
-        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || "Something went wrong. Please try again.");
+        if (!response.ok) throw new Error("lookup failed");
         found = (await response.json()) as EmailLookup;
-      } catch (error) {
-        toast({ title: "Something went wrong", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+      } catch {
+        toast({ title: "Something went wrong", description: "Something went wrong. Try again.", variant: "destructive" });
         return;
       } finally {
         setLookupPending(false);
@@ -554,7 +554,7 @@ export default function AuthPage() {
                   )}
                 </button>
               </div>
-              {!isLogin && <p className="text-xs text-gray-500">At least {MIN_PASSWORD_LENGTH} characters.</p>}
+              {!isLogin && password.length > 0 && password.length < MIN_PASSWORD_LENGTH && <p className="text-xs text-gray-500">At least {MIN_PASSWORD_LENGTH} characters.</p>}
             </div>
             )}
             {providerOnly && lookup && (

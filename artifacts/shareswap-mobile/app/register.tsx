@@ -25,6 +25,7 @@ import { AgeFields, ageComplete, emptyAge, type AgeValue } from "@/components/Ag
 import { REFERRAL_NOT_FOUND_MESSAGE } from "@/lib/referralCopy";
 
 const MIN_PASSWORD_LENGTH = 8;
+const LOOKUP_FAILED_MESSAGE = "Something went wrong. Try again.";
 
 type EmailLookup = { exists: boolean; hasPassword: boolean; providers: ("apple" | "google")[] };
 
@@ -68,7 +69,14 @@ export default function RegisterScreen() {
     setLoading(true);
     try {
       // Ask first whether this address has an account: yes means log in, no means open the sign-up fields.
-      const found = await apiPost<EmailLookup>("/api/auth/email-exists", { email: email.trim().toLowerCase() });
+      let found: EmailLookup;
+      try {
+        found = await apiPost<EmailLookup>("/api/auth/email-exists", { email: email.trim().toLowerCase() });
+      } catch {
+        // Any failure of the lookup (404, 500, no network) says so plainly; it must not open or block sign-up.
+        setLoginError(LOOKUP_FAILED_MESSAGE);
+        return;
+      }
       setLookup(found);
       if (!found.exists) {
         setIsNewMember(true);
@@ -212,7 +220,7 @@ export default function RegisterScreen() {
 
           )}
 
-          {!providerOnly && (
+          {!providerOnly && password.length > 0 && password.length < MIN_PASSWORD_LENGTH && (
             <Text style={[styles.helper, { color: colors.mutedForeground }]}>At least {MIN_PASSWORD_LENGTH} characters.</Text>
           )}
 

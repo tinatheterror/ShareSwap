@@ -72,7 +72,10 @@ function isPublicGet(method: string, path: string) {
   return method === "GET" && (
     /^\/api\/users\/\d+\/public-profile(?:\?|$)/.test(path) ||
     /^\/api\/items(?:\/\d+)?(?:\?|$)/.test(path) ||
-    /^\/api\/(?:categories|cities|pricing-bands)(?:\?|$)/.test(path)
+    /^\/api\/(?:categories|cities|pricing-bands)(?:\?|$)/.test(path) ||
+    // Asked on the sign-up page, where there is no account (and a leftover session may be cleared while the request is out).
+    /^\/api\/legal\/age-config(?:\?|$)/.test(path) ||
+    /^\/api\/referrals\/invite(?:\?|$)/.test(path)
   );
 }
 function handlesSessionFor(method: string, path: string, options?: RequestOptions) {

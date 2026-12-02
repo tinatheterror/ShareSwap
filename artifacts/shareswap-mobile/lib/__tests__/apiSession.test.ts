@@ -157,3 +157,21 @@ test("a write refused for unaccepted Terms tells the app to reload the user, so 
   expect(mockFetch.mock.calls.filter(([url]) => String(url).endsWith("/api/messages"))).toHaveLength(1); // not mistaken for a CSRF failure and retried
   stop();
 });
+
+test("the sign-up page's public lookups are not thrown away when a leftover session is cleared while they are out", async () => {
+  setApiSession(true);
+  for (const path of ["/api/legal/age-config", "/api/referrals/invite?code=AB12CD"]) {
+    mockFetch.mockImplementationOnce(async () => {
+      setApiSession(false); // the app drops the old session while this request is in flight
+      return response(200, { ok: path });
+    });
+    await expect(apiGet(path)).resolves.toEqual({ ok: path });
+  }
+  // A private request in the same position is still refused, so a cleared session cannot refill private data.
+  setApiSession(true);
+  mockFetch.mockImplementationOnce(async () => {
+    setApiSession(false);
+    return response(200, []);
+  });
+  await expect(apiGet("/api/requests")).rejects.toMatchObject({ status: 401 });
+});

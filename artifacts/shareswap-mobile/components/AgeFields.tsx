@@ -1,5 +1,5 @@
 import { Feather } from "@expo/vector-icons";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { FlatList, Keyboard, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
@@ -27,15 +27,28 @@ export function AgeFields({ value, onChange }: { value: AgeValue; onChange: (val
   const insets = useSafeAreaInsets();
   const [regions, setRegions] = useState<AgeRegion[]>(cachedRegions ?? []);
   const [picking, setPicking] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
 
-  useEffect(() => {
-    if (cachedRegions) return;
+  // The list is needed to choose a place, so a failed load (a dropped connection, a session reset while it was out) is never final:
+  // it is asked for again when the picker opens, and the picker offers a Try again button.
+  const load = useCallback(() => {
+    if (cachedRegions) { setRegions(cachedRegions); return () => {}; }
     let alive = true;
+    setLoading(true);
+    setFailed(false);
     apiGet<{ regions: AgeRegion[] }>("/api/legal/age-config")
-      .then((config) => { cachedRegions = config.regions; if (alive) setRegions(config.regions); })
-      .catch(() => {});
+      .then((config) => {
+        if (!Array.isArray(config?.regions) || config.regions.length === 0) throw new Error("no regions");
+        cachedRegions = config.regions;
+        if (alive) setRegions(config.regions);
+      })
+      .catch(() => { if (alive) setFailed(true); })
+      .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, []);
+
+  useEffect(() => load(), [load]);
 
   const chosen = regions.find((region) => region.code === value.region);
   return (
@@ -44,7 +57,7 @@ export function AgeFields({ value, onChange }: { value: AgeValue; onChange: (val
       <Pressable
         testID="age-region"
         accessibilityRole="button"
-        onPress={() => setPicking(true)}
+        onPress={() => { setPicking(true); if (regions.length === 0 && !loading) load(); }}
         style={[styles.field, { borderColor: colors.border, backgroundColor: colors.card }]}
       >
         <Text style={{ color: chosen ? colors.foreground : colors.mutedForeground, fontFamily: "Inter_400Regular", fontSize: 15 }}>
@@ -81,6 +94,18 @@ export function AgeFields({ value, onChange }: { value: AgeValue; onChange: (val
           <FlatList
             data={regions}
             keyExtractor={(region) => region.code}
+            ListEmptyComponent={
+              <View style={styles.empty} testID="age-region-empty">
+                <Text style={{ color: colors.mutedForeground, fontFamily: "Inter_500Medium", fontSize: 15, textAlign: "center" }}>
+                  {failed ? "Couldn't load the list." : "Loading..."}
+                </Text>
+                {failed ? (
+                  <Pressable testID="age-region-retry" accessibilityRole="button" onPress={() => load()} style={styles.retry}>
+                    <Text style={{ color: colors.primary, fontFamily: "Inter_700Bold", fontSize: 16 }}>Try again</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            }
             renderItem={({ item, index }) => (
               <>
                 {(index === 0 || regions[index - 1].country !== item.country) && (
@@ -117,4 +142,6 @@ const styles = StyleSheet.create({
   section: { fontSize: 12, fontFamily: "Inter_700Bold", textTransform: "uppercase", paddingHorizontal: 20, paddingTop: 14, paddingBottom: 4 },
   row: { paddingHorizontal: 20, paddingVertical: 14, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   close: { alignItems: "center", paddingVertical: 14 },
+  empty: { alignItems: "center", paddingVertical: 40, gap: 12 },
+  retry: { paddingVertical: 8, paddingHorizontal: 16 },
 });

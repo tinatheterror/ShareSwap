@@ -16,7 +16,7 @@ import {
   type SelectUser,
 } from "@workspace/db";
 import { db, pool } from "@workspace/db";
-import { eq, or, and, ilike, ne } from "drizzle-orm";
+import { eq, or, and, ilike, ne, sql } from "drizzle-orm";
 import { fromZodError } from "zod-validation-error";
 import { notPassedOnItemSql } from "./passed-on-items";
 import { sendVerificationEmail, sendPasswordResetEmail } from "./mail";
@@ -451,8 +451,22 @@ export async function comparePasswords(supplied: string, stored: string) {
   return timingSafeEqual(hashedBuf, suppliedBuf);
 }
 
+// Email accounts keep the address in `username`. An address is the same address whatever its case, so an exact match is tried first
+// and a case-insensitive one second (an account stored as "Jane@x.com" is still found by "jane@x.com", and the reverse).
 async function getUserByUsername(username: string) {
-  return db.select().from(users).where(eq(users.username, username)).limit(1);
+  const exact = await db.select().from(users).where(eq(users.username, username)).limit(1);
+  if (exact.length > 0) return exact;
+  const lowered = username.trim().toLowerCase();
+  if (!lowered) return exact;
+  return db.select().from(users).where(sql`lower(${users.username}) = ${lowered}`).limit(1);
+}
+
+// Every account that owns this address: an email sign-up (the address is the username) and a Google or Apple account (a generated
+// username, the address in `email`). Used where "is this address taken, and by what" matters.
+async function getAccountsByEmail(email: string) {
+  const lowered = email.trim().toLowerCase();
+  if (!lowered) return [];
+  return db.select().from(users).where(sql`lower(${users.username}) = ${lowered} OR lower(${users.email}) = ${lowered}`).limit(5);
 }
 
 // Use a strong session secret from environment, fallback to REPL_ID only in development
@@ -758,16 +772,16 @@ export function setupAuth(app: Express) {
         res.status(400).json({ message: "Please enter a valid email address." });
         return;
       }
-      const [existing] = await getUserByUsername(email);
-      if (!existing) {
+      const accounts = await getAccountsByEmail(email);
+      if (accounts.length === 0) {
         res.json({ exists: false, hasPassword: false, providers: [] });
         return;
       }
       // An account that signed up with Apple or Google has no password: the page offers that provider instead.
       const providers: ("apple" | "google")[] = [];
-      if (existing.appleId) providers.push("apple");
-      if (existing.googleId) providers.push("google");
-      res.json({ exists: true, hasPassword: !!existing.password, providers });
+      if (accounts.some((a) => a.appleId)) providers.push("apple");
+      if (accounts.some((a) => a.googleId)) providers.push("google");
+      res.json({ exists: true, hasPassword: accounts.some((a) => !!a.password), providers });
     } catch (error) {
       next(error);
     }
@@ -895,7 +909,7 @@ export function setupAuth(app: Express) {
       if (!nameCheck.ok) return res.status(400).json({ code: nameCheck.code, message: nameCheck.message });
       if (rejectDisallowedText(res, { firstName: nameCheck.firstName, lastName: nameCheck.lastName })) return;
 
-      const [existingUser] = await getUserByUsername(result.data.username);
+      const [existingUser] = await getAccountsByEmail(result.data.username);
       if (existingUser) {
         return res.status(409).json({ code: "EMAIL_ALREADY_REGISTERED", message: EMAIL_ALREADY_REGISTERED_MESSAGE });
       }
@@ -920,7 +934,7 @@ export function setupAuth(app: Express) {
       }
 
       // Generate unique userCode (handle = referralCode = same 6-char code)
-      const emailUsername = result.data.username; // username is email in our system
+      const emailUsername = result.data.username.trim().toLowerCase(); // username is email in our system
       const submittedName = nameCheck.fullName;
       const displayName = nameCheck.displayName;
       const firstLetter = submittedName.replace(/[^a-zA-Z]/g, "").charAt(0);
@@ -935,7 +949,7 @@ export function setupAuth(app: Express) {
       const [user] = await db
         .insert(users)
         .values({
-          username: result.data.username, // Email is stored as username for login
+          username: result.data.username.trim().toLowerCase(), // Email is stored (lowercased) as username for login
           handle: userCode,
           displayName,
           fullName: submittedName || null,
@@ -1423,11 +1437,7 @@ export function setupAuth(app: Express) {
     }
 
     try {
-      const [user] = await db
-        .select()
-        .from(users)
-        .where(eq(users.username, email.trim().toLowerCase()))
-        .limit(1);
+      const [user] = await getUserByUsername(email.trim().toLowerCase());
 
       // Always respond 200 — do not reveal whether the email exists
       if (!user || !user.password) {

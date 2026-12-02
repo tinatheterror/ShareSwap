@@ -28,8 +28,9 @@ jest.mock("@expo/vector-icons", () => {
   const mockReact = require("react");
   return { Feather: (props: object) => mockReact.createElement(View, props) };
 });
+const mockApiGet = jest.fn();
 jest.mock("@/lib/api", () => ({
-  apiGet: jest.fn().mockResolvedValue({ regions: [{ code: "CA-ON", country: "CA", name: "Ontario", ageOfMajority: 18 }] }),
+  apiGet: (...args: unknown[]) => mockApiGet(...args),
   apiPost: jest.fn().mockResolvedValue({ exists: false, hasPassword: false, providers: [] }),
 }));
 jest.mock("@/lib/legalLinks", () => ({ openLegalLink: jest.fn(), PRIVACY_URL: "p", TERMS_URL: "t", GUIDELINES_URL: "g" }));
@@ -42,9 +43,18 @@ const maybe = (tree: renderer.ReactTestRenderer, testID: string) => tree.root.fi
 const textOf = (node: renderer.ReactTestInstance): string => node.children.map((c) => (typeof c === "string" ? c : textOf(c))).join("");
 const inputs = (tree: renderer.ReactTestRenderer) => tree.root.findAll((n) => typeof n.type === "string" && typeof n.props.onChangeText === "function");
 
+const REGIONS = { regions: [{ code: "CA-ON", country: "CA", name: "Ontario", ageOfMajority: 18 }] };
+const lookups = () => mockApiGet.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith("/api/referrals/invite"));
+
 beforeEach(() => {
   mockPush.mockClear();
   mockParams = {};
+  mockApiGet.mockReset();
+  // Regions for the age fields; a code is "found" unless it is NOPE.
+  mockApiGet.mockImplementation(async (url: string) => {
+    if (url.startsWith("/api/referrals/invite")) return { found: !url.includes("NOPE") };
+    return REGIONS;
+  });
 });
 
 describe("first screen -> Continue with Email", () => {
@@ -70,6 +80,8 @@ describe("first screen -> Continue with Email", () => {
 });
 
 describe("the email page", () => {
+  const FAST = 600;
+
   async function openSignUpStep() {
     let tree!: renderer.ReactTestRenderer;
     await act(async () => { tree = renderer.create(<RegisterScreen />); });
@@ -81,18 +93,65 @@ describe("the email page", () => {
     await act(async () => { find(tree, "continue-button").props.onPress(); });
     return tree;
   }
+  const settle = async (ms: number) => { await act(async () => { await jest.advanceTimersByTimeAsync(ms); }); };
+  const type = async (tree: renderer.ReactTestRenderer, code: string) => { await act(async () => { find(tree, "referral-code-input").props.onChangeText(code); }); };
 
-  it("shows the code that came from the first screen, filled in and marked as applied", async () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it("shows the code that came from the first screen, filled in, with no note and no error when it is valid", async () => {
     mockParams = { ref: "AB12CD" };
     const tree = await openSignUpStep();
     expect(find(tree, "referral-code-input").props.value).toBe("AB12CD");
-    expect(textOf(find(tree, "referral-applied"))).toContain("AB12CD");
+    await settle(FAST + 50);
+    expect(lookups()).toEqual(["/api/referrals/invite?code=AB12CD"]);
+    expect(maybe(tree, "referral-error")).toHaveLength(0);
+    expect(maybe(tree, "referral-applied")).toHaveLength(0);
   });
 
-  it("a code typed on the email page itself is shown the same way, and no note appears without a code", async () => {
+  it("checks a typed code once the typing pauses, not on every keystroke, and says nothing when it is valid", async () => {
     const tree = await openSignUpStep();
-    expect(maybe(tree, "referral-applied")).toHaveLength(0);
-    await act(async () => { find(tree, "referral-code-input").props.onChangeText("zz99yy"); });
-    expect(textOf(find(tree, "referral-applied"))).toContain("ZZ99YY");
+    await type(tree, "A");
+    await settle(200);
+    await type(tree, "AB");
+    await settle(200);
+    await type(tree, "AB12CD");
+    expect(lookups()).toEqual([]);
+    await settle(FAST + 50);
+    expect(lookups()).toEqual(["/api/referrals/invite?code=AB12CD"]);
+    expect(maybe(tree, "referral-error")).toHaveLength(0);
+  });
+
+  it("shows 'Referral code not found' right after the pause when the code belongs to nobody, and clears it when the code changes", async () => {
+    const tree = await openSignUpStep();
+    await type(tree, "NOPE99");
+    await settle(FAST + 50);
+    expect(textOf(find(tree, "referral-error"))).toBe("Referral code not found");
+
+    await type(tree, "AB12CD");
+    expect(maybe(tree, "referral-error")).toHaveLength(0);
+    await settle(FAST + 50);
+    expect(maybe(tree, "referral-error")).toHaveLength(0);
+
+    await type(tree, "");
+    await settle(FAST + 50);
+    expect(maybe(tree, "referral-error")).toHaveLength(0);
+  });
+
+  it("says nothing when the check itself fails (offline, rate limited): sign-up still checks the code", async () => {
+    mockApiGet.mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/referrals/invite")) throw new Error("429");
+      return REGIONS;
+    });
+    const tree = await openSignUpStep();
+    await type(tree, "AB12CD");
+    await settle(FAST + 50);
+    expect(maybe(tree, "referral-error")).toHaveLength(0);
+  });
+
+  it("makes no lookup when there is no code", async () => {
+    await openSignUpStep();
+    await settle(FAST + 50);
+    expect(lookups()).toEqual([]);
   });
 });

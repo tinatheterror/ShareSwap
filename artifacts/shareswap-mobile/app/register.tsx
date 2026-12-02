@@ -19,6 +19,7 @@ import { useAuth } from "@/context/AuthContext";
 import { apiPost } from "@/lib/api";
 import { SocialSignInButtons } from "@/components/SocialSignInButtons";
 import { useSocialSignIn } from "@/hooks/useSocialSignIn";
+import { useReferralCodeCheck } from "@/hooks/useReferralCodeCheck";
 import { useColors } from "@/hooks/useColors";
 import { GUIDELINES_URL, openLegalLink, PRIVACY_URL, TERMS_URL } from "@/lib/legalLinks";
 import { AgeFields, ageComplete, emptyAge, type AgeValue } from "@/components/AgeFields";
@@ -53,6 +54,9 @@ export default function RegisterScreen() {
   // What the server said about this address: whether it has an account, a password, and Apple or Google sign-in.
   const [lookup, setLookup] = useState<EmailLookup | null>(null);
   const social = useSocialSignIn(referralCode, () => setReferralError(REFERRAL_NOT_FOUND_MESSAGE));
+  // Checked as soon as the typing pauses, so a wrong code is flagged before the rest of the form is filled in. A valid code says nothing.
+  const codeNotFound = useReferralCodeCheck(referralCode);
+  const shownReferralError = referralError ?? (codeNotFound ? REFERRAL_NOT_FOUND_MESSAGE : null);
   const providerOnly = !!lookup?.exists && !lookup.hasPassword;
   const providerName = (p: "apple" | "google") => (p === "apple" ? "Apple" : "Google");
 
@@ -323,7 +327,7 @@ export default function RegisterScreen() {
                 <View
                   style={[
                     styles.inputWrapper,
-                    { backgroundColor: colors.muted, borderColor: referralError ? "#dc2626" : colors.border },
+                    { backgroundColor: colors.muted, borderColor: shownReferralError ? "#dc2626" : colors.border },
                   ]}
                 >
                   <Feather name="tag" size={15} color={colors.mutedForeground} />
@@ -338,12 +342,8 @@ export default function RegisterScreen() {
                     autoCorrect={false}
                   />
                 </View>
-                {referralError ? (
-                  <Text testID="referral-error" accessibilityRole="alert" style={styles.fieldError}>{referralError}</Text>
-                ) : referralCode.trim() ? (
-                  <Text testID="referral-applied" style={[styles.fieldNote, { color: colors.primary }]}>
-                    Referral code {referralCode.trim().toUpperCase()} will be applied when you create your account.
-                  </Text>
+                {shownReferralError ? (
+                  <Text testID="referral-error" accessibilityRole="alert" style={styles.fieldError}>{shownReferralError}</Text>
                 ) : null}
               </View>
 
@@ -434,7 +434,6 @@ const styles = StyleSheet.create({
   fieldBlock: { gap: 6 },
   fieldLabel: { fontSize: 13, fontFamily: "Inter_600SemiBold" },
   fieldError: { fontSize: 13, fontFamily: "Inter_500Medium", color: "#dc2626" },
-  fieldNote: { fontSize: 12, fontFamily: "Inter_500Medium" },
   orText: { fontSize: 13, fontFamily: "Inter_500Medium", textAlign: "center" },
   helper: { fontSize: 12, lineHeight: 17, fontFamily: "Inter_400Regular", marginTop: -6 },
   duplicateBox: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, borderRadius: 12, borderWidth: 1, borderColor: "#fecaca", backgroundColor: "#fef2f2", padding: 12 },

@@ -340,6 +340,10 @@ export default function RegisterScreen() {
                 </View>
                 {referralError ? (
                   <Text testID="referral-error" accessibilityRole="alert" style={styles.fieldError}>{referralError}</Text>
+                ) : referralCode.trim() ? (
+                  <Text testID="referral-applied" style={[styles.fieldNote, { color: colors.primary }]}>
+                    Referral code {referralCode.trim().toUpperCase()} will be applied when you create your account.
+                  </Text>
                 ) : null}
               </View>
 
@@ -430,6 +434,7 @@ const styles = StyleSheet.create({
   fieldBlock: { gap: 6 },
   fieldLabel: { fontSize: 13, fontFamily: "Inter_600SemiBold" },
   fieldError: { fontSize: 13, fontFamily: "Inter_500Medium", color: "#dc2626" },
+  fieldNote: { fontSize: 12, fontFamily: "Inter_500Medium" },
   orText: { fontSize: 13, fontFamily: "Inter_500Medium", textAlign: "center" },
   helper: { fontSize: 12, lineHeight: 17, fontFamily: "Inter_400Regular", marginTop: -6 },
   duplicateBox: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, borderRadius: 12, borderWidth: 1, borderColor: "#fecaca", backgroundColor: "#fef2f2", padding: 12 },

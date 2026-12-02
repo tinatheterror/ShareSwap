@@ -80,7 +80,14 @@ export default function LoginScreen() {
             onGoogle={social.handleGoogleLogin}
           />
 
-          <Pressable onPress={() => router.push("/register" as never)}>
+          {/* The code typed below goes with the person to the email page, which shows it filled in (a code typed only here used to be lost). */}
+          <Pressable
+            testID="login-continue-email"
+            onPress={() => {
+              const ref = referralCode.trim();
+              router.push((ref ? { pathname: "/register", params: { ref } } : "/register") as never);
+            }}
+          >
             <Text style={[styles.emailLink, { color: colors.primaryForeground }]}>
               Continue with Email
             </Text>
@@ -89,6 +96,7 @@ export default function LoginScreen() {
           <View style={[styles.divider, { backgroundColor: "rgba(0,35,25,0.25)" }]} />
 
           <Pressable
+            testID="login-referral-toggle"
             style={styles.referralRow}
             onPress={() => setShowReferral((v) => !v)}
           >
@@ -107,6 +115,7 @@ export default function LoginScreen() {
             >
               <Feather name="tag" size={15} color={colors.mutedForeground} />
               <TextInput
+                testID="login-referral-input"
                 style={[styles.input, { color: colors.foreground }]}
                 placeholder="Enter referral code"
                 placeholderTextColor={colors.mutedForeground}

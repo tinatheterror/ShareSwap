@@ -11,6 +11,7 @@ import { useState, useEffect } from "react";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -47,12 +48,18 @@ function generateDeviceFingerprint(): string {
   return Math.abs(hash).toString(36);
 }
 
+type EmailLookup = { exists: boolean; hasPassword: boolean; providers: ("apple" | "google")[] };
+const providerName = (provider: "apple" | "google") => (provider === "apple" ? "Apple" : "Google");
+
 export default function AuthPage() {
   const { user } = useAuth();
   const searchString = useSearch();
   const [, navigate] = useLocation();
   const [showEmailAuth, setShowEmailAuth] = useState(false);
   const [isLogin, setIsLogin] = useState(true);
+  // What the server said about the typed address: whether it has an account, a password, and Apple or Google sign-in.
+  const [lookup, setLookup] = useState<EmailLookup | null>(null);
+  const [lookupPending, setLookupPending] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [firstName, setFirstName] = useState("");
@@ -289,6 +296,8 @@ export default function AuthPage() {
       }
       if (error.code === "EMAIL_ALREADY_REGISTERED") {
         setDuplicateEmail(error.message);
+        setIsLogin(true);
+        setLookup(null);
         return;
       }
       toast({
@@ -299,15 +308,12 @@ export default function AuthPage() {
     },
   });
 
-  const handleEmailAuth = (e: React.FormEvent) => {
+  const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isLogin) {
-      const deviceFingerprint = generateDeviceFingerprint();
-      loginMutation.mutate({ username: email, password, deviceFingerprint });
-    } else {
-      const deviceFingerprint = generateDeviceFingerprint();
-      registerMutation.mutate({ 
-        username: email, 
+    const deviceFingerprint = generateDeviceFingerprint();
+    if (!isLogin) {
+      registerMutation.mutate({
+        username: email,
         password,
         firstName: firstName.trim(),
         lastName: lastName.trim(),
@@ -317,8 +323,49 @@ export default function AuthPage() {
         dateOfBirth: age.dateOfBirth,
         region: age.region,
       });
+      return;
     }
+    let found = lookup;
+    if (!found) {
+      // Ask first whether this address has an account: yes means log in, no means open the sign-up fields.
+      if (!email.trim().includes("@")) {
+        toast({ title: "Check your email", description: "Please enter a valid email address.", variant: "destructive" });
+        return;
+      }
+      setLookupPending(true);
+      try {
+        const response = await fetch("/api/auth/email-exists", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: email.trim().toLowerCase() }),
+        });
+        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || "Something went wrong. Please try again.");
+        found = (await response.json()) as EmailLookup;
+      } catch (error) {
+        toast({ title: "Something went wrong", description: error instanceof Error ? error.message : "Please try again.", variant: "destructive" });
+        return;
+      } finally {
+        setLookupPending(false);
+      }
+      setLookup(found);
+      setDuplicateEmail(null);
+      if (!found.exists) {
+        setIsLogin(false);
+        return;
+      }
+    }
+    // An Apple or Google account has no password: the dialog now offers that provider instead.
+    if (!found.hasPassword) return;
+    if (!password) {
+      toast({ title: "Password needed", description: "Please enter your password.", variant: "destructive" });
+      return;
+    }
+    loginMutation.mutate({ username: email.trim().toLowerCase(), password, deviceFingerprint });
   };
+
+  const providerOnly = !!lookup?.exists && !lookup.hasPassword;
+  const providerHref = (provider: "apple" | "google") =>
+    provider === "apple" ? appleSignInHref(referralCode, import.meta.env.BASE_URL) : googleSignInHref(referralCode, import.meta.env.BASE_URL);
 
   if (user) {
     return <Redirect to="/" />;
@@ -338,7 +385,7 @@ export default function AuthPage() {
           <CardContent className="pt-6">
             <div className="space-y-3">
               <h2 className="text-2xl font-semibold text-center mb-1">
-                Sign in and discover a world of shared resources
+                Discover a world of shared resources
               </h2>
 
               <Button asChild variant="outline" className="w-full bg-white text-black border-black hover:bg-neutral-100 hover:text-black h-11 gap-2">
@@ -355,7 +402,7 @@ export default function AuthPage() {
               <Button
                 asChild
                 variant="outline"
-                className="w-full bg-white text-black border-black hover:bg-neutral-100 hover:text-black h-11 gap-2"
+                className="w-full bg-white text-black border-black hover:bg-neutral-100 hover:text-black h-11 gap-2 !mt-2"
               >
                 <a
                   href={googleSignInHref(referralCode, import.meta.env.BASE_URL)}
@@ -389,7 +436,7 @@ export default function AuthPage() {
                     onClick={() => setShowReferralInput(true)}
                     className="text-[10px] text-muted-foreground hover:text-primary transition-colors underline"
                   >
-                    Have a referral code?
+                    Joining with a referral code?
                   </button>
                 </div>
               ) : (
@@ -458,10 +505,77 @@ export default function AuthPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {isLogin ? "Sign in with Email" : "Create your account"}
+              Continue with email
             </DialogTitle>
+            <DialogDescription>New here? Sign up. Already a member? Log in.</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleEmailAuth} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="email">Email</Label>
+              <Input
+                id="email"
+                type="text"
+                placeholder="your@email.com"
+                value={email}
+                onChange={(e) => { setEmail(e.target.value); setDuplicateEmail(null); setLookup(null); setIsLogin(true); }}
+                required
+                autoComplete="username"
+              />
+              {duplicateEmail && (
+                <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">
+                  {duplicateEmail}
+                </div>
+              )}
+            </div>
+            {!providerOnly && (
+            <div className="space-y-2">
+              <Label htmlFor="password">Password</Label>
+              <div className="relative">
+                <Input
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  placeholder="••••••••"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required={!isLogin}
+                  autoComplete={isLogin ? "current-password" : "new-password"}
+                  minLength={isLogin ? undefined : MIN_PASSWORD_LENGTH}
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-700"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+              {!isLogin && <p className="text-xs text-gray-500">At least {MIN_PASSWORD_LENGTH} characters.</p>}
+            </div>
+            )}
+            {providerOnly && lookup && (
+              <div className="space-y-3" data-testid="provider-only">
+                <p className="text-center font-semibold">You signed up with {lookup.providers.map(providerName).join(" and ")}</p>
+                {lookup.providers.map((provider) => (
+                  <Button key={provider} asChild variant="outline" className="w-full h-11">
+                    <a href={providerHref(provider)}>Continue with {providerName(provider)}</a>
+                  </Button>
+                ))}
+              </div>
+            )}
+            {!isLogin && (
+              <a
+                href={providerHref("apple")}
+                data-testid="signed-up-with-apple-hint"
+                className="block text-xs text-gray-500 underline"
+              >
+                Signed up with Apple before? Use Continue with Apple instead.
+              </a>
+            )}
             {!isLogin && (
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-2">
@@ -491,54 +605,7 @@ export default function AuthPage() {
                 <p className="col-span-2 -mt-1 text-xs text-gray-500">Only your last initial is shown to neighbours.</p>
               </div>
             )}
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                type="text"
-                placeholder="your@email.com"
-                value={email}
-                onChange={(e) => { setEmail(e.target.value); setDuplicateEmail(null); }}
-                required
-                autoComplete="username"
-              />
-              {!isLogin && duplicateEmail && (
-                <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">
-                  <span>{duplicateEmail}</span>
-                  <Button type="button" size="sm" variant="outline" onClick={() => { setIsLogin(true); setDuplicateEmail(null); }}>
-                    Sign in
-                  </Button>
-                </div>
-              )}
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
-              <div className="relative">
-                <Input
-                  id="password"
-                  type={showPassword ? "text" : "password"}
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  autoComplete={isLogin ? "current-password" : "new-password"}
-                  minLength={isLogin ? undefined : MIN_PASSWORD_LENGTH}
-                  className="pr-10"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-700"
-                >
-                  {showPassword ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
-              {!isLogin && <p className="text-xs text-gray-500">At least {MIN_PASSWORD_LENGTH} characters.</p>}
-            </div>
+
             {!isLogin && referralError && (
               <div role="alert" className="flex items-center gap-2 p-2 bg-red-50 rounded-lg border border-red-200 text-xs text-red-700" data-testid="referral-error-dialog">
                 <Users className="h-4 w-4 text-red-600" />
@@ -573,18 +640,29 @@ export default function AuthPage() {
                 </span>
               </label>
             )}
+            {!providerOnly && (
             <Button
               type="submit"
               className="w-full"
-              disabled={loginMutation.isPending || registerMutation.isPending || (!isLogin && (!acceptedTerms || !ageComplete(age) || !firstName.trim() || !lastName.trim() || password.length < MIN_PASSWORD_LENGTH))}
+              disabled={loginMutation.isPending || registerMutation.isPending || lookupPending || (!isLogin && (!acceptedTerms || !ageComplete(age) || !firstName.trim() || !lastName.trim() || password.length < MIN_PASSWORD_LENGTH))}
             >
-              {loginMutation.isPending || registerMutation.isPending
+              {loginMutation.isPending || registerMutation.isPending || lookupPending
                 ? "Please wait..."
-                : isLogin
-                  ? "Sign In"
-                  : "Create Account"}
+                : !isLogin
+                  ? "Create Account"
+                  : lookup?.exists
+                    ? "Sign In"
+                    : "Continue"}
             </Button>
-            {isLogin && (
+            )}
+            {isLogin && lookup?.exists && lookup.hasPassword && lookup.providers.map((provider) => (
+              <div key={provider} className="text-center">
+                <a href={providerHref(provider)} data-testid={`or-continue-${provider}`} className="text-sm font-semibold text-primary hover:underline">
+                  Or continue with {providerName(provider)}
+                </a>
+              </div>
+            ))}
+            {isLogin && !providerOnly && (
               <div className="text-center">
                 <button
                   type="button"
@@ -605,17 +683,6 @@ export default function AuthPage() {
                 Verify your email to list, message or request items. You can browse right away.
               </p>
             )}
-            <div className="text-center">
-              <button
-                type="button"
-                onClick={() => setIsLogin(!isLogin)}
-                className="text-sm text-primary hover:underline"
-              >
-                {isLogin
-                  ? "New here? Create an account"
-                  : "Already have an account? Sign in"}
-              </button>
-            </div>
           </form>
         </DialogContent>
       </Dialog>

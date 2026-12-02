@@ -2512,7 +2512,7 @@ export function registerRoutes(
   app.use((req, res, next) => {
     // Skip CSRF for login, register and csrf-token, and for routes only another
     // server calls (Stripe's webhook has no cookie or token; it is authenticated by its signature).
-    const skipPaths = ['/api/login', '/api/register', '/api/csrf-token', '/api/auth/google-reactivate'];
+    const skipPaths = ['/api/login', '/api/register', '/api/csrf-token', '/api/auth/google-reactivate', '/api/auth/email-exists'];
     if (skipPaths.includes(req.path) || isServerToServerPath(req.path)) {
       return next();
     }

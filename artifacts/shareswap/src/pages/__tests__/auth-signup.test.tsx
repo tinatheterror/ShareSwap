@@ -23,9 +23,28 @@ function renderPage() {
   );
 }
 
-function openSignUp() {
+const stats = { itemsShared: 0, totalUsers: 0, successfulTransactions: 0 };
+type Lookup = { exists: boolean; hasPassword: boolean; providers: string[] };
+const NO_ACCOUNT: Lookup = { exists: false, hasPassword: false, providers: [] };
+
+/** Answers /api/auth/email-exists with `lookup`, and everything else with `others` (the stats by default). */
+function answer(lookup: Lookup, others: (url: string) => object | undefined = () => undefined) {
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url === "/api/auth/email-exists") return { ok: true, json: async () => lookup };
+    return others(url) ?? { ok: true, json: async () => stats };
+  });
+}
+
+/** Opens the email dialog, types an address and presses Continue, as a person with no account would. */
+async function openSignUp(address = "tina@example.com") {
+  answer(NO_ACCOUNT);
+  return openSignUpWith(address);
+}
+async function openSignUpWith(address: string) {
   fireEvent.click(screen.getByText("Continue with Email"));
-  fireEvent.click(screen.getByText("New here? Create an account"));
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: address } });
+  fireEvent.submit(screen.getByLabelText("Email").closest("form")!);
+  await screen.findByLabelText("First name");
 }
 
 describe("the web sign-up form", () => {
@@ -48,10 +67,11 @@ describe("the web sign-up form", () => {
     expect(screen.getByRole("link", { name: "Continue with Google" })).toBeTruthy();
   });
 
-  it("is headed Create your account, asks for a first and a last name, and says what verification unlocks", () => {
+  it("is headed Continue with email, asks for a first and a last name, and says what verification unlocks", async () => {
     renderPage();
-    openSignUp();
-    expect(screen.getByText("Create your account")).toBeTruthy();
+    await openSignUp();
+    expect(screen.getByText("Continue with email")).toBeTruthy();
+    expect(screen.getByText("New here? Sign up. Already a member? Log in.")).toBeTruthy();
     expect((screen.getByLabelText("First name") as HTMLInputElement).required).toBe(true);
     expect((screen.getByLabelText("Last name") as HTMLInputElement).required).toBe(true);
     expect(screen.queryByLabelText("Full Name")).toBeNull();
@@ -61,9 +81,9 @@ describe("the web sign-up form", () => {
     expect((screen.getByLabelText("Password") as HTMLInputElement).minLength).toBe(8);
   });
 
-  it("keeps Create Account off until both names, an 8-character password and the age and terms are in", () => {
+  it("keeps Create Account off until both names, an 8-character password and the age and terms are in", async () => {
     renderPage();
-    openSignUp();
+    await openSignUp();
     const submit = screen.getByRole("button", { name: "Create Account" }) as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Tina" } });
@@ -73,45 +93,80 @@ describe("the web sign-up form", () => {
     expect(submit.disabled).toBe(true);
   });
 
-  it("says an address that already has an account should sign in, with a Sign in button", async () => {
-    fetchMock.mockImplementation(async (url: string) => {
-      if (url === "/api/register") {
-        return { ok: false, status: 409, json: async () => ({ code: "EMAIL_ALREADY_REGISTERED", message: "An account with this email already exists. Sign in instead." }) };
-      }
-      return { ok: true, json: async () => ({ itemsShared: 0, totalUsers: 0, successfulTransactions: 0 }) };
-    });
+  it("an address the server says is free opens sign-up with a hint about Apple, and never tries to log in", async () => {
     renderPage();
-    openSignUp();
+    await openSignUp();
+    expect(fetchMock.mock.calls.some(([url]) => url === "/api/login")).toBe(false);
+    const hint = screen.getByTestId("signed-up-with-apple-hint");
+    expect(hint.textContent).toBe("Signed up with Apple before? Use Continue with Apple instead.");
+    expect(hint.getAttribute("href")).toContain("apple");
+  });
+
+  it("goes back to the password step with a message when sign-up finds the address already registered", async () => {
+    renderPage();
+    await openSignUp();
+    answer(NO_ACCOUNT, (url) => url === "/api/register"
+      ? { ok: false, status: 409, json: async () => ({ code: "EMAIL_ALREADY_REGISTERED", message: "An account with this email already exists. Sign in instead." }) }
+      : undefined);
     fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Tina" } });
     fireEvent.change(screen.getByLabelText("Last name"), { target: { value: "Lee" } });
-    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "tina@example.com" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "12345678" } });
     // The age and terms fields are filled by the real components; submit the form directly to reach the request.
     fireEvent.submit(screen.getByLabelText("Email").closest("form")!);
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === "/api/register")).toBe(true));
-    const call = fetchMock.mock.calls.find(([url]) => url === "/api/register")!;
-    const body = JSON.parse(call[1].body);
+    const body = JSON.parse(fetchMock.mock.calls.find(([url]) => url === "/api/register")![1].body);
     expect(body).toMatchObject({ username: "tina@example.com", firstName: "Tina", lastName: "Lee" });
     expect(body.fullName).toBeUndefined();
 
     expect(await screen.findByText("An account with this email already exists. Sign in instead.")).toBeTruthy();
     expect(mocks.toast).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(screen.getByText("Sign in with Email")).toBeTruthy();
+    expect(screen.queryByLabelText("First name")).toBeNull();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeTruthy();
+  });
+
+  it("logs an existing member in with their password, and offers Apple too when the account has it", async () => {
+    answer({ exists: true, hasPassword: true, providers: ["apple"] }, (url) => url === "/api/login" ? { ok: true, json: async () => ({}) } : undefined);
+    renderPage();
+    fireEvent.click(screen.getByText("Continue with Email"));
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "Tina@Example.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "12345678" } });
+    fireEvent.submit(screen.getByLabelText("Email").closest("form")!);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === "/api/login")).toBe(true));
+    expect(JSON.parse(fetchMock.mock.calls.find(([url]) => url === "/api/login")![1].body)).toMatchObject({ username: "tina@example.com", password: "12345678" });
+    expect(screen.queryByLabelText("First name")).toBeNull();
+    expect(screen.getByTestId("or-continue-apple").textContent).toBe("Or continue with Apple");
+  });
+
+  it("an Apple-only account hides the password field and offers only Continue with Apple in the dialog", async () => {
+    answer({ exists: true, hasPassword: false, providers: ["apple"] });
+    renderPage();
+    fireEvent.click(screen.getByText("Continue with Email"));
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "tina@example.com" } });
+    fireEvent.submit(screen.getByLabelText("Email").closest("form")!);
+    const box = await screen.findByTestId("provider-only");
+    expect(box.textContent).toContain("You signed up with Apple");
+    expect(box.textContent).not.toContain("Google");
+    expect(screen.queryByLabelText("Password")).toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => url === "/api/login")).toBe(false);
+  });
+
+  it("a Google-only account offers Continue with Google in the dialog", async () => {
+    answer({ exists: true, hasPassword: false, providers: ["google"] });
+    renderPage();
+    fireEvent.click(screen.getByText("Continue with Email"));
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "tina@example.com" } });
+    fireEvent.submit(screen.getByLabelText("Email").closest("form")!);
+    expect((await screen.findByTestId("provider-only")).textContent).toContain("You signed up with Google");
   });
 
   it("shows 'Referral code not found' when sign-up is refused for an unknown code, in the form and on the referral field", async () => {
-    fetchMock.mockImplementation(async (url: string) => {
-      if (url === "/api/register") {
-        return { ok: false, status: 400, json: async () => ({ code: "REFERRAL_CODE_NOT_FOUND", message: "Referral code not found" }) };
-      }
-      return { ok: true, json: async () => ({ itemsShared: 0, totalUsers: 0, successfulTransactions: 0 }) };
-    });
     renderPage();
-    openSignUp();
+    await openSignUp();
+    answer(NO_ACCOUNT, (url) => url === "/api/register"
+      ? { ok: false, status: 400, json: async () => ({ code: "REFERRAL_CODE_NOT_FOUND", message: "Referral code not found" }) }
+      : undefined);
     fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Tina" } });
     fireEvent.change(screen.getByLabelText("Last name"), { target: { value: "Lee" } });
-    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "tina@example.com" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "12345678" } });
     fireEvent.submit(screen.getByLabelText("Email").closest("form")!);
     expect(await screen.findByTestId("referral-error-dialog")).toBeTruthy();

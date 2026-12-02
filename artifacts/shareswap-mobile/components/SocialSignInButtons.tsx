@@ -10,16 +10,19 @@ export function SocialSignInButtons({
   disabled,
   onApple,
   onGoogle,
+  providers = ["apple", "google"],
 }: {
   appleAvailable: boolean;
   lastAuthMethod: "google" | "apple" | "email" | null;
   disabled?: boolean;
   onApple: () => void;
   onGoogle: () => void;
+  /** Which buttons to show: both on the sign-in screen, only the account's own provider on the email page. */
+  providers?: ("apple" | "google")[];
 }) {
   return (
     <>
-      {appleAvailable && (
+      {appleAvailable && providers.includes("apple") && (
         <View style={styles.appleRow}>
           <AppleSignInButton onPress={onApple} disabled={disabled} />
           {lastAuthMethod === "apple" && (
@@ -30,6 +33,7 @@ export function SocialSignInButtons({
         </View>
       )}
 
+      {providers.includes("google") && (
       <Pressable
         style={({ pressed }) => [
           styles.googleBtn,
@@ -46,12 +50,13 @@ export function SocialSignInButtons({
           </View>
         )}
       </Pressable>
+      )}
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  appleRow: { marginBottom: 12, width: "100%" },
+  appleRow: { marginBottom: 8, width: "100%" },
   appleBadge: { position: "absolute", right: 12, top: 14 },
   googleBtn: {
     borderWidth: 1,

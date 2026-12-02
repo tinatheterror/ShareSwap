@@ -2,7 +2,6 @@ import { Feather } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
-  ActivityIndicator,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -25,8 +24,8 @@ export default function LoginScreen() {
   const colors = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { user, login } = useAuth();
-  const params = useLocalSearchParams<{ session_expired?: string; returnTo?: string; returnUserId?: string; email?: string }>();
+  const { user } = useAuth();
+  const params = useLocalSearchParams<{ session_expired?: string; returnTo?: string; returnUserId?: string }>();
 
   useEffect(() => {
     if (user) router.replace(resumeDestination(params.returnTo, params.returnUserId, user.id) as never);
@@ -34,34 +33,9 @@ export default function LoginScreen() {
 
   const sessionExpired = params.session_expired === "1";
 
-  // Arriving from sign-up with an address that already has an account: the email form is open with the address filled in.
-  const [showEmailForm, setShowEmailForm] = useState(!!params.email);
-  const [username, setUsername] = useState(params.email ?? "");
-  const [password, setPassword] = useState("");
-  const [loginError, setLoginError] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
   const [showReferral, setShowReferral] = useState(false);
   const [referralCode, setReferralCode] = useState("");
   const social = useSocialSignIn(referralCode);
-
-  async function handleLogin() {
-    if (!username.trim() || !password.trim()) {
-      setLoginError("Please enter your email and password.");
-      return;
-    }
-    setLoginError("");
-    setLoading(true);
-    try {
-      await login(username.trim(), password);
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Login failed. Please try again.";
-      setLoginError(msg);
-    } finally {
-      setLoading(false);
-    }
-  }
 
   return (
     <KeyboardAvoidingView
@@ -95,109 +69,22 @@ export default function LoginScreen() {
           )}
 
           <Text style={[styles.heading, { color: colors.primaryForeground }]}>
-            Sign in and discover a world of shared resources
+            Discover a world of shared resources
           </Text>
 
           <SocialSignInButtons
             appleAvailable={social.appleAvailable}
             lastAuthMethod={social.lastAuthMethod}
-            disabled={loading || social.loading}
+            disabled={social.loading}
             onApple={social.handleAppleLogin}
             onGoogle={social.handleGoogleLogin}
           />
 
-          {!showEmailForm ? (
-            <Pressable onPress={() => setShowEmailForm(true)}>
-              <Text style={[styles.emailLink, { color: colors.primaryForeground }]}>
-                Continue with Email
-              </Text>
-            </Pressable>
-          ) : (
-            <View style={styles.emailForm}>
-              <View
-                style={[
-                  styles.inputWrapper,
-                  { backgroundColor: colors.muted, borderColor: colors.border },
-                ]}
-              >
-                <Feather name="user" size={15} color={colors.mutedForeground} />
-                <TextInput
-                  style={[styles.input, { color: colors.foreground }]}
-                  placeholder="Email"
-                  placeholderTextColor={colors.mutedForeground}
-                  value={username}
-                  onChangeText={(value) => { setUsername(value); setLoginError(""); }}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  returnKeyType="next"
-                />
-              </View>
-              <View
-                style={[
-                  styles.inputWrapper,
-                  { backgroundColor: colors.muted, borderColor: colors.border },
-                ]}
-              >
-                <Feather name="lock" size={15} color={colors.mutedForeground} />
-                <TextInput
-                  style={[styles.input, { color: colors.foreground }]}
-                  placeholder="Password"
-                  placeholderTextColor={colors.mutedForeground}
-                  value={password}
-                  onChangeText={(value) => { setPassword(value); setLoginError(""); }}
-                  secureTextEntry={!showPassword}
-                  returnKeyType="done"
-                  onSubmitEditing={handleLogin}
-                />
-                <Pressable onPress={() => setShowPassword((v) => !v)}>
-                  <Feather
-                    name={showPassword ? "eye-off" : "eye"}
-                    size={15}
-                    color={colors.mutedForeground}
-                  />
-                </Pressable>
-              </View>
-              {!!loginError && (
-                <Text accessibilityRole="alert" style={styles.loginError}>
-                  {loginError}
-                </Text>
-              )}
-              <Pressable
-                style={({ pressed }) => [
-                  styles.signInBtn,
-                  { backgroundColor: colors.primaryForeground, opacity: pressed || loading ? 0.85 : 1 },
-                ]}
-                onPress={handleLogin}
-                disabled={loading}
-              >
-                {loading ? (
-                  <ActivityIndicator color="#ffffff" />
-                ) : (
-                  <Text style={[styles.signInBtnText, { color: "#ffffff" }]}>Sign In</Text>
-                )}
-              </Pressable>
-
-              <Pressable
-                style={({ pressed }) => [{ opacity: pressed ? 0.6 : 1, alignSelf: "center" }]}
-                onPress={() => router.push("/forgot-password" as never)}
-                hitSlop={8}
-              >
-                <Text style={[styles.forgotLink, { color: colors.primaryForeground }]}>
-                  Forgot password?
-                </Text>
-              </Pressable>
-
-              <Pressable
-                style={({ pressed }) => [{ opacity: pressed ? 0.6 : 1, alignSelf: "center" }]}
-                onPress={() => router.push("/register" as never)}
-                hitSlop={8}
-              >
-                <Text style={[styles.forgotLink, { color: colors.primaryForeground, fontFamily: "Inter_700Bold" }]}>
-                  New to ShareSwap? Create an account
-                </Text>
-              </Pressable>
-            </View>
-          )}
+          <Pressable onPress={() => router.push("/register" as never)}>
+            <Text style={[styles.emailLink, { color: colors.primaryForeground }]}>
+              Continue with Email
+            </Text>
+          </Pressable>
 
           <View style={[styles.divider, { backgroundColor: "rgba(0,35,25,0.25)" }]} />
 
@@ -207,7 +94,7 @@ export default function LoginScreen() {
           >
             <Feather name="user" size={16} color={colors.primaryForeground} />
             <Text style={[styles.referralLink, { color: colors.primaryForeground }]}>
-              Have a referral code?
+              Joining with a referral code?
             </Text>
           </Pressable>
 

@@ -16,28 +16,29 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/context/AuthContext";
+import { apiPost } from "@/lib/api";
+import { SocialSignInButtons } from "@/components/SocialSignInButtons";
+import { useSocialSignIn } from "@/hooks/useSocialSignIn";
 import { useColors } from "@/hooks/useColors";
 import { GUIDELINES_URL, openLegalLink, PRIVACY_URL, TERMS_URL } from "@/lib/legalLinks";
 import { AgeFields, ageComplete, emptyAge, type AgeValue } from "@/components/AgeFields";
-import { SocialSignInButtons } from "@/components/SocialSignInButtons";
-import { useSocialSignIn } from "@/hooks/useSocialSignIn";
 import { REFERRAL_NOT_FOUND_MESSAGE } from "@/lib/referralCopy";
 
 const MIN_PASSWORD_LENGTH = 8;
+
+type EmailLookup = { exists: boolean; hasPassword: boolean; providers: ("apple" | "google")[] };
 
 export default function RegisterScreen() {
   const colors = useColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ ref?: string }>();
-  const { register } = useAuth() as any;
+  const { register, login } = useAuth() as any;
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
-  // Set when sign-up says this email already has an account: shown with a Sign in button.
-  const [duplicateEmail, setDuplicateEmail] = useState<string | null>(null);
   const [referralCode, setReferralCode] = useState(params.ref ?? "");
   const [showPassword, setShowPassword] = useState(false);
   // "Referral code not found": the server refused a code that belongs to nobody (here, or before Google or Apple).
@@ -45,7 +46,52 @@ export default function RegisterScreen() {
   const [loading, setLoading] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [age, setAge] = useState<AgeValue>(emptyAge);
+  // Step one asks for email and password only. The sign-up fields open when that pair is not an existing account.
+  const [isNewMember, setIsNewMember] = useState(false);
+  const [loginError, setLoginError] = useState("");
+  // What the server said about this address: whether it has an account, a password, and Apple or Google sign-in.
+  const [lookup, setLookup] = useState<EmailLookup | null>(null);
   const social = useSocialSignIn(referralCode, () => setReferralError(REFERRAL_NOT_FOUND_MESSAGE));
+  const providerOnly = !!lookup?.exists && !lookup.hasPassword;
+  const providerName = (p: "apple" | "google") => (p === "apple" ? "Apple" : "Google");
+
+  async function handleContinue() {
+    if (!email.trim()) {
+      setLoginError("Please enter your email.");
+      return;
+    }
+    if (!email.includes("@")) {
+      setLoginError("Please enter a valid email address.");
+      return;
+    }
+    setLoginError("");
+    setLoading(true);
+    try {
+      // Ask first whether this address has an account: yes means log in, no means open the sign-up fields.
+      const found = await apiPost<EmailLookup>("/api/auth/email-exists", { email: email.trim().toLowerCase() });
+      setLookup(found);
+      if (!found.exists) {
+        setIsNewMember(true);
+        return;
+      }
+      // An Apple or Google account has no password: the page now offers that provider instead.
+      if (!found.hasPassword) return;
+      if (!password.trim()) {
+        setLoginError("Please enter your password.");
+        return;
+      }
+      await login(email.trim().toLowerCase(), password);
+      router.replace("/(tabs)" as never);
+    } catch (err: unknown) {
+      setLoginError(
+        (err as { status?: number })?.status === 401
+          ? "That password is not right. Try again, or use Forgot password."
+          : err instanceof Error ? err.message : "Something went wrong. Please try again.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
 
   async function handleRegister() {
     if (!firstName.trim() || !lastName.trim()) {
@@ -92,7 +138,10 @@ export default function RegisterScreen() {
         return;
       }
       if ((err as { code?: string })?.code === "EMAIL_ALREADY_REGISTERED") {
-        setDuplicateEmail(msg);
+        // The email has an account and the password did not match it: back to step one.
+        setIsNewMember(false);
+        setLookup(null);
+        setLoginError("That email already has an account. Enter its password to log in, or use Forgot password.");
         return;
       }
       Alert.alert("Registration failed", msg);
@@ -122,54 +171,7 @@ export default function RegisterScreen() {
 
         <View style={styles.card}>
           <Text style={[styles.heading, { color: colors.foreground }]}>
-            Create your account
-          </Text>
-
-          <SocialSignInButtons
-            appleAvailable={social.appleAvailable}
-            lastAuthMethod={social.lastAuthMethod}
-            disabled={loading || social.loading}
-            onApple={social.handleAppleLogin}
-            onGoogle={social.handleGoogleLogin}
-          />
-
-          <Text style={[styles.orText, { color: colors.mutedForeground }]}>or sign up with email</Text>
-
-          {/* First name */}
-          <View style={[styles.inputWrapper, { backgroundColor: colors.muted, borderColor: colors.border }]}>
-            <Feather name="user" size={15} color={colors.mutedForeground} />
-            <TextInput
-              testID="first-name-input"
-              style={[styles.input, { color: colors.foreground }]}
-              placeholder="First name"
-              placeholderTextColor={colors.mutedForeground}
-              value={firstName}
-              onChangeText={setFirstName}
-              autoCapitalize="words"
-              autoCorrect={false}
-              autoComplete="given-name"
-              returnKeyType="next"
-            />
-          </View>
-
-          {/* Last name */}
-          <View style={[styles.inputWrapper, { backgroundColor: colors.muted, borderColor: colors.border }]}>
-            <Feather name="user" size={15} color={colors.mutedForeground} />
-            <TextInput
-              testID="last-name-input"
-              style={[styles.input, { color: colors.foreground }]}
-              placeholder="Last name"
-              placeholderTextColor={colors.mutedForeground}
-              value={lastName}
-              onChangeText={setLastName}
-              autoCapitalize="words"
-              autoCorrect={false}
-              autoComplete="family-name"
-              returnKeyType="next"
-            />
-          </View>
-          <Text style={[styles.helper, { color: colors.mutedForeground }]} testID="last-name-helper">
-            Only your last initial is shown to neighbours.
+            New here? Sign up. Already a member? Log in.
           </Text>
 
           {/* Email */}
@@ -180,7 +182,7 @@ export default function RegisterScreen() {
               placeholder="Email"
               placeholderTextColor={colors.mutedForeground}
               value={email}
-              onChangeText={(value) => { setEmail(value); setDuplicateEmail(null); }}
+              onChangeText={(value) => { setEmail(value); setLoginError(""); setIsNewMember(false); setLookup(null); }}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="email-address"
@@ -188,21 +190,8 @@ export default function RegisterScreen() {
             />
           </View>
 
-          {duplicateEmail ? (
-            <View accessibilityRole="alert" testID="duplicate-email" style={styles.duplicateBox}>
-              <Text style={styles.duplicateText}>{duplicateEmail}</Text>
-              <Pressable
-                testID="duplicate-email-sign-in"
-                accessibilityRole="button"
-                onPress={() => router.replace({ pathname: "/login", params: { email: email.trim().toLowerCase() } } as never)}
-                hitSlop={8}
-              >
-                <Text style={[styles.duplicateLink, { color: colors.primary }]}>Sign in</Text>
-              </Pressable>
-            </View>
-          ) : null}
-
-          {/* Password */}
+          {/* Password: an Apple or Google account has none, so it is hidden for those */}
+          {!providerOnly && (
           <View style={[styles.inputWrapper, { backgroundColor: colors.muted, borderColor: colors.border }]}>
             <Feather name="lock" size={15} color={colors.mutedForeground} />
             <TextInput
@@ -214,119 +203,209 @@ export default function RegisterScreen() {
               secureTextEntry={!showPassword}
               autoCapitalize="none"
               returnKeyType="done"
-              onSubmitEditing={handleRegister}
+              onSubmitEditing={isNewMember ? undefined : handleContinue}
             />
             <Pressable onPress={() => setShowPassword((v) => !v)}>
               <Feather name={showPassword ? "eye-off" : "eye"} size={15} color={colors.mutedForeground} />
             </Pressable>
           </View>
 
-          <Text style={[styles.helper, { color: colors.mutedForeground }]}>At least {MIN_PASSWORD_LENGTH} characters.</Text>
+          )}
 
-          {/* Referral code: a labelled optional field, filled in when the app was opened from an invite link */}
-          <View style={styles.fieldBlock}>
-            <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Referral code (optional)</Text>
-            <View
-              style={[
-                styles.inputWrapper,
-                { backgroundColor: colors.muted, borderColor: referralError ? "#dc2626" : colors.border },
-              ]}
-            >
-              <Feather name="tag" size={15} color={colors.mutedForeground} />
-              <TextInput
-                testID="referral-code-input"
-                style={[styles.input, { color: colors.foreground }]}
-                placeholder="Enter referral code"
-                placeholderTextColor={colors.mutedForeground}
-                value={referralCode}
-                onChangeText={(value) => { setReferralCode(value); setReferralError(null); }}
-                autoCapitalize="characters"
-                autoCorrect={false}
+          {!providerOnly && (
+            <Text style={[styles.helper, { color: colors.mutedForeground }]}>At least {MIN_PASSWORD_LENGTH} characters.</Text>
+          )}
+
+          {providerOnly && lookup && (
+            <View style={{ gap: 12 }} testID="provider-only">
+              <Text style={[styles.heading, { fontSize: 16, color: colors.foreground }]}>
+                You signed up with {lookup.providers.map(providerName).join(" and ")}
+              </Text>
+              <SocialSignInButtons
+                appleAvailable={social.appleAvailable}
+                lastAuthMethod={social.lastAuthMethod}
+                disabled={loading || social.loading}
+                onApple={social.handleAppleLogin}
+                onGoogle={social.handleGoogleLogin}
+                providers={lookup.providers}
               />
             </View>
-            {referralError ? (
-              <Text testID="referral-error" accessibilityRole="alert" style={styles.fieldError}>{referralError}</Text>
-            ) : null}
-          </View>
+          )}
 
-          {/* Age of majority where they live: checked by the server, birth date not kept. */}
-          <AgeFields value={age} onChange={setAge} />
+          {!!loginError && (
+            <Text accessibilityRole="alert" testID="login-error" style={styles.fieldError}>{loginError}</Text>
+          )}
 
-          <Text style={[styles.helper, { color: colors.mutedForeground }]} testID="register-verify-copy">
-            Verify your email to list, message or request items. You can browse right away.
-          </Text>
+          {providerOnly ? null : !isNewMember ? (
+            <>
+              <Pressable
+                testID="continue-button"
+                style={({ pressed }) => [styles.submitBtn, { backgroundColor: colors.primary, opacity: pressed || loading ? 0.85 : 1 }]}
+                onPress={handleContinue}
+                disabled={loading}
+              >
+                {loading ? (
+                  <ActivityIndicator color={colors.primaryForeground} />
+                ) : (
+                  <Text style={[styles.submitBtnText, { color: colors.primaryForeground }]}>Continue</Text>
+                )}
+              </Pressable>
+              {!!lookup?.exists && lookup.providers.map((provider) => (
+                <Pressable
+                  key={provider}
+                  testID={`or-continue-${provider}`}
+                  accessibilityRole="button"
+                  onPress={provider === "apple" ? social.handleAppleLogin : social.handleGoogleLogin}
+                  hitSlop={8}
+                  style={{ alignSelf: "center" }}
+                >
+                  <Text style={[styles.switchText, { color: colors.primary, fontFamily: "Inter_600SemiBold" }]}>
+                    Or continue with {providerName(provider)}
+                  </Text>
+                </Pressable>
+              ))}
+              <Pressable onPress={() => router.push("/forgot-password" as never)} hitSlop={8} style={{ alignSelf: "center" }}>
+                <Text style={[styles.switchText, { color: colors.mutedForeground }]}>Forgot password?</Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <Pressable
+                testID="signed-up-with-apple-hint"
+                accessibilityRole="button"
+                onPress={social.appleAvailable ? social.handleAppleLogin : () => router.replace("/login" as never)}
+                hitSlop={8}
+              >
+                <Text style={[styles.helper, { color: colors.mutedForeground, marginTop: 0 }]}>
+                  Signed up with Apple before? Use Continue with Apple instead.
+                </Text>
+              </Pressable>
 
-          {/* Agreement: explicit, and required before the account is created. */}
-          <View style={styles.agreeRow}>
-            <Pressable
-              testID="accept-terms-checkbox"
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: acceptedTerms }}
-              accessibilityLabel="I agree to the Terms of Service and Community Guidelines"
-              onPress={() => setAcceptedTerms((value) => !value)}
-              hitSlop={8}
-            >
-              <Feather name={acceptedTerms ? "check-square" : "square"} size={22} color={acceptedTerms ? colors.primary : colors.mutedForeground} />
-            </Pressable>
-            <Text style={[styles.agreeText, { color: colors.mutedForeground }]}>
-              I agree to the{" "}
-              <Text style={styles.consentLink} accessibilityRole="link" onPress={() => openLegalLink(TERMS_URL)}>
-                Terms of Service
-              </Text>{" "}
-              and{" "}
-              <Text style={styles.consentLink} accessibilityRole="link" onPress={() => openLegalLink(GUIDELINES_URL)}>
-                Community Guidelines
+              {/* First name */}
+              <View style={[styles.inputWrapper, { backgroundColor: colors.muted, borderColor: colors.border }]}>
+                <Feather name="user" size={15} color={colors.mutedForeground} />
+                <TextInput
+                  testID="first-name-input"
+                  style={[styles.input, { color: colors.foreground }]}
+                  placeholder="First name"
+                  placeholderTextColor={colors.mutedForeground}
+                  value={firstName}
+                  onChangeText={setFirstName}
+                  autoCapitalize="words"
+                  autoCorrect={false}
+                  autoComplete="given-name"
+                  returnKeyType="next"
+                />
+              </View>
+
+              {/* Last name */}
+              <View style={[styles.inputWrapper, { backgroundColor: colors.muted, borderColor: colors.border }]}>
+                <Feather name="user" size={15} color={colors.mutedForeground} />
+                <TextInput
+                  testID="last-name-input"
+                  style={[styles.input, { color: colors.foreground }]}
+                  placeholder="Last name"
+                  placeholderTextColor={colors.mutedForeground}
+                  value={lastName}
+                  onChangeText={setLastName}
+                  autoCapitalize="words"
+                  autoCorrect={false}
+                  autoComplete="family-name"
+                  returnKeyType="next"
+                />
+              </View>
+              <Text style={[styles.helper, { color: colors.mutedForeground }]} testID="last-name-helper">
+                Only your last initial is shown to neighbours.
               </Text>
-              , including no tolerance for objectionable content or abusive people.
-            </Text>
-          </View>
 
-          {/* Submit */}
-          <Pressable
-            testID="create-account-button"
-            accessibilityState={{ disabled: loading || !acceptedTerms }}
-            style={({ pressed }) => [
-              styles.submitBtn,
-              { backgroundColor: colors.primary, opacity: !acceptedTerms ? 0.5 : pressed || loading ? 0.85 : 1 },
-            ]}
-            onPress={handleRegister}
-            disabled={loading || !acceptedTerms}
-          >
-            {loading ? (
-              <ActivityIndicator color={colors.primaryForeground} />
-            ) : (
-              <Text style={[styles.submitBtnText, { color: colors.primaryForeground }]}>
-                Create Account
+              {/* Referral code: a labelled optional field, filled in when the app was opened from an invite link */}
+              <View style={styles.fieldBlock}>
+                <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Referral code (optional)</Text>
+                <View
+                  style={[
+                    styles.inputWrapper,
+                    { backgroundColor: colors.muted, borderColor: referralError ? "#dc2626" : colors.border },
+                  ]}
+                >
+                  <Feather name="tag" size={15} color={colors.mutedForeground} />
+                  <TextInput
+                    testID="referral-code-input"
+                    style={[styles.input, { color: colors.foreground }]}
+                    placeholder="Enter referral code"
+                    placeholderTextColor={colors.mutedForeground}
+                    value={referralCode}
+                    onChangeText={(value) => { setReferralCode(value); setReferralError(null); }}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                  />
+                </View>
+                {referralError ? (
+                  <Text testID="referral-error" accessibilityRole="alert" style={styles.fieldError}>{referralError}</Text>
+                ) : null}
+              </View>
+
+              {/* Age of majority where they live: checked by the server, birth date not kept. */}
+              <AgeFields value={age} onChange={setAge} />
+
+              <Text style={[styles.helper, { color: colors.mutedForeground }]} testID="register-verify-copy">
+                Verify your email to list, message or request items. You can browse right away.
               </Text>
-            )}
-          </Pressable>
 
-          <Text style={[styles.consentText, { color: colors.mutedForeground }]}>
-            How we handle your information is in our{" "}
-            <Text style={styles.consentLink} accessibilityRole="link" onPress={() => openLegalLink(PRIVACY_URL)}>
-              Privacy Policy
-            </Text>
-            .
-          </Text>
+              {/* Agreement: explicit, and required before the account is created. */}
+              <View style={styles.agreeRow}>
+                <Pressable
+                  testID="accept-terms-checkbox"
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: acceptedTerms }}
+                  accessibilityLabel="I agree to the Terms of Service and Community Guidelines"
+                  onPress={() => setAcceptedTerms((value) => !value)}
+                  hitSlop={8}
+                >
+                  <Feather name={acceptedTerms ? "check-square" : "square"} size={22} color={acceptedTerms ? colors.primary : colors.mutedForeground} />
+                </Pressable>
+                <Text style={[styles.agreeText, { color: colors.mutedForeground }]}>
+                  I agree to the{" "}
+                  <Text style={styles.consentLink} accessibilityRole="link" onPress={() => openLegalLink(TERMS_URL)}>
+                    Terms of Service
+                  </Text>{" "}
+                  and{" "}
+                  <Text style={styles.consentLink} accessibilityRole="link" onPress={() => openLegalLink(GUIDELINES_URL)}>
+                    Community Guidelines
+                  </Text>
+                  , including no tolerance for objectionable content or abusive people.
+                </Text>
+              </View>
 
-          <View style={[styles.divider, { backgroundColor: colors.border }]} />
+              {/* Submit */}
+              <Pressable
+                testID="create-account-button"
+                accessibilityState={{ disabled: loading || !acceptedTerms }}
+                style={({ pressed }) => [
+                  styles.submitBtn,
+                  { backgroundColor: colors.primary, opacity: !acceptedTerms ? 0.5 : pressed || loading ? 0.85 : 1 },
+                ]}
+                onPress={handleRegister}
+                disabled={loading || !acceptedTerms}
+              >
+                {loading ? (
+                  <ActivityIndicator color={colors.primaryForeground} />
+                ) : (
+                  <Text style={[styles.submitBtnText, { color: colors.primaryForeground }]}>
+                    Create Account
+                  </Text>
+                )}
+              </Pressable>
 
-          {/* Link to login */}
-          <Pressable onPress={() => router.replace("/login")}>
-            <Text style={[styles.switchText, { color: colors.mutedForeground }]}>
-              Already have an account?{" "}
-              <Text style={{ color: colors.primary, fontFamily: "Inter_600SemiBold" }}>
-                Sign in
+              <Text style={[styles.consentText, { color: colors.mutedForeground }]}>
+                How we handle your information is in our{" "}
+                <Text style={styles.consentLink} accessibilityRole="link" onPress={() => openLegalLink(PRIVACY_URL)}>
+                  Privacy Policy
+                </Text>
+                .
               </Text>
-            </Text>
-          </Pressable>
 
-          <View style={styles.trustRow}>
-            <Feather name="lock" size={15} color={colors.primary} />
-            <Text style={[styles.trustText, { color: colors.primary }]}>
-              Your identity helps keep ShareSwap safe and honest.
-            </Text>
-          </View>
+            </>
+          )}
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

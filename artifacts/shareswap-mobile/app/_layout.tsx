@@ -85,7 +85,7 @@ function RootLayoutNav() {
       <Stack.Screen
         name="login"
         options={{
-          title: "Sign In",
+          title: "Sign In or Join",
           headerBackButtonDisplayMode: "minimal",
           presentation: "modal",
         }}
@@ -93,7 +93,7 @@ function RootLayoutNav() {
       <Stack.Screen
         name="register"
         options={{
-          title: "Create your account",
+          title: "Continue with email",
           headerBackButtonDisplayMode: "minimal",
           presentation: "modal",
         }}

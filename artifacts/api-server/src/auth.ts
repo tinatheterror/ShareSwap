@@ -264,6 +264,18 @@ const authLimiter = rateLimit({
   store: new PostgresRateLimitStore(15 * 60 * 1000, "auth"),
 });
 
+// The "continue with email" step asks whether an address has an account before showing the password or sign-up fields. That
+// answer lets someone test addresses, so it is limited per IP and counts every request, not only failures.
+const emailExistsLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { message: "Too many attempts, please try again later." },
+  skip: () => process.env.E2E_TEST_MODE === "true",
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: new PostgresRateLimitStore(15 * 60 * 1000, "email-exists"),
+});
+
 // Security: Dedicated rate limiter for the reset-password-redirect endpoint.
 // This endpoint checks token validity against the DB, so an attacker could
 // probe for valid tokens via timing or response differences.
@@ -735,6 +747,25 @@ export function setupAuth(app: Express) {
     } catch (error) {
       console.error("Deserialization error:", error);
       done(error);
+    }
+  });
+
+  // Does this email already have an account? Decides whether the app asks for a password or for the sign-up details.
+  app.post("/api/auth/email-exists", emailExistsLimiter, async (req, res, next) => {
+    try {
+      const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+      if (!email || !email.includes("@") || email.length > 254) {
+        return res.status(400).json({ message: "Please enter a valid email address." });
+      }
+      const [existing] = await getUserByUsername(email);
+      if (!existing) return res.json({ exists: false, hasPassword: false, providers: [] });
+      // An account that signed up with Apple or Google has no password: the page offers that provider instead.
+      const providers: ("apple" | "google")[] = [];
+      if (existing.appleId) providers.push("apple");
+      if (existing.googleId) providers.push("google");
+      res.json({ exists: true, hasPassword: !!existing.password, providers });
+    } catch (error) {
+      next(error);
     }
   });
 

@@ -99,12 +99,42 @@ describe("first screen: Apple or Google sign-in refused the referral code", () =
     expect(maybe(tree, "login-referral-error")).toHaveLength(0);
   });
 
-  it("shows no error before sign-in has refused anything, even with a code typed", async () => {
-    let tree!: renderer.ReactTestRenderer;
-    await act(async () => { tree = renderer.create(<LoginScreen />); });
-    await act(async () => { find(tree, "login-referral-toggle").props.onPress(); });
-    await act(async () => { find(tree, "login-referral-input").props.onChangeText("AB12CD"); });
-    expect(maybe(tree, "login-referral-error")).toHaveLength(0);
+  describe("the typed code is checked before Apple or Google is used", () => {
+    beforeEach(() => { jest.useFakeTimers(); });
+    afterEach(() => { jest.useRealTimers(); });
+    const settle = async (ms: number) => { await act(async () => { await jest.advanceTimersByTimeAsync(ms); }); };
+    async function openWithCode(code: string) {
+      let tree!: renderer.ReactTestRenderer;
+      await act(async () => { tree = renderer.create(<LoginScreen />); });
+      await act(async () => { find(tree, "login-referral-toggle").props.onPress(); });
+      await act(async () => { find(tree, "login-referral-input").props.onChangeText(code); });
+      return tree;
+    }
+
+    it("says nothing for a valid code, or while the typing has not paused", async () => {
+      const tree = await openWithCode("AB12CD");
+      expect(maybe(tree, "login-referral-error")).toHaveLength(0);
+      await settle(650);
+      expect(lookups()).toEqual(["/api/referrals/invite?code=AB12CD"]);
+      expect(maybe(tree, "login-referral-error")).toHaveLength(0);
+    });
+
+    it("shows 'Referral code not found' under the field once the pause is over, without anyone tapping Apple or Google, and clears it when the code changes", async () => {
+      const tree = await openWithCode("NOPE99");
+      expect(maybe(tree, "login-referral-error")).toHaveLength(0);
+      await settle(650);
+      expect(textOf(find(tree, "login-referral-error"))).toBe("Referral code not found");
+
+      await act(async () => { find(tree, "login-referral-input").props.onChangeText("AB12CD"); });
+      expect(maybe(tree, "login-referral-error")).toHaveLength(0);
+    });
+
+    it("says nothing when the check itself fails: Apple and Google sign-in are never stopped by it", async () => {
+      mockApiGet.mockImplementation(async () => { throw new Error("offline"); });
+      const tree = await openWithCode("NOPE99");
+      await settle(650);
+      expect(maybe(tree, "login-referral-error")).toHaveLength(0);
+    });
   });
 });
 

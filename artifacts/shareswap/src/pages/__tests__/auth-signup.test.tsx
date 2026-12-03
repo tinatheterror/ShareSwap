@@ -197,4 +197,23 @@ describe("the web sign-up form", () => {
     expect(screen.getByTestId("referral-error").textContent).toBe("Referral code not found");
     expect(mocks.toast).not.toHaveBeenCalled();
   });
+
+  it("says 'Referral code not found' under the code field as soon as the typing pauses, before Apple or Google is used, and never when the code is valid", async () => {
+    renderPage();
+    answer(NO_ACCOUNT, (url) => url.startsWith("/api/referrals/invite") ? { ok: true, json: async () => ({ found: !url.includes("NOPE") }) } : undefined);
+    fireEvent.click(screen.getByText(/Joining with a referral code/));
+    const field = screen.getByLabelText("Referral code");
+
+    fireEvent.change(field, { target: { value: "AB12CD" } });
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url) === "/api/referrals/invite?code=AB12CD")).toBe(true), { timeout: 3000 });
+    expect(screen.queryByTestId("referral-error")).toBeNull();
+
+    fireEvent.change(field, { target: { value: "NOPE99" } });
+    expect(screen.queryByTestId("referral-error")).toBeNull();
+    expect((await screen.findByTestId("referral-error", {}, { timeout: 3000 })).textContent).toBe("Referral code not found");
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith("/api/auth/apple") || String(url).startsWith("/api/auth/google"))).toBe(false);
+
+    fireEvent.change(field, { target: { value: "AB12CD" } });
+    expect(screen.queryByTestId("referral-error")).toBeNull();
+  });
 });

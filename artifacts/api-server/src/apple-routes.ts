@@ -15,7 +15,7 @@ import {
 } from "./apple-auth";
 import { APPLE_NOTIFICATIONS_PATH, handleAppleNotification, type AppleNotificationOptions } from "./apple-notifications";
 import { appleFullName, resolveAppleUser, storeAppleRefreshToken, type AppleSignInDeps } from "./apple-signin";
-import { REFERRAL_NOT_FOUND_CODE, REFERRAL_NOT_FOUND_MESSAGE, findReferrerByCode } from "./referrals";
+import { REFERRAL_NOT_FOUND_CODE, REFERRAL_NOT_FOUND_MESSAGE } from "./referrals";
 
 const CALLBACK_PATH = "/api/auth/apple/callback";
 
@@ -160,9 +160,6 @@ export function registerAppleRoutes(app: Express, deps: AppleRouteDeps) {
       if (typeof identityToken !== "string" || typeof nonce !== "string" || nonce.length < 16) {
         return res.status(400).json({ message: "Apple sign-in details are missing." });
       }
-      if (typeof ref === "string" && ref.trim() && !(await findReferrerByCode(ref))) {
-        return res.status(400).json({ code: REFERRAL_NOT_FOUND_CODE, message: REFERRAL_NOT_FOUND_MESSAGE });
-      }
       let identity;
       try {
         identity = await verifyAppleIdentityToken(identityToken, { audience: [config.bundleId], expectedNonce: sha256Hex(nonce), keys: appleRuntime.keys });
@@ -174,6 +171,8 @@ export function registerAppleRoutes(app: Express, deps: AppleRouteDeps) {
       }
       const outcome = await resolveAppleUser(identity, { fullName: appleFullName(fullName), referralCode: typeof ref === "string" ? ref : null }, deps);
       if (outcome.kind === "refused") return res.status(403).json({ message: refusal(outcome.reason) });
+      // Only reached when a new account would have been made with a code that belongs to nobody; an existing member's code is ignored.
+      if (outcome.kind === "referral_not_found") return res.status(400).json({ code: REFERRAL_NOT_FOUND_CODE, message: REFERRAL_NOT_FOUND_MESSAGE });
       if (outcome.kind === "reactivate") {
         const token = await deps.storeNativeToken(outcome.userId, deps.reactivationPrefix);
         return res.json({ reactivate: true, token });
@@ -193,12 +192,8 @@ export function registerAppleRoutes(app: Express, deps: AppleRouteDeps) {
       res.redirect("/auth?apple=unavailable");
       return;
     }
-    // A referral code that belongs to nobody is refused before the person is sent to Apple; the page (or the app) says so.
-    if (typeof req.query.ref === "string" && req.query.ref.trim() && !(await findReferrerByCode(req.query.ref))) {
-      const appUrl = allowedAppRedirect(req.query.platform === "native" ? req.query.redirect_uri : null);
-      res.redirect(appUrl ? withParams(appUrl, "referral=not_found") : "/auth?referral=not_found");
-      return;
-    }
+    // A typed referral code is not checked here: someone already signed up must never be stopped by one. It is judged once Apple has said
+    // who they are, and only if that makes a new account.
     const nonce = randomBytes(24).toString("base64url");
     const session = req.session as any;
     session.appleAuth = { nonce };
@@ -253,6 +248,7 @@ export function registerAppleRoutes(app: Express, deps: AppleRouteDeps) {
       delete session.pendingReferralCode;
       const outcome = await resolveAppleUser(identity, { fullName, referralCode }, deps);
       if (outcome.kind === "refused") return back("/auth?apple=refused", "apple=refused");
+      if (outcome.kind === "referral_not_found") return back("/auth?referral=not_found", "referral=not_found");
       if (outcome.kind === "reactivate") {
         const token = await deps.storeNativeToken(outcome.userId, deps.reactivationPrefix);
         return back(reactivationRedirectFor(token), `reactivate=1&token=${token}`);

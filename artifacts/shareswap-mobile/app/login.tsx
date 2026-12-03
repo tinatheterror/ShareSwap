@@ -19,6 +19,7 @@ import { leaveAuthSheets, resumeDestination } from "@/lib/sessionNavigation";
 import { ApiEnvironmentLabel } from "@/components/ApiEnvironmentLabel";
 import { SocialSignInButtons } from "@/components/SocialSignInButtons";
 import { useSocialSignIn } from "@/hooks/useSocialSignIn";
+import { useReferralCodeCheck } from "@/hooks/useReferralCodeCheck";
 import { REFERRAL_NOT_FOUND_MESSAGE } from "@/lib/referralCopy";
 
 export default function LoginScreen() {
@@ -38,6 +39,10 @@ export default function LoginScreen() {
   const [referralCode, setReferralCode] = useState("");
   // "Referral code not found": Apple or Google sign-in refused a code that belongs to nobody. Said under the field, which is opened if closed.
   const [referralError, setReferralError] = useState<string | null>(null);
+  // Said as soon as the typed code is known to belong to nobody, before Apple or Google is used. It never stops a tap: someone who already
+  // has an account is signed in whatever code is typed (the server ignores it), and a new account is refused by the server.
+  const codeNotFound = useReferralCodeCheck(referralCode);
+  const shownReferralError = referralError ?? (codeNotFound ? REFERRAL_NOT_FOUND_MESSAGE : null);
   const social = useSocialSignIn(referralCode, () => {
     setShowReferral(true);
     setReferralError(REFERRAL_NOT_FOUND_MESSAGE);
@@ -116,7 +121,7 @@ export default function LoginScreen() {
             <View
               style={[
                 styles.inputWrapper,
-                { backgroundColor: colors.muted, borderColor: referralError ? "#dc2626" : colors.border, marginTop: -4 },
+                { backgroundColor: colors.muted, borderColor: shownReferralError ? "#dc2626" : colors.border, marginTop: -4 },
               ]}
             >
               <Feather name="tag" size={15} color={colors.mutedForeground} />
@@ -132,8 +137,8 @@ export default function LoginScreen() {
               />
             </View>
           )}
-          {showReferral && referralError ? (
-            <Text testID="login-referral-error" accessibilityRole="alert" style={styles.referralError}>{referralError}</Text>
+          {showReferral && shownReferralError ? (
+            <Text testID="login-referral-error" accessibilityRole="alert" style={styles.referralError}>{shownReferralError}</Text>
           ) : null}
 
           <View style={styles.trustRow}>

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { findReferrerByCode } from "./referrals";
 import { and, eq, sql } from "drizzle-orm";
 import { appleLinks, db, referrals, users } from "@workspace/db";
 import { isBannedAppleSub } from "./account-deletion/banned-apple";
@@ -11,7 +12,9 @@ export type AppleSignInOutcome =
   | { kind: "ok"; user: User; created: boolean; linked: boolean }
   /** The account is deactivated; Apple proved its owner, so the caller offers to bring it back. */
   | { kind: "reactivate"; userId: number }
-  | { kind: "refused"; reason: "banned" | "blocked" };
+  | { kind: "refused"; reason: "banned" | "blocked" }
+  /** A NEW account was about to be made with a referral code that belongs to nobody. Nothing was created. Never returned for an existing account. */
+  | { kind: "referral_not_found" };
 
 export type AppleSignInDeps = {
   generateUserCode(firstLetter?: string): Promise<string>;
@@ -109,12 +112,12 @@ async function createAccount(identity: AppleIdentity, input: AppleSignInInput, d
 
   let referrerId: number | null = null;
   let referrerDeviceFingerprint: string | null = null;
-  if (input.referralCode) {
-    const [referrer] = await db.select().from(users).where(eq(users.referralCode, input.referralCode)).limit(1);
-    if (referrer) {
-      referrerId = referrer.id;
-      referrerDeviceFingerprint = referrer.deviceFingerprint || null;
-    }
+  // A typed code matters only to a new account (an existing member's is ignored before this point), and an unknown one is refused.
+  if (input.referralCode?.trim()) {
+    const referrer = await findReferrerByCode(input.referralCode);
+    if (!referrer) return { kind: "referral_not_found" };
+    referrerId = referrer.id;
+    referrerDeviceFingerprint = referrer.deviceFingerprint || null;
   }
 
   const displayName = input.fullName || realEmail ? deps.generateDisplayName(realEmail, input.fullName ?? undefined) : "Member";

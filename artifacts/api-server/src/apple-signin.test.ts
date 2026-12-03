@@ -58,6 +58,7 @@ after(async () => {
     const ids = [...rows.map((r) => r.id), ...extraUserIds];
     if (ids.length) {
       await pool.query("DELETE FROM native_oauth_tokens WHERE user_id = ANY($1)", [ids]).catch(() => undefined); // the table exists once a reactivation token was issued
+      await pool.query("DELETE FROM referrals WHERE referrer_id = ANY($1) OR referred_user_id = ANY($1)", [ids]);
       await db.delete(appleLinks).where(inArray(appleLinks.userId, ids));
       await db.delete(users).where(inArray(users.id, ids));
     }
@@ -588,4 +589,54 @@ test("Android: a deactivated account comes back with a reactivation token, and a
   const ok = await token({ sub: newSub("android-evil"), nonce: ue.searchParams.get("nonce") }, { aud: SERVICES_ID });
   const out = await formPost(evil, { state: ue.searchParams.get("state")!, id_token: ok });
   assert.equal(out.headers.get("location"), "/");
+});
+
+// A typed referral code: never a reason to stop someone who already has an account. It is judged only when Apple's sign-in would make a new one.
+
+test("an existing member signing in with Apple while an unknown referral code is typed is signed in, silently", async () => {
+  const sub = newSub("ref-existing");
+  const made = await new Client(baseUrl).post("/api/auth/apple/native", await nativeBody(sub, { email: `${UNIQUE}.ref-existing@example.com`, email_verified: true }));
+  assert.equal(made.status, 200);
+  const first = await userRow(sub);
+
+  const again = await new Client(baseUrl).post("/api/auth/apple/native", await nativeBody(sub, {}, { ref: "NOSUCHCODE" }));
+  assert.equal(again.status, 200);
+  const body = (await again.json()) as { id: number; code?: string; message?: string };
+  assert.equal(body.id, first.id);
+  assert.equal(body.code, undefined);
+  assert.equal((await userRow(sub)).referredBy, null, "a code typed by an existing member is not recorded either");
+});
+
+test("an existing account linked by its verified email is not stopped by an unknown referral code", async () => {
+  const address = `${UNIQUE}.ref-link@example.com`;
+  const [existing] = await db.insert(users).values({ username: `${UNIQUE}-ref-link`, email: address, emailVerified: true, password: null }).returning({ id: users.id });
+  extraUserIds.push(existing.id);
+  const sub = newSub("ref-link");
+  const res = await new Client(baseUrl).post("/api/auth/apple/native", await nativeBody(sub, { email: address, email_verified: true }, { ref: "NOSUCHCODE" }));
+  assert.equal(res.status, 200);
+  assert.equal(((await res.json()) as { id: number }).id, existing.id);
+});
+
+test("a NEW Apple account with a code that belongs to nobody is refused with 'Referral code not found', and nothing is created", async () => {
+  const sub = newSub("ref-new-bad");
+  const res = await new Client(baseUrl).post("/api/auth/apple/native", await nativeBody(sub, { email: `${UNIQUE}.ref-new-bad@example.com`, email_verified: true }, { ref: "NOSUCHCODE" }));
+  assert.equal(res.status, 400);
+  const body = (await res.json()) as { code: string; message: string };
+  assert.deepEqual([body.code, body.message], ["REFERRAL_CODE_NOT_FOUND", "Referral code not found"]);
+  assert.equal(await userRow(sub), undefined);
+});
+
+test("a NEW Apple account with a real code (either case) joins with it", async () => {
+  const [referrer] = await db.insert(users).values({ username: `${UNIQUE}-ref-owner`, referralCode: `R${String(Date.now()).slice(-5)}`, password: null }).returning({ id: users.id, referralCode: users.referralCode });
+  extraUserIds.push(referrer.id);
+  const sub = newSub("ref-new-good");
+  const res = await new Client(baseUrl).post("/api/auth/apple/native", await nativeBody(sub, { email: `${UNIQUE}.ref-new-good@example.com`, email_verified: true }, { ref: referrer.referralCode!.toLowerCase() }));
+  assert.equal(res.status, 200);
+  assert.equal((await userRow(sub)).referredBy, referrer.id);
+});
+
+test("the web start never refuses on a code: it goes on to Apple, and the code is judged on the way back", async () => {
+  const start = await new Client(baseUrl).get("/api/auth/apple/start?ref=NOSUCHCODE");
+  assert.equal(start.status, 302);
+  assert.match(start.headers.get("location") ?? "", /^https:\/\/appleid\.apple\.com\//);
 });

@@ -641,20 +641,18 @@ export function setupAuth(app: Express) {
             let referrerId: number | null = null;
             let referrerDeviceFingerprint: string | null = null;
 
-            if (referralCode) {
-              const [referrer] = await db
-                .select()
-                .from(users)
-                .where(eq(users.referralCode, referralCode))
-                .limit(1);
-
-              if (referrer) {
-                referrerId = referrer.id;
-                referrerDeviceFingerprint = referrer.deviceFingerprint || null;
-                console.log(
-                  `[Google OAuth] Valid referral code ${referralCode} from user ${referrerId}`,
-                );
+            // A typed code matters only to a new account (an existing member's was ignored above), and an unknown one is refused.
+            if (referralCode?.trim()) {
+              const referrer = await findReferrerByCode(referralCode);
+              if (!referrer) {
+                delete req.session.pendingReferralCode;
+                return done(null, false, { message: "Referral code not found", referralNotFound: true });
               }
+              referrerId = referrer.id;
+              referrerDeviceFingerprint = referrer.deviceFingerprint || null;
+              console.log(
+                `[Google OAuth] Valid referral code ${referralCode} from user ${referrerId}`,
+              );
             }
 
             // Create new user from Google profile
@@ -1007,11 +1005,8 @@ export function setupAuth(app: Express) {
 
   // Google OAuth routes
   app.get("/api/auth/google", authLimiter, async (req, res, next) => {
-    // A referral code that belongs to nobody is refused before the person is sent to Google; the page (or the app) says so.
-    if (typeof req.query.ref === "string" && req.query.ref.trim() && !(await findReferrerByCode(req.query.ref))) {
-      const appUrl = req.query.platform === "native" ? allowedAppRedirect(req.query.redirect_uri) : null;
-      return res.redirect(appUrl ? `${appUrl}${appUrl.includes("?") ? "&" : "?"}referral=not_found` : "/auth?referral=not_found");
-    }
+    // A typed referral code is not checked here: someone already signed up must never be stopped by one. The callback judges it, and only
+    // if Google's account turns out to be a new one.
     console.log("[Google OAuth] /api/auth/google hit");
     console.log(
       "[Google OAuth] Client ID exists:",
@@ -1075,6 +1070,10 @@ export function setupAuth(app: Express) {
             } catch (tokenErr) {
               return next(tokenErr);
             }
+          }
+          if (info?.referralNotFound) {
+            const appUrl = allowedAppRedirect(nativeRedirectFromState());
+            return res.redirect(appUrl ? `${appUrl}${appUrl.includes("?") ? "&" : "?"}referral=not_found` : "/auth?referral=not_found");
           }
           return res.redirect("/auth");
         }

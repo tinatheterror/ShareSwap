@@ -1,4 +1,5 @@
 import { useAuth } from "@/hooks/use-auth";
+import { useReferralCodeCheck } from "@/hooks/use-referral-code-check";
 import { AgeFields, ageComplete, emptyAge, type AgeValue } from "@/components/age-fields";
 import { Redirect, useSearch, useLocation } from "wouter";
 import { rememberReturnTo } from "@/lib/return-to";
@@ -78,6 +79,10 @@ export default function AuthPage() {
   const [showReferralInput, setShowReferralInput] = useState(false);
   // "Referral code not found": the server refused a code that belongs to nobody (at sign-up, or before Google or Apple).
   const [referralError, setReferralError] = useState<string | null>(null);
+  // Said as soon as the typed code is known to belong to nobody, before Apple, Google or the sign-up form is used. It never stops a tap:
+  // someone who already has an account is signed in whatever code is typed (the server ignores it), and a new account is refused by the server.
+  const codeNotFound = useReferralCodeCheck(referralCode);
+  const shownReferralError = referralError ?? (codeNotFound ? "Referral code not found" : null);
   const [isEmbeddedPreview, setIsEmbeddedPreview] = useState(false);
   // Forgot-password state
   const [showForgotPassword, setShowForgotPassword] = useState(false);
@@ -453,10 +458,10 @@ export default function AuthPage() {
                     onChange={(e) => { setReferralCode(e.target.value.toUpperCase()); setReferralError(null); }}
                     className="h-9 text-sm"
                     autoFocus
-                    aria-invalid={!!referralError}
+                    aria-invalid={!!shownReferralError}
                   />
-                  {referralError && (
-                    <p role="alert" className="text-xs text-center font-medium text-red-100" data-testid="referral-error">{referralError}</p>
+                  {shownReferralError && (
+                    <p role="alert" className="text-xs text-center font-medium text-red-100" data-testid="referral-error">{shownReferralError}</p>
                   )}
                 </div>
               )}
@@ -597,13 +602,13 @@ export default function AuthPage() {
               </div>
             )}
 
-            {!isLogin && referralError && (
+            {!isLogin && shownReferralError && (
               <div role="alert" className="flex items-center gap-2 p-2 bg-red-50 rounded-lg border border-red-200 text-xs text-red-700" data-testid="referral-error-dialog">
                 <Users className="h-4 w-4 text-red-600" />
-                <span>{referralError}. Check the code, or clear it to sign up without one.</span>
+                <span>{shownReferralError}. Check the code, or clear it to sign up without one.</span>
               </div>
             )}
-            {!isLogin && referralCode && !referralError && (
+            {!isLogin && referralCode && !shownReferralError && (
               <div className="flex items-center gap-2 p-2 bg-green-50 rounded-lg border border-green-200">
                 <Users className="h-4 w-4 text-green-600" />
                 <p className="text-xs text-green-700">

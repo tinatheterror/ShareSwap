@@ -285,18 +285,6 @@ test("sign-up with a code that belongs to nobody is refused with 'Referral code 
   assert.equal(blank.status, 201, "an empty field is not a code");
 });
 
-test("Google and Apple sign-in refuse an unknown code before leaving for the provider", async () => {
-  await pool.query("DELETE FROM rate_limit_store WHERE key LIKE 'auth:%'");
-  const client = new Client(baseUrl);
-  const web = await client.get("/api/auth/google?ref=NOSUCHCODE");
-  assert.equal(web.status, 302);
-  assert.equal(web.headers.get("location"), "/auth?referral=not_found");
-  const native = await client.get(`/api/auth/google?ref=NOSUCHCODE&platform=native&redirect_uri=${encodeURIComponent("shareswap://login")}`);
-  assert.equal(native.headers.get("location"), "shareswap://login?referral=not_found");
-  const notAllowed = await client.get(`/api/auth/google?ref=NOSUCHCODE&platform=native&redirect_uri=${encodeURIComponent("https://evil.example/")}`);
-  assert.equal(notAllowed.headers.get("location"), "/auth?referral=not_found", "an address that is not the app's own is ignored");
-});
-
 test("the invite lookup gives the first name and last initial of a real code's owner, and nothing for an unknown one", async () => {
   const owner = await makeUser("invite-owner", { fullName: "Tina Marie Lee", displayName: "tinaml" });
   await pool.query("DELETE FROM rate_limit_store WHERE key LIKE 'referral-invite%'");

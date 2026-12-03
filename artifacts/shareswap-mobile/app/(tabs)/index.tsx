@@ -582,7 +582,7 @@ export default function HomeScreen() {
                 {locationCity || "Nearby"}
               </Text>
               <Text testID="location-pill-radius" style={[styles.locationText, { flexShrink: 0 }]}>
-                ({radius} km)
+                - {radius}km
               </Text>
             </Pressable>
           </View>

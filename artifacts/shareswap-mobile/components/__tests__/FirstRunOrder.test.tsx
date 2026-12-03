@@ -5,7 +5,6 @@ import renderer from "react-test-renderer";
 // verified) the ID nudge. These tests run the real OnboardingProvider, LocationGate and VerificationNudge against one changing user.
 
 let mockUser: Record<string, unknown> | null = null;
-let mockSegments: string[] = ["(tabs)"];
 const mockRefetchUser = jest.fn().mockResolvedValue(1);
 
 jest.mock("@expo/vector-icons", () => {
@@ -14,7 +13,7 @@ jest.mock("@expo/vector-icons", () => {
   return { Feather: (props: object) => mockReact.createElement(View, props) };
 });
 jest.mock("lucide-react-native", () => ({ BadgeCheck: () => null }));
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }), useSegments: () => mockSegments }));
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock("@tanstack/react-query", () => ({
   useQuery: () => ({ data: { hasSeenNudge: false, isVerified: false }, isLoading: false }),
@@ -30,7 +29,7 @@ jest.mock("@/lib/api", () => ({ apiGet: jest.fn(), apiPost: jest.fn().mockResolv
 import { LocationGate } from "@/components/LocationStep";
 import { VerificationNudge } from "@/components/VerificationNudge";
 import { OnboardingProvider, useOnboarding } from "@/context/OnboardingContext";
-import { AUTH_SHEET_CLOSE_MS, onAuthSheet, verificationNudgeReady } from "@/lib/firstRun";
+import { verificationNudgeReady } from "@/lib/firstRun";
 import { needsEmailVerification } from "@/lib/verificationCapabilities";
 
 // What the server sends for a member who has just signed up with an email address.
@@ -83,7 +82,6 @@ const emailBannerShown = () => needsEmailVerification(mockUser);
 
 beforeEach(() => {
   jest.useFakeTimers();
-  mockSegments = ["(tabs)"];
   mockUser = { ...NEW_MEMBER };
   tree = undefined as unknown as renderer.ReactTestRenderer;
 });
@@ -158,29 +156,15 @@ test("a verified email does not bring the nudge in front of the location step or
   expect(nudgeShown()).toBe(false);
 });
 
-test("the location step waits for the sign-up sheet to finish closing, then appears", async () => {
-  mockSegments = ["register"];
-  await render();
-  expect(locationShown()).toBe(false);
-
-  // Sign-up done: the app is on the home tabs, but the sheet is still animating away.
-  mockSegments = ["(tabs)"];
-  await render();
-  expect(locationShown()).toBe(false);
-
-  await act(async () => { jest.advanceTimersByTime(AUTH_SHEET_CLOSE_MS + 50); });
-  expect(locationShown()).toBe(true);
-});
-
-test("on a cold launch there is no sheet to wait for: the location step is there at once", async () => {
-  mockSegments = ["(tabs)"];
+test("the location step is a view laid over the app, not a native Modal that iOS can drop while the sign-up sheet closes", async () => {
   await render();
   expect(locationShown()).toBe(true);
+  expect(tree.root.findAllByType(require("react-native").Modal)).toHaveLength(0);
+  expect(tree.root.findAllByProps({ testID: "location-gate" }).length).toBeGreaterThan(0);
 });
 
-test("onAuthSheet recognises the sign-in and sign-up sheets only", () => {
-  expect(onAuthSheet(["register"])).toBe(true);
-  expect(onAuthSheet(["login"])).toBe(true);
-  expect(onAuthSheet(["(tabs)"])).toBe(false);
-  expect(onAuthSheet([])).toBe(false);
+test("it is there at once for a member who has just signed up, with nothing to wait for", async () => {
+  mockUser = { ...NEW_MEMBER };
+  await render();
+  expect(locationShown()).toBe(true);
 });

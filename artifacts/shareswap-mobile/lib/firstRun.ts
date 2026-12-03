@@ -30,17 +30,3 @@ export function verificationNudgeReady(user: FirstRunUser, tourActive: boolean):
   if (needsEmailVerification(user)) return false;
   return true;
 }
-
-/** The sign-in and sign-up sheets. */
-const AUTH_SHEETS = new Set(["login", "register"]);
-
-/** True while the current route is the sign-in or sign-up sheet. */
-export function onAuthSheet(segments: readonly string[]): boolean {
-  return segments.length > 0 && AUTH_SHEETS.has(segments[0]);
-}
-
-/**
- * How long the sign-in / sign-up sheet takes to finish closing (iOS animates it away). A full-screen step presented while it is
- * still closing is dropped by iOS and never shown, so the location step waits this long after the sheet has gone.
- */
-export const AUTH_SHEET_CLOSE_MS = 700;

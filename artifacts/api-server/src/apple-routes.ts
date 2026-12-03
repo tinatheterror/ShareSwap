@@ -12,12 +12,42 @@ import {
   sha256Hex,
   type AppleClientDeps,
   type AppleConfig,
+  type AppleIdentity,
 } from "./apple-auth";
 import { APPLE_NOTIFICATIONS_PATH, handleAppleNotification, type AppleNotificationOptions } from "./apple-notifications";
 import { appleFullName, resolveAppleUser, storeAppleRefreshToken, type AppleSignInDeps } from "./apple-signin";
 import { REFERRAL_NOT_FOUND_CODE, REFERRAL_NOT_FOUND_MESSAGE } from "./referrals";
+import { csrfProtection } from "./csrf";
 
 const CALLBACK_PATH = "/api/auth/apple/callback";
+
+/**
+ * Apple sends the person's name once, on the first authorization only. If that first sign-in is refused (a referral code that belongs to
+ * nobody), the name would be gone on the retry, so it is kept in the session for an hour and used if the retry comes without one.
+ */
+export const APPLE_NAME_KEEP_MS = 60 * 60 * 1000;
+/** A sign-in that is waiting for the person's name can be finished for this long (Apple's tokens and codes do not last much longer). */
+export const APPLE_PENDING_MS = 10 * 60 * 1000;
+export const APPLE_NAME_REQUIRED_CODE = "APPLE_NAME_REQUIRED";
+export const APPLE_NAME_REQUIRED_MESSAGE = "Tell us your name to finish signing up.";
+export const APPLE_PENDING_EXPIRED_CODE = "APPLE_SIGN_IN_EXPIRED";
+
+type PendingAppleSignIn = {
+  identity: AppleIdentity;
+  referralCode: string | null;
+  authorizationCode: string | null;
+  audience: "native" | "web";
+  at: number;
+};
+
+/** One person's name in a form: each part trimmed, both required, kept short. */
+export function appleNameFromForm(firstName: unknown, lastName: unknown): string | null {
+  const clean = (value: unknown) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "");
+  const first = clean(firstName);
+  const last = clean(lastName);
+  if (!first || !last || first.length > 50 || last.length > 50) return null;
+  return `${first} ${last}`;
+}
 
 /** Everything the routes take from the rest of auth.ts, passed in so this file does not import it back. */
 /** The `aud` claim of a JWT without checking anything, only to say in the log which app the token was made for. */
@@ -124,6 +154,24 @@ export function registerAppleRoutes(app: Express, deps: AppleRouteDeps) {
     }
   }
 
+  const saveSession = (session: any) => new Promise<void>((resolve, reject) => session.save((err: unknown) => (err ? reject(err) : resolve())));
+
+  /** The name Apple sent this time, or else the one kept from a refused sign-in of the same Apple account within the last hour. */
+  function nameFor(session: any, sub: string, sent: string | null): string | null {
+    if (sent) return sent;
+    const kept = session?.appleNameKept;
+    if (kept && kept.sub === sub && typeof kept.name === "string" && Date.now() - kept.at < APPLE_NAME_KEEP_MS) return kept.name;
+    if (kept) delete session.appleNameKept;
+    return null;
+  }
+  const keepName = (session: any, sub: string, name: string | null) => {
+    if (name && session) session.appleNameKept = { sub, name, at: Date.now() };
+  };
+  const finished = (session: any) => {
+    delete session.appleNameKept;
+    delete session.applePending;
+  };
+
   const refusal = (reason: "banned" | "blocked") =>
     reason === "banned" ? "This account cannot be used on ShareSwap." : "This account is not available.";
 
@@ -169,16 +217,30 @@ export function registerAppleRoutes(app: Express, deps: AppleRouteDeps) {
         console.warn(`[apple] native sign-in refused: ${error instanceof Error ? error.message : error}; token audience ${aud ?? "unreadable"}, accepted ${config.bundleId}`);
         return res.status(401).json({ message: "Apple sign-in could not be verified." });
       }
-      const outcome = await resolveAppleUser(identity, { fullName: appleFullName(fullName), referralCode: typeof ref === "string" ? ref : null }, deps);
+      const session = req.session as any;
+      const sentName = appleFullName(fullName);
+      const referralCode = typeof ref === "string" ? ref : null;
+      const outcome = await resolveAppleUser(identity, { fullName: nameFor(session, identity.sub, sentName), referralCode, requireName: true }, deps);
       if (outcome.kind === "refused") return res.status(403).json({ message: refusal(outcome.reason) });
       // Only reached when a new account would have been made with a code that belongs to nobody; an existing member's code is ignored.
-      if (outcome.kind === "referral_not_found") return res.status(400).json({ code: REFERRAL_NOT_FOUND_CODE, message: REFERRAL_NOT_FOUND_MESSAGE });
+      if (outcome.kind === "referral_not_found") {
+        keepName(session, identity.sub, sentName);
+        await saveSession(session);
+        return res.status(400).json({ code: REFERRAL_NOT_FOUND_CODE, message: REFERRAL_NOT_FOUND_MESSAGE });
+      }
+      // A new member Apple gave no name for (a private relay address): hold the verified sign-in and ask, rather than call them "Member".
+      if (outcome.kind === "name_required") {
+        session.applePending = { identity, referralCode, authorizationCode: typeof authorizationCode === "string" ? authorizationCode : null, audience: "native", at: Date.now() } satisfies PendingAppleSignIn;
+        await saveSession(session);
+        return res.status(400).json({ code: APPLE_NAME_REQUIRED_CODE, message: APPLE_NAME_REQUIRED_MESSAGE });
+      }
       if (outcome.kind === "reactivate") {
         const token = await deps.storeNativeToken(outcome.userId, deps.reactivationPrefix);
         return res.json({ reactivate: true, token });
       }
       await exchangeAndStore(config, outcome.user.id, authorizationCode, config.bundleId);
       await deps.login(req, outcome.user);
+      finished(req.session as any);
       return res.json(outcome.user);
     } catch (error) {
       return next(error);
@@ -246,13 +308,24 @@ export function registerAppleRoutes(app: Express, deps: AppleRouteDeps) {
       }
       const referralCode = typeof session.pendingReferralCode === "string" ? session.pendingReferralCode : null;
       delete session.pendingReferralCode;
-      const outcome = await resolveAppleUser(identity, { fullName, referralCode }, deps);
+      // Only the website can ask for a missing name: the Android browser flow has no screen of ours to ask on.
+      const outcome = await resolveAppleUser(identity, { fullName: nameFor(session, identity.sub, fullName), referralCode, requireName: !app_ }, deps);
       if (outcome.kind === "refused") return back("/auth?apple=refused", "apple=refused");
-      if (outcome.kind === "referral_not_found") return back("/auth?referral=not_found", "referral=not_found");
+      if (outcome.kind === "referral_not_found") {
+        keepName(session, identity.sub, fullName);
+        await saveSession(session);
+        return back("/auth?referral=not_found", "referral=not_found");
+      }
+      if (outcome.kind === "name_required") {
+        session.applePending = { identity, referralCode, authorizationCode: typeof req.body.code === "string" ? req.body.code : null, audience: "web", at: Date.now() } satisfies PendingAppleSignIn;
+        await saveSession(session);
+        return res.redirect("/auth?apple=name_required");
+      }
       if (outcome.kind === "reactivate") {
         const token = await deps.storeNativeToken(outcome.userId, deps.reactivationPrefix);
         return back(reactivationRedirectFor(token), `reactivate=1&token=${token}`);
       }
+      finished(session);
       await exchangeAndStore(config, outcome.user.id, req.body.code, config.servicesId, resolveAppleRedirectUri());
       if (app_) {
         // The app redeems this at POST /api/auth/exchange-token, as it does for Google, so the session cookie lands in
@@ -261,6 +334,40 @@ export function registerAppleRoutes(app: Express, deps: AppleRouteDeps) {
       }
       await deps.login(req, outcome.user);
       return res.redirect("/");
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  // The second half of a sign-up that was waiting for a name: the verified Apple identity was kept in this session, the person has now typed a
+  // first and last name, and the account is made with it. Nothing here trusts the client about who they are.
+  app.post("/api/auth/apple/complete-name", deps.authLimiter, csrfProtection, async (req, res, next) => {
+    try {
+      const config = appleSignInConfig();
+      if (!config) return unavailable(res);
+      const session = req.session as any;
+      const pending: PendingAppleSignIn | undefined = session?.applePending;
+      if (!pending || Date.now() - pending.at > APPLE_PENDING_MS) {
+        if (session) delete session.applePending;
+        return res.status(410).json({ code: APPLE_PENDING_EXPIRED_CODE, message: "That took too long. Please continue with Apple again." });
+      }
+      const name = appleNameFromForm(req.body?.firstName, req.body?.lastName);
+      if (!name) return res.status(400).json({ message: "Please enter your first and last name." });
+
+      const outcome = await resolveAppleUser(pending.identity, { fullName: name, referralCode: pending.referralCode }, deps);
+      if (outcome.kind === "refused") return res.status(403).json({ message: refusal(outcome.reason) });
+      if (outcome.kind === "referral_not_found") {
+        keepName(session, pending.identity.sub, name);
+        delete session.applePending;
+        await saveSession(session);
+        return res.status(400).json({ code: REFERRAL_NOT_FOUND_CODE, message: REFERRAL_NOT_FOUND_MESSAGE });
+      }
+      if (outcome.kind === "name_required" || outcome.kind === "reactivate") return res.status(400).json({ message: "Please continue with Apple again." });
+      const clientId = pending.audience === "native" ? config.bundleId : config.servicesId;
+      await exchangeAndStore(config, outcome.user.id, pending.authorizationCode, clientId, pending.audience === "native" ? undefined : resolveAppleRedirectUri());
+      await deps.login(req, outcome.user);
+      finished(req.session as any);
+      return res.json(outcome.user);
     } catch (error) {
       return next(error);
     }

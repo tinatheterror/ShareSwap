@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { AppleNamePrompt } from "@/components/AppleNamePrompt";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
@@ -149,6 +150,7 @@ export default function LoginScreen() {
           </View>
         </View>
       </ScrollView>
+      {social.appleName ? <AppleNamePrompt visible={social.appleName.visible} onSubmit={social.appleName.submit} onCancel={social.appleName.cancel} /> : null}
     </KeyboardAvoidingView>
   );
 }

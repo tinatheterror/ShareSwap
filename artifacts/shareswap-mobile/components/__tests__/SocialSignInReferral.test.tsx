@@ -107,3 +107,77 @@ describe("Apple and Google sign-in carry the referral code, and report one that 
     expect(mockApiRequest).not.toHaveBeenCalled();
   });
 });
+
+describe("Apple gave no name: the person is asked for one instead of becoming 'Member'", () => {
+  let alertSpy: jest.SpyInstance;
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (Platform as { OS: string }).OS = "ios";
+    mockRequestCredential.mockResolvedValue(payload);
+    alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  });
+  afterEach(() => alertSpy.mockRestore());
+
+  const askForName = () => Object.assign(new Error("Tell us your name to finish signing up."), { code: "APPLE_NAME_REQUIRED" });
+
+  test("the server asking for a name opens the form, with no alert and nobody signed in yet", async () => {
+    mockApiRequest.mockRejectedValue(askForName());
+    await mount("");
+    expect(api.appleName.visible).toBe(false);
+    await act(async () => { await api.handleAppleLogin(); });
+    expect(api.appleName.visible).toBe(true);
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(mockSetUserData).not.toHaveBeenCalled();
+  });
+
+  test("sending the name finishes the sign-up: the person is signed in and the form closes", async () => {
+    mockApiRequest.mockRejectedValueOnce(askForName());
+    await mount("");
+    await act(async () => { await api.handleAppleLogin(); });
+    mockApiRequest.mockResolvedValueOnce({ json: async () => ({ id: 9 }) });
+    let problem: string | null = "unset";
+    await act(async () => { problem = await api.appleName.submit("  Rae ", "Park"); });
+    expect(problem).toBeNull();
+    expect(mockApiRequest).toHaveBeenLastCalledWith("POST", "/api/auth/apple/complete-name", { firstName: "Rae", lastName: "Park" });
+    expect(mockSetUserData).toHaveBeenCalledWith({ id: 9 });
+    expect(api.appleName.visible).toBe(false);
+  });
+
+  test("a refusal from the form comes back as a sentence for the form, and the form stays open", async () => {
+    mockApiRequest.mockRejectedValueOnce(askForName());
+    await mount("");
+    await act(async () => { await api.handleAppleLogin(); });
+    mockApiRequest.mockRejectedValueOnce(new Error("Please enter your first and last name."));
+    let problem: string | null = null;
+    await act(async () => { problem = await api.appleName.submit("Rae", ""); });
+    expect(problem).toBe("Please enter your first and last name.");
+    expect(api.appleName.visible).toBe(true);
+    expect(mockSetUserData).not.toHaveBeenCalled();
+  });
+
+  test("when the held sign-in has run out the form closes and an alert says to try again; a code found unknown goes to the field", async () => {
+    mockApiRequest.mockRejectedValueOnce(askForName());
+    const onNotFound = jest.fn();
+    await mount("NOSUCH", onNotFound);
+    await act(async () => { await api.handleAppleLogin(); });
+    mockApiRequest.mockRejectedValueOnce(Object.assign(new Error("x"), { code: "APPLE_SIGN_IN_EXPIRED" }));
+    await act(async () => { await api.appleName.submit("Rae", "Park"); });
+    expect(api.appleName.visible).toBe(false);
+    expect(alertSpy).toHaveBeenCalledWith("Sign-in expired", expect.stringContaining("Continue with Apple"));
+
+    mockApiRequest.mockRejectedValueOnce(askForName());
+    await act(async () => { await api.handleAppleLogin(); });
+    mockApiRequest.mockRejectedValueOnce(Object.assign(new Error("x"), { code: "REFERRAL_CODE_NOT_FOUND" }));
+    await act(async () => { await api.appleName.submit("Rae", "Park"); });
+    expect(onNotFound).toHaveBeenCalledTimes(1);
+    expect(api.appleName.visible).toBe(false);
+  });
+
+  test("cancelling closes the form", async () => {
+    mockApiRequest.mockRejectedValueOnce(askForName());
+    await mount("");
+    await act(async () => { await api.handleAppleLogin(); });
+    act(() => { api.appleName.cancel(); });
+    expect(api.appleName.visible).toBe(false);
+  });
+});

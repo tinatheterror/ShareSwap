@@ -3,11 +3,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ toast: vi.fn() }));
+const mocks = vi.hoisted(() => ({ toast: vi.fn(), search: "", apiRequest: vi.fn() }));
 
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: null }) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: mocks.toast }) }));
-vi.mock("wouter", () => ({ useSearch: () => "", useLocation: () => ["/auth", vi.fn()], Redirect: () => null }));
+vi.mock("wouter", () => ({ useSearch: () => mocks.search, useLocation: () => ["/auth", vi.fn()], Redirect: () => null }));
+vi.mock("@/lib/queryClient", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/queryClient")>()), apiRequest: mocks.apiRequest }));
 vi.mock("@/components/rolling-counter", () => ({ RollingCounter: () => null }));
 
 import AuthPage from "../auth-page";
@@ -49,6 +50,8 @@ async function openSignUpWith(address: string) {
 
 describe("the web sign-up form", () => {
   beforeEach(() => {
+    mocks.search = "";
+    mocks.apiRequest.mockReset();
     fetchMock.mockReset();
     fetchMock.mockImplementation(async () => ({ ok: true, json: async () => ({ itemsShared: 0, totalUsers: 0, successfulTransactions: 0 }) }));
     vi.stubGlobal("fetch", fetchMock);
@@ -215,5 +218,51 @@ describe("the web sign-up form", () => {
 
     fireEvent.change(field, { target: { value: "AB12CD" } });
     expect(screen.queryByTestId("referral-error")).toBeNull();
+  });
+
+  describe("Apple gave no name", () => {
+    beforeEach(() => { mocks.search = "apple=name_required"; });
+
+    it("opens a form asking for a first and last name, with no 'sign-in failed' toast", () => {
+      renderPage();
+      expect(screen.getByTestId("apple-name-dialog")).toBeTruthy();
+      expect(screen.getByLabelText("First name")).toBeTruthy();
+      expect(mocks.toast).not.toHaveBeenCalled();
+    });
+
+    it("Continue waits for both names, then sends them to finish the sign-up", async () => {
+      mocks.apiRequest.mockResolvedValue({ ok: true, json: async () => ({ id: 1 }) });
+      const assign = vi.fn();
+      vi.stubGlobal("location", { ...window.location, assign, set href(value: string) { assign(value); } });
+      renderPage();
+      const submit = screen.getByTestId("apple-name-submit") as HTMLButtonElement;
+      expect(submit.disabled).toBe(true);
+      fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Rae" } });
+      expect(submit.disabled).toBe(true);
+      fireEvent.change(screen.getByLabelText("Last name"), { target: { value: "Park" } });
+      expect(submit.disabled).toBe(false);
+      fireEvent.click(submit);
+      await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledWith("POST", "/api/auth/apple/complete-name", { firstName: "Rae", lastName: "Park" }));
+    });
+
+    it("shows a refusal from the server in the form and keeps it open", async () => {
+      mocks.apiRequest.mockRejectedValue(Object.assign(new Error("Please enter your first and last name."), { code: undefined }));
+      renderPage();
+      fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Rae" } });
+      fireEvent.change(screen.getByLabelText("Last name"), { target: { value: "Park" } });
+      fireEvent.click(screen.getByTestId("apple-name-submit"));
+      expect((await screen.findByTestId("apple-name-error")).textContent).toBe("Please enter your first and last name.");
+      expect(screen.getByTestId("apple-name-dialog")).toBeTruthy();
+    });
+
+    it("a held sign-in that has run out closes the form and says to continue with Apple again; an unknown code goes to the referral field", async () => {
+      mocks.apiRequest.mockRejectedValueOnce(Object.assign(new Error("x"), { code: "APPLE_SIGN_IN_EXPIRED" }));
+      renderPage();
+      fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Rae" } });
+      fireEvent.change(screen.getByLabelText("Last name"), { target: { value: "Park" } });
+      fireEvent.click(screen.getByTestId("apple-name-submit"));
+      await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining("continue with Apple again") })));
+      expect(screen.queryByTestId("apple-name-dialog")).toBeNull();
+    });
   });
 });

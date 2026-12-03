@@ -14,7 +14,9 @@ export type AppleSignInOutcome =
   | { kind: "reactivate"; userId: number }
   | { kind: "refused"; reason: "banned" | "blocked" }
   /** A NEW account was about to be made with a referral code that belongs to nobody. Nothing was created. Never returned for an existing account. */
-  | { kind: "referral_not_found" };
+  | { kind: "referral_not_found" }
+  /** A NEW account would have had no name at all (Apple sent none, and the address is a private relay): ask for one. Nothing was created. */
+  | { kind: "name_required" };
 
 export type AppleSignInDeps = {
   generateUserCode(firstLetter?: string): Promise<string>;
@@ -26,6 +28,8 @@ export type AppleSignInInput = {
   /** Apple sends the name once, on the first authorization only, and only to the native client / the first web callback. */
   fullName?: string | null;
   referralCode?: string | null;
+  /** Ask for a name (outcome "name_required") instead of calling a nameless new member "Member". Left off where there is nowhere to ask. */
+  requireName?: boolean;
 };
 
 const shortId = (sub: string) => createHash("sha256").update(sub).digest("hex").slice(0, 10);
@@ -120,6 +124,7 @@ async function createAccount(identity: AppleIdentity, input: AppleSignInInput, d
     referrerDeviceFingerprint = referrer.deviceFingerprint || null;
   }
 
+  if (!input.fullName && !realEmail && input.requireName) return { kind: "name_required" };
   const displayName = input.fullName || realEmail ? deps.generateDisplayName(realEmail, input.fullName ?? undefined) : "Member";
   const userCode = await deps.generateUserCode(realEmail?.split("@")[0]?.replace(/[^a-zA-Z]/g, "").charAt(0));
   let newUser: User;

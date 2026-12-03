@@ -1,5 +1,6 @@
 import { useAuth } from "@/hooks/use-auth";
 import { useReferralCodeCheck } from "@/hooks/use-referral-code-check";
+import { apiRequest } from "@/lib/queryClient";
 import { AgeFields, ageComplete, emptyAge, type AgeValue } from "@/components/age-fields";
 import { Redirect, useSearch, useLocation } from "wouter";
 import { rememberReturnTo } from "@/lib/return-to";
@@ -71,6 +72,12 @@ export default function AuthPage() {
   const [age, setAge] = useState<AgeValue>(emptyAge);
   const [referralCode, setReferralCode] = useState("");
   const [showReactivate, setShowReactivate] = useState(false);
+  // Apple gave no name (a private relay address): the server holds the verified sign-in and this form finishes it.
+  const [showAppleName, setShowAppleName] = useState(false);
+  const [appleFirstName, setAppleFirstName] = useState("");
+  const [appleLastName, setAppleLastName] = useState("");
+  const [appleNameError, setAppleNameError] = useState<string | null>(null);
+  const [appleNameBusy, setAppleNameBusy] = useState(false);
   // Set when Google sign-in found a deactivated account: the one-time token that reactivates it.
   const [googleReactivateToken, setGoogleReactivateToken] = useState<string | null>(null);
   // Which provider issued that token; Apple and Google tokens are redeemed at different paths.
@@ -123,7 +130,10 @@ export default function AuthPage() {
     }
     
     const appleReason = params.get("apple");
-    if (appleReason) {
+    if (appleReason === "name_required") {
+      setShowAppleName(true);
+      window.history.replaceState(null, "", window.location.pathname);
+    } else if (appleReason) {
       toast({
         title: "Sign in with Apple",
         description: APPLE_SIGN_IN_MESSAGES[appleReason] || APPLE_SIGN_IN_MESSAGES.failed,
@@ -372,6 +382,30 @@ export default function AuthPage() {
   const providerHref = (provider: "apple" | "google") =>
     provider === "apple" ? appleSignInHref(referralCode, import.meta.env.BASE_URL) : googleSignInHref(referralCode, import.meta.env.BASE_URL);
 
+  const submitAppleName = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!appleFirstName.trim() || !appleLastName.trim() || appleNameBusy) return;
+    setAppleNameBusy(true);
+    setAppleNameError(null);
+    try {
+      await apiRequest("POST", "/api/auth/apple/complete-name", { firstName: appleFirstName.trim(), lastName: appleLastName.trim() });
+      window.location.href = "/";
+    } catch (error: any) {
+      if (error?.code === "REFERRAL_CODE_NOT_FOUND") {
+        setShowAppleName(false);
+        setReferralError("Referral code not found");
+        setShowReferralInput(true);
+      } else if (error?.code === "APPLE_SIGN_IN_EXPIRED") {
+        setShowAppleName(false);
+        toast({ title: "Sign in with Apple", description: "That took too long. Please continue with Apple again.", variant: "destructive" });
+      } else {
+        setAppleNameError(error?.message || "Unable to finish signing up. Please try again.");
+      }
+    } finally {
+      setAppleNameBusy(false);
+    }
+  };
+
   if (user) {
     return <Redirect to="/" />;
   }
@@ -461,7 +495,7 @@ export default function AuthPage() {
                     aria-invalid={!!shownReferralError}
                   />
                   {shownReferralError && (
-                    <p role="alert" className="text-xs text-center font-medium text-red-100" data-testid="referral-error">{shownReferralError}</p>
+                    <p role="alert" className="text-xs text-center font-semibold text-red-900" data-testid="referral-error">{shownReferralError}</p>
                   )}
                 </div>
               )}
@@ -778,6 +812,33 @@ export default function AuthPage() {
               </div>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showAppleName} onOpenChange={setShowAppleName}>
+        <DialogContent className="sm:max-w-md" data-testid="apple-name-dialog">
+          <DialogHeader>
+            <DialogTitle>What's your name?</DialogTitle>
+            <DialogDescription>Apple didn't share your name with us. Neighbours only see your first name and last initial.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submitAppleName} className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="apple-first-name">First name</Label>
+                <Input id="apple-first-name" value={appleFirstName} onChange={(e) => setAppleFirstName(e.target.value)} autoComplete="given-name" required />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="apple-last-name">Last name</Label>
+                <Input id="apple-last-name" value={appleLastName} onChange={(e) => setAppleLastName(e.target.value)} autoComplete="family-name" required />
+              </div>
+            </div>
+            {appleNameError && (
+              <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700" data-testid="apple-name-error">{appleNameError}</div>
+            )}
+            <Button type="submit" className="w-full" disabled={!appleFirstName.trim() || !appleLastName.trim() || appleNameBusy} data-testid="apple-name-submit">
+              {appleNameBusy ? "Finishing…" : "Continue"}
+            </Button>
+          </form>
         </DialogContent>
       </Dialog>
 

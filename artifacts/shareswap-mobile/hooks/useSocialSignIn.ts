@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Platform } from "react-native";
 import { LAST_AUTH_METHOD_KEY, useAuth } from "@/context/AuthContext";
 import { registerPushToken } from "@/hooks/usePushNotifications";
@@ -20,6 +20,9 @@ export function useSocialSignIn(referralCode: string = "", onReferralNotFound?: 
   const { setUserData } = useAuth();
   const [loading, setLoading] = useState(false);
   const referralNotFound = () => (onReferralNotFound ? onReferralNotFound() : Alert.alert("Sign-in failed", REFERRAL_NOT_FOUND_MESSAGE));
+  // Apple sent no name (a private relay address): the server holds the verified sign-in and the person is asked for a first and last name.
+  const [nameNeeded, setNameNeeded] = useState(false);
+  const pendingAppleUser = useRef<string | null>(null);
   const [lastAuthMethod, setLastAuthMethod] = useState<"google" | "apple" | "email" | null>(null);
   // Sign in with Apple: Apple's sheet on iOS (when the device supports it); the browser redirect flow on Android and the web.
   const [appleAvailable, setAppleAvailable] = useState(Platform.OS !== "ios");
@@ -76,6 +79,7 @@ export function useSocialSignIn(referralCode: string = "", onReferralNotFound?: 
       if (Platform.OS === "ios") {
         const { appleUser: credentialUser, ...payload } = await requestAppleCredential();
         appleUser = credentialUser;
+        pendingAppleUser.current = credentialUser;
         const ref = referralCode.trim();
         const resp = await apiRequest("POST", "/api/auth/apple/native", ref ? { ...payload, ref } : payload);
         const body = await resp.json();
@@ -115,10 +119,45 @@ export function useSocialSignIn(referralCode: string = "", onReferralNotFound?: 
     } catch (err: unknown) {
       if (err instanceof AppleSignInCancelled) return;
       if ((err as { code?: string })?.code === "REFERRAL_CODE_NOT_FOUND") return referralNotFound();
+      if ((err as { code?: string })?.code === "APPLE_NAME_REQUIRED") {
+        setNameNeeded(true);
+        return;
+      }
       const msg = err instanceof Error ? err.message : "Apple sign-in failed.";
       Alert.alert("Sign-in failed", msg);
     } finally {
       setLoading(false);
+    }
+  }
+
+  /**
+   * The name form: finishes the sign-up the server is holding. Returns the sentence to show under the form when it did not work, or null
+   * when the person is now signed in.
+   */
+  async function submitAppleName(firstName: string, lastName: string): Promise<string | null> {
+    try {
+      const resp = await apiRequest("POST", "/api/auth/apple/complete-name", { firstName: firstName.trim(), lastName: lastName.trim() });
+      const body = await resp.json();
+      if (!body?.id) return "Unable to finish signing up. Please try again.";
+      setUserData(body);
+      setNameNeeded(false);
+      await AsyncStorage.setItem(LAST_AUTH_METHOD_KEY, "apple");
+      if (pendingAppleUser.current) await AsyncStorage.setItem(APPLE_USER_KEY, pendingAppleUser.current);
+      registerPushToken().catch(() => {});
+      return null;
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      if (code === "REFERRAL_CODE_NOT_FOUND") {
+        setNameNeeded(false);
+        referralNotFound();
+        return null;
+      }
+      if (code === "APPLE_SIGN_IN_EXPIRED") {
+        setNameNeeded(false);
+        Alert.alert("Sign-in expired", "That took too long. Please tap Continue with Apple again.");
+        return null;
+      }
+      return err instanceof Error && err.message ? err.message : "Unable to finish signing up. Please try again.";
     }
   }
 
@@ -192,5 +231,13 @@ export function useSocialSignIn(referralCode: string = "", onReferralNotFound?: 
     }
   }
 
-  return { loading, appleAvailable, lastAuthMethod, handleAppleLogin, handleGoogleLogin };
+  return {
+    loading,
+    appleAvailable,
+    lastAuthMethod,
+    handleAppleLogin,
+    handleGoogleLogin,
+    /** The "what's your name" form for a new Apple account Apple gave no name for. */
+    appleName: { visible: nameNeeded, submit: submitAppleName, cancel: () => setNameNeeded(false) },
+  };
 }

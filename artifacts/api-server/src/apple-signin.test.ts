@@ -90,8 +90,11 @@ async function token(claims: Record<string, unknown>, over: { aud?: string; key?
 }
 
 const RAW_NONCE = "a-long-random-raw-nonce-123456";
+// A new member Apple sends no name for (a private relay address) is asked for one, so tests that only need *an account* send a name by default.
+// Pass `fullName: undefined` to send none.
+const DEFAULT_NAME = { givenName: "Test", familyName: "Person" };
 async function nativeBody(sub: string, claims: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) {
-  return { identityToken: await token({ sub, nonce: sha256Hex(RAW_NONCE), ...claims }), nonce: RAW_NONCE, authorizationCode: "code-1", ...extra };
+  return { identityToken: await token({ sub, nonce: sha256Hex(RAW_NONCE), ...claims }), nonce: RAW_NONCE, authorizationCode: "code-1", fullName: DEFAULT_NAME, ...extra };
 }
 
 async function userRow(sub: string) {
@@ -135,7 +138,7 @@ test("a private-relay address becomes the email but never the username or displa
   const row = await userRow(sub);
   assert.equal(row.email, "q7f3k2x9@privaterelay.appleid.com");
   assert.match(row.username, /^apple_[0-9a-f]{10}$/);
-  assert.equal(row.displayName, "Member");
+  assert.equal(row.displayName, "Test P.");
   assert.ok(!row.username.includes(sub));
 });
 
@@ -587,7 +590,7 @@ test("Android: a deactivated account comes back with a reactivation token, and a
   const evil = new Client(baseUrl);
   const ue = await startApp_(evil, "https://evil.example/steal");
   const ok = await token({ sub: newSub("android-evil"), nonce: ue.searchParams.get("nonce") }, { aud: SERVICES_ID });
-  const out = await formPost(evil, { state: ue.searchParams.get("state")!, id_token: ok });
+  const out = await formPost(evil, { state: ue.searchParams.get("state")!, id_token: ok, user: JSON.stringify({ name: { firstName: "Eve", lastName: "Il" } }) });
   assert.equal(out.headers.get("location"), "/");
 });
 
@@ -639,4 +642,142 @@ test("the web start never refuses on a code: it goes on to Apple, and the code i
   const start = await new Client(baseUrl).get("/api/auth/apple/start?ref=NOSUCHCODE");
   assert.equal(start.status, 302);
   assert.match(start.headers.get("location") ?? "", /^https:\/\/appleid\.apple\.com\//);
+});
+
+// ---- The name: kept for an hour when a sign-in is refused, and asked for when Apple gave none ----
+
+const RELAY = (label: string) => ({ email: `${label}-q7f3k2x9@privaterelay.appleid.com`, email_verified: "true", is_private_email: "true" });
+const NAME = { givenName: "Rae", familyName: "Park" };
+const post = async (client: Client, path: string, body: unknown) => {
+  const res = await client.post(path, body);
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any> };
+};
+
+test("a new member Apple sent no name for (private relay address) is asked for one, and nothing is created yet", async () => {
+  const sub = newSub("noname");
+  const client = new Client(baseUrl);
+  const res = await post(client, "/api/auth/apple/native", await nativeBody(sub, RELAY("noname"), { fullName: undefined }));
+  assert.equal(res.status, 400);
+  assert.deepEqual([res.body.code, res.body.message], ["APPLE_NAME_REQUIRED", "Tell us your name to finish signing up."]);
+  assert.equal(await userRow(sub), undefined);
+  assert.equal((await client.get("/api/user")).status, 401);
+});
+
+test("typing the name finishes the sign-up: the account has that name, not 'Member', and the person is signed in", async () => {
+  const sub = newSub("typed");
+  const client = new Client(baseUrl);
+  await post(client, "/api/auth/apple/native", await nativeBody(sub, RELAY("typed"), { fullName: undefined }));
+  await client.fetchCsrfToken();
+  const done = await post(client, "/api/auth/apple/complete-name", { firstName: "  Rae ", lastName: "Park" });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  const row = await userRow(sub);
+  assert.equal(row.displayName, "Rae P.");
+  assert.equal(row.email, `typed-q7f3k2x9@privaterelay.appleid.com`);
+  assert.equal(done.body.id, row.id);
+  assert.equal((await client.get("/api/user")).status, 200);
+  // The held sign-in is used up. (Signing in made a new session, so ask for a fresh form token.)
+  await client.fetchCsrfToken();
+  const again = await post(client, "/api/auth/apple/complete-name", { firstName: "Rae", lastName: "Park" });
+  assert.equal(again.status, 410);
+  assert.equal(again.body.code, "APPLE_SIGN_IN_EXPIRED");
+});
+
+test("the name form needs both a first and a last name", async () => {
+  const sub = newSub("badform");
+  const client = new Client(baseUrl);
+  await post(client, "/api/auth/apple/native", await nativeBody(sub, RELAY("badform"), { fullName: undefined }));
+  await client.fetchCsrfToken();
+  for (const body of [{ firstName: "Rae" }, { firstName: "", lastName: "Park" }, { firstName: "Rae", lastName: "   " }, { firstName: "x".repeat(51), lastName: "Park" }]) {
+    await clearLimiter(); // refused tries count against the sign-in limit
+    assert.equal((await post(client, "/api/auth/apple/complete-name", body)).status, 400, JSON.stringify(body));
+  }
+  assert.equal(await userRow(sub), undefined, "still nothing created");
+  await clearLimiter();
+  assert.equal((await post(client, "/api/auth/apple/complete-name", { firstName: "Rae", lastName: "Park" })).status, 200, "and the held sign-in is still there");
+});
+
+test("with no held sign-in, or one older than ten minutes, there is nothing to finish", async (t) => {
+  const none = new Client(baseUrl);
+  await none.fetchCsrfToken();
+  assert.equal((await post(none, "/api/auth/apple/complete-name", { firstName: "Rae", lastName: "Park" })).status, 410);
+
+  const sub = newSub("stale");
+  const client = new Client(baseUrl);
+  await post(client, "/api/auth/apple/native", await nativeBody(sub, RELAY("stale"), { fullName: undefined }));
+  await client.fetchCsrfToken();
+  const real = Date.now();
+  t.mock.method(Date, "now", () => real + 11 * 60 * 1000);
+  assert.equal((await post(client, "/api/auth/apple/complete-name", { firstName: "Rae", lastName: "Park" })).status, 410);
+  assert.equal(await userRow(sub), undefined);
+});
+
+test("a real email address with no name is not asked for one: the name comes from the address", async () => {
+  const sub = newSub("realmail");
+  const res = await post(new Client(baseUrl), "/api/auth/apple/native", await nativeBody(sub, { email: `${UNIQUE}.maria.lopez@example.com`, email_verified: true }, { fullName: undefined }));
+  assert.equal(res.status, 200);
+  assert.notEqual((await userRow(sub)).displayName, "Member");
+});
+
+test("an existing member Apple sends no name for is signed in as before, never asked", async () => {
+  const sub = newSub("existing-noname");
+  await new Client(baseUrl).post("/api/auth/apple/native", await nativeBody(sub, RELAY("existing-noname")));
+  const res = await post(new Client(baseUrl), "/api/auth/apple/native", await nativeBody(sub, RELAY("existing-noname"), { fullName: undefined }));
+  assert.equal(res.status, 200);
+});
+
+test("a first sign-in refused over its referral code keeps the name Apple sent for an hour: the retry without one gets it", async () => {
+  const sub = newSub("keep");
+  const client = new Client(baseUrl);
+  const refused = await post(client, "/api/auth/apple/native", await nativeBody(sub, RELAY("keep"), { fullName: NAME, ref: "NOSUCHCODE" }));
+  assert.equal(refused.body.code, "REFERRAL_CODE_NOT_FOUND");
+  assert.equal(await userRow(sub), undefined);
+
+  // Apple sends no name the second time, and this time no code is typed.
+  const retry = await post(client, "/api/auth/apple/native", await nativeBody(sub, RELAY("keep"), { fullName: undefined }));
+  assert.equal(retry.status, 200, JSON.stringify(retry.body));
+  assert.equal((await userRow(sub)).displayName, "Rae P.");
+});
+
+test("the kept name is not used after an hour, for another Apple account, or by someone else's session", async (t) => {
+  const sub = newSub("keep-expiry");
+  const client = new Client(baseUrl);
+  await post(client, "/api/auth/apple/native", await nativeBody(sub, RELAY("keep-expiry"), { fullName: NAME, ref: "NOSUCHCODE" }));
+
+  // Another Apple account on the same phone: not that name.
+  const other = await post(client, "/api/auth/apple/native", await nativeBody(newSub("keep-other"), RELAY("keep-other"), { fullName: undefined }));
+  assert.equal(other.body.code, "APPLE_NAME_REQUIRED");
+
+  // Someone else's session: no name.
+  const stranger = await post(new Client(baseUrl), "/api/auth/apple/native", await nativeBody(sub, RELAY("keep-expiry"), { fullName: undefined }));
+  assert.equal(stranger.body.code, "APPLE_NAME_REQUIRED");
+
+  // An hour later: asked.
+  const real = Date.now();
+  t.mock.method(Date, "now", () => real + 61 * 60 * 1000);
+  const late = await post(client, "/api/auth/apple/native", await nativeBody(sub, RELAY("keep-expiry"), { fullName: undefined }));
+  assert.equal(late.body.code, "APPLE_NAME_REQUIRED");
+});
+
+test("a code that belongs to nobody is refused before a name is asked for", async () => {
+  const sub = newSub("typed-bad-ref");
+  const client = new Client(baseUrl);
+  const asked = await post(client, "/api/auth/apple/native", await nativeBody(sub, RELAY("typed-bad-ref"), { fullName: undefined, ref: "NOSUCHCODE" }));
+  assert.equal(asked.body.code, "REFERRAL_CODE_NOT_FOUND", "an unknown code is refused before a name is asked for");
+});
+
+test("the web callback with no name sends the browser to a page that asks for it, and the form there finishes the sign-up", async () => {
+  const client = new Client(baseUrl);
+  const url = await startWeb(client);
+  const sub = newSub("web-noname");
+  const idToken = await token({ sub, nonce: url.searchParams.get("nonce"), ...RELAY("web-noname") }, { aud: SERVICES_ID });
+  const callback = await formPost(client, { state: url.searchParams.get("state")!, id_token: idToken, code: "web-code" });
+  assert.equal(callback.status, 302);
+  assert.equal(callback.headers.get("location"), "/auth?apple=name_required");
+  assert.equal(await userRow(sub), undefined);
+
+  await client.fetchCsrfToken();
+  const done = await post(client, "/api/auth/apple/complete-name", { firstName: "Rae", lastName: "Park" });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal((await userRow(sub)).displayName, "Rae P.");
+  assert.equal(exchangeCalls.at(-1)?.get("client_id"), SERVICES_ID, "the refresh token is kept for the Services ID the browser flow used");
 });

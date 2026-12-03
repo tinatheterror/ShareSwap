@@ -4,6 +4,7 @@ import { Alert } from "react-native";
 
 const mockRegister = jest.fn().mockResolvedValue(undefined);
 const mockReplace = jest.fn();
+const mockDismissTo = jest.fn();
 let mockParams: Record<string, string> = {};
 const mockLogin = jest.fn();
 const mockPush = jest.fn();
@@ -26,7 +27,7 @@ jest.mock("@/components/AppleSignInButton", () => {
   return { AppleSignInButton: ({ onPress }: { onPress: () => void }) => mockReact.createElement(Pressable, { testID: "apple-button", onPress }, mockReact.createElement(Text, null, "Continue with Apple")) };
 });
 jest.mock("expo-router", () => ({
-  useRouter: () => ({ push: mockPush, back: jest.fn(), replace: mockReplace }),
+  useRouter: () => ({ push: mockPush, back: jest.fn(), replace: mockReplace, dismissTo: mockDismissTo }),
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
@@ -58,6 +59,7 @@ describe("Create account asks for explicit agreement", () => {
   beforeEach(async () => {
     mockRegister.mockClear();
     mockReplace.mockClear();
+    mockDismissTo.mockClear();
     (openLegalLink as jest.Mock).mockClear();
     alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     mockLogin.mockReset();
@@ -115,6 +117,9 @@ describe("Create account asks for explicit agreement", () => {
     expect(mockRegister).toHaveBeenCalledTimes(1);
     expect(mockRegister.mock.calls[0][0]).toMatchObject({ acceptedTerms: true, email: "avery@example.com", firstName: "Avery", lastName: "Smith", dateOfBirth: "1990-05-05", region: "CA-ON" });
     expect(mockRegister.mock.calls[0][0]).not.toHaveProperty("fullName");
+    // Afterwards the sign-up sheets are dismissed so home is the root screen (not replaced inside the sheet, over the location step).
+    expect(mockDismissTo).toHaveBeenCalledWith("/(tabs)");
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 
   test("unticking it again blocks the sign-up again", async () => {
@@ -199,7 +204,7 @@ describe("Create account asks for explicit agreement", () => {
 describe("step one: email and password only", () => {
   let tree: renderer.ReactTestRenderer;
   beforeEach(async () => {
-    mockLogin.mockReset(); mockApiPost.mockReset(); mockReplace.mockClear();
+    mockLogin.mockReset(); mockApiPost.mockReset(); mockReplace.mockClear(); mockDismissTo.mockClear();
     await act(async () => { tree = renderer.create(<RegisterScreen />); });
     const [email, password] = inputs(tree);
     await act(async () => { email.props.onChangeText("avery@example.com"); password.props.onChangeText("a-good-password"); });
@@ -217,7 +222,9 @@ describe("step one: email and password only", () => {
     await act(async () => { find(tree, "continue-button").props.onPress(); });
     expect(mockApiPost).toHaveBeenCalledWith("/api/auth/email-exists", { email: "avery@example.com" });
     expect(mockLogin).toHaveBeenCalledWith("avery@example.com", "a-good-password");
-    expect(mockReplace).toHaveBeenCalledWith("/(tabs)");
+    // The sign-in sheets are dismissed so home is the root screen, not replaced inside the sheet.
+    expect(mockDismissTo).toHaveBeenCalledWith("/(tabs)");
+    expect(mockReplace).not.toHaveBeenCalled();
     expect(inputs(tree)).toHaveLength(2);
   });
 

@@ -7,6 +7,7 @@ import { SessionGuard } from "@/components/SessionGuard";
 const mockRouter = {
   replace: jest.fn(),
   push: jest.fn(),
+  dismissTo: jest.fn(),
 };
 let mockNavigationState: { key?: string } | undefined;
 let mockPathname = "/chat/22";
@@ -82,6 +83,7 @@ jest.mock("@/lib/api", () => ({
 beforeEach(() => {
   mockRouter.replace.mockReset();
   mockRouter.push.mockReset();
+  mockRouter.dismissTo.mockReset();
   mockNavigationState = undefined;
   mockPathname = "/chat/22";
   mockSearchParams = { requestId: "73" };
@@ -170,9 +172,13 @@ describe("session-expiration navigation", () => {
       await Promise.resolve();
     });
 
-    expect(mockRouter.replace).toHaveBeenCalledWith("/chat/22?requestId=73");
+    // The sign-in sheet is dismissed (home is the real root screen), then the chat opens on top: never `replace`, which would leave it in the sheet.
+    expect(mockRouter.dismissTo).toHaveBeenCalledWith("/(tabs)");
+    expect(mockRouter.push).toHaveBeenCalledWith("/chat/22?requestId=73");
+    expect(mockRouter.replace).not.toHaveBeenCalled();
 
-    mockRouter.replace.mockClear();
+    mockRouter.dismissTo.mockClear();
+    mockRouter.push.mockClear();
     mockAuthState = {
       ...mockAuthState,
       user: { id: 15 },
@@ -181,7 +187,9 @@ describe("session-expiration navigation", () => {
       tree.update(<LoginScreen />);
       await Promise.resolve();
     });
-    expect(mockRouter.replace).toHaveBeenCalledWith("/(tabs)");
+    expect(mockRouter.dismissTo).toHaveBeenCalledWith("/(tabs)");
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
 
     act(() => tree.unmount());
   });

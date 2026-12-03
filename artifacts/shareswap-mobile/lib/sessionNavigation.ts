@@ -17,3 +17,15 @@ export function resumeDestination(
   if (/^\/(?:inbox|profile|share|wishlist|games)?$/.test(returnTo)) return returnTo;
   return "/(tabs)";
 }
+type AuthRouter = { dismissTo: (href: never) => void; push: (href: never) => void };
+
+/**
+ * Leaves the sign-in and sign-up sheets for good once someone is signed in (email, Apple, Google, or a login that finds the account has
+ * no location yet). The sheets are modals stacked over the tabs, so `replace` would swap the top sheet for the destination and leave
+ * it INSIDE a modal: home as a card over whatever the root puts on screen (the location step), which has to be swiped away. This
+ * pops the sheets off so the tabs are the real root screen, and only then opens a deeper destination (a chat, an item) on top.
+ */
+export function leaveAuthSheets(router: AuthRouter, destination: string = "/(tabs)") {
+  router.dismissTo("/(tabs)" as never);
+  if (destination !== "/(tabs)") router.push(destination as never);
+}

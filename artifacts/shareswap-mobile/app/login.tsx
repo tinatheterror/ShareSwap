@@ -15,7 +15,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
-import { resumeDestination } from "@/lib/sessionNavigation";
+import { leaveAuthSheets, resumeDestination } from "@/lib/sessionNavigation";
 import { ApiEnvironmentLabel } from "@/components/ApiEnvironmentLabel";
 import { SocialSignInButtons } from "@/components/SocialSignInButtons";
 import { useSocialSignIn } from "@/hooks/useSocialSignIn";
@@ -28,7 +28,7 @@ export default function LoginScreen() {
   const params = useLocalSearchParams<{ session_expired?: string; returnTo?: string; returnUserId?: string }>();
 
   useEffect(() => {
-    if (user) router.replace(resumeDestination(params.returnTo, params.returnUserId, user.id) as never);
+    if (user) leaveAuthSheets(router, resumeDestination(params.returnTo, params.returnUserId, user.id));
   }, [user, router, params.returnTo, params.returnUserId]);
 
   const sessionExpired = params.session_expired === "1";

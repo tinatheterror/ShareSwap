@@ -1,6 +1,6 @@
 import { Feather } from "@expo/vector-icons";
 import { useRouter, useLocalSearchParams } from "expo-router";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -24,6 +24,7 @@ import { useColors } from "@/hooks/useColors";
 import { GUIDELINES_URL, openLegalLink, PRIVACY_URL, TERMS_URL } from "@/lib/legalLinks";
 import { AgeFields, ageComplete, emptyAge, type AgeValue } from "@/components/AgeFields";
 import { REFERRAL_NOT_FOUND_MESSAGE } from "@/lib/referralCopy";
+import { leaveAuthSheets } from "@/lib/sessionNavigation";
 
 const MIN_PASSWORD_LENGTH = 8;
 const LOOKUP_FAILED_MESSAGE = "Something went wrong. Try again.";
@@ -35,7 +36,7 @@ export default function RegisterScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ ref?: string }>();
-  const { register, login } = useAuth() as any;
+  const { register, login, user } = useAuth() as any;
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -54,6 +55,12 @@ export default function RegisterScreen() {
   // What the server said about this address: whether it has an account, a password, and Apple or Google sign-in.
   const [lookup, setLookup] = useState<EmailLookup | null>(null);
   const social = useSocialSignIn(referralCode, () => setReferralError(REFERRAL_NOT_FOUND_MESSAGE));
+
+  // Signing up with Apple or Google signs the person in without passing through the email form above, so leaving the sheets is
+  // also done as soon as there is a signed-in user (the email paths call it too; doing it twice is harmless).
+  useEffect(() => {
+    if (user) leaveAuthSheets(router);
+  }, [user, router]);
   // Checked as soon as the typing pauses, so a wrong code is flagged before the rest of the form is filled in. A valid code says nothing.
   const codeNotFound = useReferralCodeCheck(referralCode);
   const shownReferralError = referralError ?? (codeNotFound ? REFERRAL_NOT_FOUND_MESSAGE : null);
@@ -93,7 +100,7 @@ export default function RegisterScreen() {
         return;
       }
       await login(email.trim().toLowerCase(), password);
-      router.replace("/(tabs)" as never);
+      leaveAuthSheets(router);
     } catch (err: unknown) {
       setLoginError(
         (err as { status?: number })?.status === 401
@@ -142,9 +149,9 @@ export default function RegisterScreen() {
         dateOfBirth: age.dateOfBirth,
         region: age.region,
       });
-      // Straight to the app: the location step comes up first, then the tour, and the "Verify your email" banner (with Resend)
-      // stays on the home screen throughout. See lib/firstRun.ts.
-      router.replace("/(tabs)" as never);
+      // Straight to the app: the sheets are dismissed so home is the root screen, then the location step comes up over it, then the
+      // tour, and the "Verify your email" banner (with Resend) stays on the home screen throughout. See lib/firstRun.ts.
+      leaveAuthSheets(router);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Registration failed. Please try again.";
       if ((err as { code?: string })?.code === "REFERRAL_CODE_NOT_FOUND") {

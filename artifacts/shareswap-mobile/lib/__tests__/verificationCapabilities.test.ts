@@ -1,4 +1,6 @@
 import {
+  EMAIL_FIRST_TITLE,
+  emailFirstMessage,
   isLocked,
   needsEmailVerification,
   promptFor,
@@ -57,5 +59,28 @@ describe("verification capabilities from the server", () => {
     expect(isLocked({ id: 1 }, "canBorrow")).toBe(false);
     expect(promptFor(null, "canBorrow")).toBeNull();
     expect(needsEmailVerification(undefined)).toBe(false);
+  });
+});
+
+describe("the unverified-email message", () => {
+  test("the title is the same for every action", () => {
+    expect(EMAIL_FIRST_TITLE).toBe("Verify your email first");
+  });
+
+  test("borrow and rent name the email and the account (ID and payment card)", () => {
+    expect(emailFirstMessage("canBorrow")).toBe("To borrow, you'll need to verify your email and your ShareSwap account (ID and payment card).");
+    expect(emailFirstMessage("canRent")).toBe("To rent, you'll need to verify your email and your ShareSwap account (ID and payment card).");
+  });
+
+  test("swap, claim gift and list item keep the current message", () => {
+    for (const flag of ["canSwap", "canClaimGift", "canList"] as const) {
+      expect(emailFirstMessage(flag)).toBe("Please verify your email address to swap, claim gifts or list items.");
+    }
+  });
+
+  test("an unverified member is sent to the email prompt for every action; a verified one gets the ID-and-card prompt for borrow and rent", () => {
+    for (const flag of ALL) expect(promptFor(unverified, flag)).toEqual({ kind: "email" });
+    expect(promptFor(account, "canBorrow")).toMatchObject({ kind: "id-and-card" });
+    expect(promptFor(account, "canRent")).toMatchObject({ kind: "id-and-card" });
   });
 });

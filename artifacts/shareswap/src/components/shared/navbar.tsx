@@ -305,7 +305,7 @@ function EmailVerificationBanner() {
         <div className="flex items-center gap-2">
           <Mail className="h-4 w-4 text-amber-600 flex-shrink-0" />
           <span className="text-amber-800">
-            {message || 'Please verify your email address to access all features.'}
+            {message || 'Verify your email to unlock more of ShareSwap.'}
           </span>
         </div>
         <button

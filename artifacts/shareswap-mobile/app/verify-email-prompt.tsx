@@ -25,7 +25,7 @@ export default function VerifyEmailPromptScreen() {
           We sent a verification link to your email address. Tap it to confirm your account.
         </Text>
         <Text style={styles.body} testID="verify-prompt-copy">
-          Verify your email to list, message or request items. You can browse right away.
+          Verify your email to unlock more of ShareSwap. You can browse right away.
         </Text>
         {resend.sent && resend.secondsLeft > 0 ? (
           <Text style={styles.note}>Verification email sent. Check your inbox (and spam folder).</Text>

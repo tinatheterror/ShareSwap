@@ -3,6 +3,7 @@ import {
   capabilityForRequestType,
   isLocked,
   lockedPrompt,
+  emailFirstMessage,
   needsEmailVerification,
   readCapabilities,
 } from "./verification-capabilities";
@@ -49,5 +50,18 @@ describe("verification capabilities from the server", () => {
     expect(capabilityForRequestType("GIFT")).toBe("canClaimGift");
     expect(capabilityForRequestType("BORROW")).toBe("canBorrow");
     expect(capabilityForRequestType("RENT")).toBe("canRent");
+  });
+});
+
+describe("emailFirstMessage", () => {
+  it("borrow and rent name the email and the account (ID and payment card)", () => {
+    expect(emailFirstMessage("canBorrow")).toBe("To borrow, you'll need to verify your email and your ShareSwap account (ID and payment card).");
+    expect(emailFirstMessage("canRent")).toBe("To rent, you'll need to verify your email and your ShareSwap account (ID and payment card).");
+  });
+
+  it("swap, claim gift and list item keep the current message", () => {
+    for (const flag of ["canSwap", "canClaimGift", "canList"] as const) {
+      expect(emailFirstMessage(flag)).toBe("Please verify your email address to swap, claim gifts or list items.");
+    }
   });
 });

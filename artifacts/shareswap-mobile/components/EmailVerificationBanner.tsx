@@ -28,7 +28,7 @@ export function EmailVerificationBanner() {
           ? "Verification email sent! Check your inbox."
           : error
           ? "Failed to send. Please try again."
-          : "Please verify your email to access all features."}
+          : "Verify your email to unlock more of ShareSwap."}
       </Text>
       <Pressable
         onPress={() => void resend()}

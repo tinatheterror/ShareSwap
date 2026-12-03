@@ -31,7 +31,7 @@ export function emailVerifiedPage(options: { signedIn: boolean }): string {
   <main class="card">
     <div class="tick" aria-hidden="true">&#10003;</div>
     <h1>Email verified &#10003;</h1>
-    <p>Thanks. You can now list, message and request items on ShareSwap.</p>
+    <p>Thanks! You&#39;ve unlocked more of ShareSwap. To borrow or rent, you&#39;ll also need to verify your account (ID and payment card).</p>
     <a class="btn" href="${OPEN_APP_URL}">Open the app</a>
     <a class="btn btn-outline" href="${webUrl}">Continue on web</a>
   </main>

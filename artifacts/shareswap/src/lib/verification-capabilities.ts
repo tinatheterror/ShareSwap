@@ -58,3 +58,17 @@ export function lockedPrompt(user: MaybeCapabilities): "email" | "id-and-card" {
 export function needsEmailVerification(user: MaybeCapabilities): boolean {
   return readCapabilities(user)?.missing.includes("email") === true;
 }
+
+export const EMAIL_FIRST_TITLE = "Verify your email first";
+
+/**
+ * What to say when an action is locked because the email is not verified. Borrowing and renting also need the account verified
+ * (ID and payment card), so they say that up front; swap, claim gift and list item keep the short message.
+ */
+export function emailFirstMessage(flag: CapabilityFlag): string {
+  if (flag === "canBorrow" || flag === "canRent") {
+    const verb = flag === "canBorrow" ? "borrow" : "rent";
+    return `To ${verb}, you'll need to verify your email and your ShareSwap account (ID and payment card).`;
+  }
+  return "Please verify your email address to swap, claim gifts or list items.";
+}

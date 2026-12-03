@@ -554,9 +554,6 @@ export default function HomeScreen() {
           <Text style={[styles.headerTitle, { flex: 1 }]} numberOfLines={2}>Browse the ShareChest</Text>
           <NotificationBell />
         </View>
-        <Text style={styles.headerSub}>
-          A trusted collection of items available{locationCity ? ` near ${locationCity}` : " near you"}
-        </Text>
 
         {/* Search + Location stacked, Wallet beside */}
         <View style={styles.searchRow}>
@@ -881,13 +878,6 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_700Bold",
     color: "#000000",
     lineHeight: 28,
-  },
-  headerSub: {
-    fontSize: 11,
-    fontFamily: "Inter_500Medium",
-    color: "rgba(0,0,0,0.6)",
-    marginTop: -4,
-    flexShrink: 1,
   },
   searchRow: {
     flexDirection: "row",

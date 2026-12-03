@@ -76,7 +76,7 @@ describe("the web sign-up form", () => {
     expect((screen.getByLabelText("Last name") as HTMLInputElement).required).toBe(true);
     expect(screen.queryByLabelText("Full Name")).toBeNull();
     expect(screen.getByText("Neighbours only see your last initial.")).toBeTruthy();
-    expect(screen.queryByText("Verify your email to list, message or request items. You can browse right away.")).toBeNull();
+    expect(screen.queryByText("Verify your email to unlock more of ShareSwap. You can browse right away.")).toBeNull();
     expect(screen.getByText(/to use ShareSwap\. We only use your birth date to check this and don't keep it\./)).toBeTruthy();
     expect(screen.queryByText("At least 8 characters.")).toBeNull();
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "1234567" } });

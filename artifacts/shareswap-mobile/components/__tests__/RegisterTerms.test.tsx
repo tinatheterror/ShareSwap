@@ -161,7 +161,7 @@ describe("Create account asks for explicit agreement", () => {
     const text = (testID: string) => find(tree, testID).props.children;
     expect(text("last-name-helper")).toBe("Neighbours only see your last initial.");
     const rendered = JSON.stringify(tree.toJSON());
-    expect(rendered).not.toContain("Verify your email to list, message or request items");
+    expect(rendered).not.toContain("Verify your email to unlock more of ShareSwap");
     expect(tree.root.findAllByProps({ testID: "register-verify-copy" })).toHaveLength(0);
     expect(rendered).toContain("We only use your birth date to check this and don't keep it.");
     expect(rendered).toContain("New here? Sign up. Already a member? Log in.");

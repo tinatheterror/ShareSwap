@@ -32,7 +32,7 @@ import { shareCoinsForTier, usePricingBands } from "@/lib/pricing-bands";
 import { TrustDepositLine } from "@/components/TrustDepositLine";
 import { Item } from "@/components/ItemCard";
 import { VerificationGateModal } from "@/components/VerificationGateModal";
-import { promptFor, type CapabilityFlag } from "@/lib/verificationCapabilities";
+import { EMAIL_FIRST_TITLE, emailFirstMessage, promptFor, type CapabilityFlag } from "@/lib/verificationCapabilities";
 import { PhotoLightbox } from "@/components/PhotoLightbox";
 import { SwapInventorySelector } from "@/components/SwapInventorySelector";
 import { BorrowRequestSheet, BorrowRequestData } from "@/components/BorrowRequestSheet";
@@ -245,7 +245,7 @@ export default function ItemDetailScreen() {
     const prompt = promptFor(user, flag);
     if (!prompt) return false;
     if (prompt.kind === "email") {
-      Alert.alert("Verify your email first", "Please verify your email address to swap, claim gifts or list items.", [
+      Alert.alert(EMAIL_FIRST_TITLE, emailFirstMessage(flag), [
         { text: "Not now", style: "cancel" },
         { text: "Verify email", onPress: () => router.push("/verify-email-prompt" as never) },
       ]);
@@ -770,7 +770,6 @@ export default function ItemDetailScreen() {
           {tierLabel ? (
             <View style={styles.swapValueRow}>
               <Text style={[styles.typeRowSub, { color: colors.mutedForeground }]}>Swap Value:</Text>
-              <ArrowLeftRight size={13} color={colors.mutedForeground} strokeWidth={2} />
               <Pressable
                 style={[styles.swapValueChip, { backgroundColor: colors.muted, borderColor: colors.border }]}
                 onPress={() => setShowSwapTooltip(v => !v)}
@@ -945,18 +944,6 @@ export default function ItemDetailScreen() {
           ) : null}
           </View>
 
-          {/* Meta chips — location only */}
-          {(item.neighbourhood ?? item.location) ? (
-            <View style={styles.metaRow}>
-              <View style={[styles.metaChip, { backgroundColor: colors.muted, borderColor: colors.border }]}>
-                <Feather name="map-pin" size={12} color={colors.mutedForeground} />
-                <Text style={[styles.metaText, { color: colors.mutedForeground }]}>
-                  {item.neighbourhood ?? item.location}
-                </Text>
-              </View>
-            </View>
-          ) : null}
-
           {/* Rules */}
           {item.rules ? (
             <View style={[styles.rulesBox, { backgroundColor: colors.accent, borderColor: colors.primary + "30" }]}>
@@ -1003,11 +990,21 @@ export default function ItemDetailScreen() {
                   </Pressable>
                 ) : null}
               </View>
-              {conditionLabel ? (
-                <View style={[styles.metaChip, { alignSelf: "flex-start", backgroundColor: colors.muted, borderColor: colors.border }]}>
-                  <Text style={[styles.metaText, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>
-                    {`Condition: ${conditionLabel}`}
-                  </Text>
+              {conditionLabel || item.city ? (
+                <View style={styles.metaRow}>
+                  {conditionLabel ? (
+                    <View style={[styles.metaChip, { backgroundColor: colors.muted, borderColor: colors.border }]}>
+                      <Text style={[styles.metaText, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>
+                        {`Condition: ${conditionLabel}`}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {item.city ? (
+                    <View testID="item-location" style={[styles.metaChip, { backgroundColor: colors.muted, borderColor: colors.border }]}>
+                      <Feather name="map-pin" size={12} color={colors.mutedForeground} />
+                      <Text style={[styles.metaText, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>{item.city}</Text>
+                    </View>
+                  ) : null}
                 </View>
               ) : null}
             </View>

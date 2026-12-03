@@ -26,6 +26,7 @@ import {
   BookmarkPlus,
   PackageX,
   Ban,
+  MapPin,
 } from "lucide-react";
 import type { SelectItem } from "@db/schema";
 import { UserBadges } from "@/components/user-badges";
@@ -44,6 +45,7 @@ import {
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
 import { usePricingBands } from "@/lib/pricing-bands";
 import { useAuth } from "@/hooks/use-auth";
+import { useVerification } from "@/hooks/use-verification";
 import { formatDisplayName } from "@/lib/utils";
 import {
   Tooltip,
@@ -84,6 +86,8 @@ export default function ItemDetailsPage() {
   const [location] = useLocation();
   const { toast } = useToast();
   const { user } = useAuth();
+  // Tapping Request to Borrow / Rent with an unverified email says so (and offers to send the link) instead of opening the form.
+  const { promptIfEmailUnverified } = useVerification();
   const bands = usePricingBands(); // the server's deposit bands (re-renders this page when they load)
 
   // Extract item ID from URL
@@ -276,7 +280,7 @@ export default function ItemDetailsPage() {
           </Button>
         ) : (
           <Button
-            onClick={() => setRequestType("BORROW")}
+            onClick={() => { if (!promptIfEmailUnverified("canBorrow")) setRequestType("BORROW"); }}
             className="w-full sm:w-40"
             disabled={
               hasAnyPending || !hasValidReplacementValue(itemReplacementValue)
@@ -315,7 +319,7 @@ export default function ItemDetailsPage() {
           </Button>
         ) : (
           <Button
-            onClick={() => setRequestType("RENT")}
+            onClick={() => { if (!promptIfEmailUnverified("canRent")) setRequestType("RENT"); }}
             className="w-full sm:w-40"
             disabled={hasAnyPending}
           >
@@ -333,7 +337,6 @@ export default function ItemDetailsPage() {
             <p className="font-medium">Swap</p>
             <div className="flex items-center gap-1 mb-1">
               <span className="text-sm text-muted-foreground">Swap Value:</span>
-              <ArrowLeftRight className="h-4 w-4 text-teal-700" />
               <TooltipProvider delayDuration={0}>
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -516,6 +519,12 @@ export default function ItemDetailsPage() {
                       </div>
                       <span className="text-muted-foreground/40">·</span>
                       <Badge variant="secondary" className="text-xs">Condition: {item.condition || "Good"}</Badge>
+                      {(item as any).city ? (
+                        <Badge variant="secondary" className="text-xs gap-1" data-testid="item-location">
+                          <MapPin className="h-3 w-3" />
+                          {(item as any).city}
+                        </Badge>
+                      ) : null}
                     </div>
                   )}
                 </div>

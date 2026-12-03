@@ -100,7 +100,7 @@ describe("the post-sign-up prompt", () => {
   test("says what verification unlocks, and has a Resend button with a 60 second wait", async () => {
     let tree!: renderer.ReactTestRenderer;
     await act(async () => { tree = renderer.create(<VerifyEmailPromptScreen />); });
-    expect(textOf(find(tree, "verify-prompt-copy"))).toBe("Verify your email to list, message or request items. You can browse right away.");
+    expect(textOf(find(tree, "verify-prompt-copy"))).toBe("Verify your email to unlock more of ShareSwap. You can browse right away.");
     expect(textOf(find(tree, "verify-prompt-resend"))).toBe("Resend verification email");
     await act(async () => { find(tree, "verify-prompt-resend").props.onPress(); });
     expect(mockResend).toHaveBeenCalledTimes(1);

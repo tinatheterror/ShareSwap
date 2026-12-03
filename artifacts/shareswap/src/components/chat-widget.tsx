@@ -1386,11 +1386,6 @@ export function ChatWidget() {
                   <span>You requested to {request.requestType.toLowerCase()}</span>
                 )}
               </div>
-              {request.handoffDeadlineLabel && (
-                <div className="text-xs text-amber-700 mb-0.5" data-testid={`handoff-deadline-${request.id}`}>
-                  ⏰ {request.handoffDeadlineLabel}
-                </div>
-              )}
               {request.status === "EXPIRED" && request.expiredMessage && (
                 <div className="text-xs text-muted-foreground mb-0.5">{request.expiredMessage}</div>
               )}

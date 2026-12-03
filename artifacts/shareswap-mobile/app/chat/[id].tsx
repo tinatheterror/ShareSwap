@@ -862,16 +862,6 @@ export default function ChatScreen() {
               </View>
             )}
 
-            {/* Late-handoff deadline while the request is still open */}
-            {request.handoffDeadlineLabel && (
-              <View style={card.detailRow}>
-                <Feather name="alert-circle" size={12} color="#b45309" />
-                <Text style={[card.detailText, card.detailTextTight, { color: "#b45309" }]}>
-                  {request.handoffDeadlineLabel}
-                </Text>
-              </View>
-            )}
-
             {/* Expired: say so plainly */}
             {status === "EXPIRED" && request.expiredMessage && (
               <View style={card.detailRow}>

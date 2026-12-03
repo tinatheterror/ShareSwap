@@ -22,6 +22,7 @@ import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { ArrowLeftRight, Shield, Coins, Calendar, CreditCard, Package } from "lucide-react-native";
 import { useColors } from "@/hooks/useColors";
 import { apiGet, apiPost, apiPatch, photoUrl } from "@/lib/api";
+import { CounterTermsSummary } from "@/components/CounterTermsSummary";
 import { fmtCalendarDate, fmtCalendarRange, fmtDate as fmtDateUtil, safeDate } from "@/lib/dateUtils";
 import { ITEM_HAS_ACCEPTED_REQUEST_CODE, ITEM_HAS_ACCEPTED_REQUEST_MESSAGE, REQUEST_DATES_PASSED_MESSAGE, REQUEST_NOT_ACCEPTABLE_NOW_CODE, REQUEST_NOT_ACCEPTABLE_NOW_MESSAGE, acceptBlockedByAcceptedRequest, acceptBlockedByDates } from "@/lib/requestDates";
 import { useAuth } from "@/context/AuthContext";
@@ -776,8 +777,10 @@ export default function ChatScreen() {
     const depositMethodLabel = request.depositMethod === "in_app" ? "In-app" : "In-person";
     const hasFinalizedTerms = request.negotiationStatus === "terms_accepted" ||
       ["ACCEPTED", "DEPOSIT_CONFIRMED", "AWAITING_HANDOFF_CONFIRM", "IN_PROGRESS", "RETURN_REQUESTED", "COMPLETED", "COMPLETED_EARLY"].includes(status);
-    const bookedStartDate = hasFinalizedTerms ? (request.counterStartDate || request.startDate) : request.startDate;
-    const bookedEndDate = hasFinalizedTerms ? (request.counterEndDate || request.endDate) : request.endDate;
+    // While a counter waits for an answer, the card shows the proposed dates (the web card does the same).
+    const showCounterDates = hasFinalizedTerms || request.negotiationStatus === "counter_proposed";
+    const bookedStartDate = showCounterDates ? (request.counterStartDate || request.startDate) : request.startDate;
+    const bookedEndDate = showCounterDates ? (request.counterEndDate || request.endDate) : request.endDate;
     const handoffCompletedAt = request.actualHandoffAt || request.handoffConfirmedAt;
     const handoffIsComplete =
       !!handoffCompletedAt ||
@@ -1764,6 +1767,9 @@ export default function ChatScreen() {
                      eventLabel}
                   </Text>
                   {extensionCard}
+                  {et === "counter_proposed" && msg.metadata ? (
+                    <CounterTermsSummary metadata={msg.metadata as Record<string, unknown>} colors={colors} />
+                  ) : null}
                 </View>
               );
             }

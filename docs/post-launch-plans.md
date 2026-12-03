@@ -122,3 +122,14 @@ The condition-verification feature is retired (`condition-verification-retired.t
 5. Tests: the code arrives at first launch and fills the field; an unknown or already-used code is handled; a returning user (not a first launch) is not changed.
 
 **Needs from you.** The service account and key, the universal-link setup in the entry above (Apple Team ID and Android SHA-256), and the real App Store and Google Play addresses (the invite page uses placeholders until the app is live).
+
+## Apple sign-in with no name: ask for first and last name
+
+**Today.** A new Apple account Apple sent no name for, on a private relay address, is asked for a first and last name (iPhone and web; `AppleNamePrompt` and `POST /api/auth/apple/complete-name`). Two cases still get a placeholder instead:
+- **Real email address, no name.** The display name is made from the address (`generateDisplayName` in `auth.ts`: the letters before the `@`, plus the first letter of the domain, so `maria@live.ca` becomes "Maria L."). That is a guess, and wrong when the address is not the person's name.
+- **Android browser flow.** It has no screen of ours to ask on, so a nameless new account is called "Member".
+
+**To do.** Ask for a first and last name in these two cases too, instead of creating "Member" or an address-derived name.
+1. Real email with no name: set `requireName` for it as well (`createAccount` in `apple-signin.ts`), so the server answers `name_required` and the app and web ask.
+2. Android browser flow: the browser session cannot reach the app, so either serve a small name page from the server that finishes sign-up and then returns to the app with the one-time token, or send the app back with `apple=name_required` plus a short-lived token it can use to finish through `complete-name`.
+3. Tests: the name is asked for in both cases, nothing is created until it is given, and an existing member is never asked.

@@ -20,7 +20,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/context/AuthContext";
 import { apiGet, apiRequest, BASE_URL, photoUrl } from "@/lib/api";
-import { useAiConsent } from "@/components/AiConsent";
 
 interface UserProfile {
   id: number;
@@ -36,14 +35,12 @@ export default function EditProfileScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { user, refreshUser } = useAuth() as any;
-  const { ensureAiConsent } = useAiConsent();
   const queryClient = useQueryClient();
   const isWeb = Platform.OS === "web";
   const topPad = isWeb ? 67 : insets.top;
 
   const [displayName, setDisplayName] = useState("");
   const [bio, setBio] = useState("");
-  const [location, setLocation] = useState("");
   const [localPhoto, setLocalPhoto] = useState<string | null>(null);
   const [photoUploading, setPhotoUploading] = useState(false);
 
@@ -57,7 +54,6 @@ export default function EditProfileScreen() {
     if (profile) {
       setDisplayName(profile.displayName ?? "");
       setBio(profile.bio ?? "");
-      setLocation(profile.location ?? "");
     }
   }, [profile]);
 
@@ -66,7 +62,6 @@ export default function EditProfileScreen() {
       const trimmedName = displayName.trim();
       const body: Record<string, string | undefined> = {
         bio: bio.trim(),
-        location: location.trim() || undefined,
       };
       // Only send displayName if it actually changed — server enforces a 30-day cooldown
       if (trimmedName && trimmedName !== (profile?.displayName ?? "")) {
@@ -127,8 +122,6 @@ export default function EditProfileScreen() {
         throw new Error("Could not read image data. Please try again.");
       }
 
-      // The photo shows a face and is only sent to OpenAI for the check if the person agrees; either way it is saved.
-      await ensureAiConsent("profile_photo_check");
       const res = await apiRequest("POST", "/api/users/profile-photo", {
         imageBase64: asset.base64,
         mimeType,
@@ -147,12 +140,7 @@ export default function EditProfileScreen() {
       if (refreshUser) refreshUser();
 
       if (data.shareCoinsAwarded > 0) {
-        Alert.alert("Photo Approved! 🪙", "You earned 1 ShareCoin for adding a profile photo!");
-      } else if (data.validationStatus === "rejected") {
-        Alert.alert(
-          "Photo Saved",
-          data.validationReason || "Try another photo to earn 1 ShareCoin."
-        );
+        Alert.alert("Photo added 🪙", "You earned 1 ShareCoin for adding a profile photo!");
       } else {
         Alert.alert("Photo Updated!", "Your profile photo has been updated.");
       }
@@ -267,29 +255,6 @@ export default function EditProfileScreen() {
             multiline
             numberOfLines={4}
             textAlignVertical="top"
-          />
-        </View>
-
-        {/* Location */}
-        <View style={styles.card}>
-          <Text style={[styles.fieldLabel, { color: colors.foreground }]}>
-            Location
-          </Text>
-          <TextInput
-            style={[
-              styles.input,
-              {
-                backgroundColor: colors.background,
-                borderColor: colors.border,
-                color: colors.foreground,
-              },
-            ]}
-            value={location}
-            onChangeText={setLocation}
-            placeholder="Your city (e.g. Toronto)"
-            placeholderTextColor={colors.mutedForeground}
-            autoCapitalize="words"
-            returnKeyType="done"
           />
         </View>
 

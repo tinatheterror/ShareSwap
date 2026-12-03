@@ -10,7 +10,7 @@ import { AI_CONSENT_VERSION, AI_FEATURES, AI_FEATURE_KEYS, consentedAiFeatures }
 import { TERMS_VERSION } from "./legal-config.js";
 
 // Nothing goes to OpenAI for a person who has not agreed to that feature: the routes whose whole point is the AI call refuse
-// with AI_CONSENT_REQUIRED, and the profile photo check saves the photo unchecked.
+// with AI_CONSENT_REQUIRED.
 
 const UNIQUE = `aiconsent-${Date.now()}`;
 const PASSWORD = "Consent!4242";
@@ -152,7 +152,7 @@ test("consent is per person and per feature, can be withdrawn, and a changed wor
 });
 
 test("one ai_listings consent covers ShareScan and the value estimate, and the old per-feature keys are gone", async () => {
-  assert.deepEqual(AI_FEATURE_KEYS.filter((key) => ["smartscan", "listing_autofill", "item_valuation"].includes(key)), []);
+  assert.deepEqual(AI_FEATURE_KEYS.filter((key) => ["smartscan", "listing_autofill", "item_valuation", "profile_photo_check"].includes(key)), []);
   const feature = AI_FEATURES.find((candidate) => candidate.key === "ai_listings")!;
   assert.equal(feature.title, "AI for listings");
   assert.match(feature.prompt!.intro, /ShareScan/);
@@ -160,7 +160,7 @@ test("one ai_listings consent covers ShareScan and the value estimate, and the o
   assert.match(feature.prompt!.withoutConsent, /swap or gift/);
   const person = await makeUser("listings");
   const client = await signIn(person);
-  for (const old of ["item_valuation", "smartscan", "listing_autofill"]) {
+  for (const old of ["item_valuation", "smartscan", "listing_autofill", "profile_photo_check"]) {
     assert.equal((await client.post("/api/ai-consent", { feature: old })).status, 400, `${old} is not a feature any more`);
   }
   // Without consent the value estimate is refused before anything can be sent to OpenAI.

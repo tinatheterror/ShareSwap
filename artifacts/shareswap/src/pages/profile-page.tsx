@@ -1,5 +1,4 @@
 import { Navbar } from "@/components/shared/navbar";
-import { useAiConsent } from "@/components/ai-consent";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -151,7 +150,6 @@ export default function ProfilePage() {
   const [editForm, setEditForm] = useState({
     fullName: "",
     bio: "",
-    location: "",
     phone: "",
     displayName: "",
   });
@@ -312,7 +310,6 @@ export default function ProfilePage() {
       setEditForm({
         fullName: (publicProfile as any).fullName || "",
         bio: (publicProfile as any).bio || "",
-        location: (publicProfile as any).location || "",
         phone: (publicProfile as any).phone || "",
         displayName: (publicProfile as any).displayName || "",
       });
@@ -345,12 +342,8 @@ export default function ProfilePage() {
     },
   });
 
-  const { ensureAiConsent } = useAiConsent();
-
   const profilePhotoMutation = useMutation({
     mutationFn: async (file: File) => {
-      // The photo shows a face and is only sent to OpenAI for the check if the person agrees; either way it is saved.
-      await ensureAiConsent("profile_photo_check");
       const formData = new FormData();
       formData.append("profilePhoto", file);
 
@@ -379,14 +372,8 @@ export default function ProfilePage() {
 
       if (data.shareCoinsAwarded > 0) {
         toast({
-          title: "Photo Approved!",
+          title: "Photo added!",
           description: "You earned 1 ShareCoin for adding a profile photo!",
-        });
-      } else if (data.validationStatus === "rejected") {
-        toast({
-          title: "Photo Saved",
-          description:
-            data.validationReason || "Try another photo to earn 1 ShareCoin.",
         });
       } else {
         toast({
@@ -527,11 +514,6 @@ export default function ProfilePage() {
       setEditForm({
         fullName: profile.fullName || "",
         bio: profile.bio || "",
-        location:
-          profile.location ||
-          user?.defaultCity ||
-          user?.defaultPostalCode ||
-          "",
         phone: profile.phone || "",
         displayName: (user as any)?.displayName || "",
       });
@@ -548,7 +530,6 @@ export default function ProfilePage() {
     setEditForm({
       fullName: "",
       bio: "",
-      location: "",
       phone: "",
       displayName: "",
     });
@@ -656,11 +637,6 @@ export default function ProfilePage() {
                   <div>
                     <label className="block text-sm font-medium mb-2">Bio</label>
                     <Textarea value={editForm.bio} onChange={(e) => setEditForm({ ...editForm, bio: e.target.value })} placeholder="Tell us about yourself..." rows={3} />
-                  </div>
-                  {/* Location */}
-                  <div>
-                    <label className="block text-sm font-medium mb-2">Location</label>
-                    <Input value={editForm.location} onChange={(e) => setEditForm({ ...editForm, location: e.target.value })} placeholder="Your city (e.g. Toronto)" />
                   </div>
                   {/* Buttons */}
                   <div className="flex gap-3 pt-2">
@@ -1243,18 +1219,6 @@ export default function ProfilePage() {
                         }
                         placeholder="Tell us about yourself..."
                         rows={3}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium mb-2">
-                        Location
-                      </label>
-                      <Input
-                        value={editForm.location}
-                        onChange={(e) =>
-                          setEditForm({ ...editForm, location: e.target.value })
-                        }
-                        placeholder="Your city (e.g. Toronto)"
                       />
                     </div>
                     <div className="flex gap-3 pt-4">

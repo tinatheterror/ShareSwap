@@ -2980,7 +2980,7 @@ export function registerRoutes(
     }
   });
 
-  // Profile photo upload endpoint with face validation
+  // Profile photo upload endpoint. Any photo is accepted; the first one earns 1 ShareCoin.
   // Accepts both multipart/form-data (web) and JSON base64 (mobile native/web)
   app.post("/api/users/profile-photo", upload.single("profilePhoto"), async (req, res) => {
     if (!req.isAuthenticated()) {
@@ -3017,134 +3017,26 @@ export function registerRoutes(
       
       const userId = req.user.id;
 
-      // Get user to check if they've already earned the bonus
-      const [user] = await db
-        .select({ hasUploadedProfilePhoto: users.hasUploadedProfilePhoto })
-        .from(users)
-        .where(eq(users.id, userId))
-        .limit(1);
+      // The first profile photo earns 1 ShareCoin, once. The flag is flipped in the same statement that checks it, so two uploads
+      // arriving together cannot both be paid. Any photo is accepted: metadata is stripped on upload (uploadToStorage), and an offensive
+      // photo is dealt with through the Report user flow, not by a check at upload.
+      const [firstPhoto] = await db
+        .update(users)
+        .set({ profilePhoto: photoUrl, hasUploadedProfilePhoto: true, shareCoins: sql`share_coins + 1` })
+        .where(and(eq(users.id, userId), or(eq(users.hasUploadedProfilePhoto, false), isNull(users.hasUploadedProfilePhoto))))
+        .returning({ id: users.id });
 
-      const hasAlreadyEarnedBonus = user?.hasUploadedProfilePhoto === true;
-
-      // Validate photo with AI if user hasn't earned bonus yet
-      let validationStatus = "pending";
-      let validationReason = "";
+      const hasAlreadyEarnedBonus = !firstPhoto;
       let shareCoinsAwarded = 0;
 
-      // Without consent to the profile photo check the photo goes to no one: it is saved unchecked (the check is informational).
-      if (!hasAlreadyEarnedBonus && (await hasAiConsent(userId, "profile_photo_check"))) {
-        try {
-          // Use resolved buffer (from multipart or base64 JSON)
-          // The photo goes to OpenAI without its metadata (EXIF, GPS location).
-          const cleanDataUrl = bufferToCleanDataUrl(fileBuffer);
-          if (!cleanDataUrl) throw new Error("Profile photo is not a readable image");
-
-          // Call GPT-4 Vision for face validation
-          const OpenAI = (await import("openai")).default;
-          const openai = new OpenAI({
-            apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
-            baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
-          });
-
-          const response = await openai.chat.completions.create({
-            model: "gpt-5",
-            messages: [
-              {
-                role: "system",
-                content: `You are a profile photo moderator for ShareSwap, a peer-to-peer sharing community. Your job is to determine if a profile photo shows a clear, visible human face suitable for building trust in the community.
-
-APPROVE photos that:
-- Show a clear, visible human face (selfies, headshots, portrait photos)
-- Have reasonable lighting and focus
-- Show a single person as the clear subject
-- Natural accessories like glasses, hats, or light makeup are fine
-
-REJECT photos that:
-- Logos, icons, graphics, or illustrations (no person at all)
-- Only pets, objects, or scenery with no human face visible
-- Face completely cropped out or fully hidden (e.g. back of head only)
-- Memes, screenshots, or collages
-
-Respond with ONLY valid JSON in this exact format:
-{"decision": "approved" or "rejected", "reason": "brief explanation"}`
-              },
-              {
-                role: "user",
-                content: [
-                  {
-                    type: "text",
-                    text: "Please analyze this profile photo and determine if it shows a clear, visible human face."
-                  },
-                  {
-                    type: "image_url",
-                    image_url: {
-                      url: cleanDataUrl,
-                      detail: "auto"
-                    }
-                  }
-                ]
-              }
-            ],
-            max_completion_tokens: 1200,
-          });
-
-          const content = response.choices[0]?.message?.content || "";
-          console.log(`📷 Profile photo validation for user ${userId}:`, content);
-
-          // Parse the AI response
-          try {
-            const jsonMatch = content.match(/\{[\s\S]*\}/);
-            if (jsonMatch) {
-              const result = JSON.parse(jsonMatch[0]);
-              validationStatus = result.decision === "approved" ? "approved" : "rejected";
-              validationReason = result.reason || "";
-            } else {
-              // If can't parse, be conservative and reject
-              validationStatus = "rejected";
-              validationReason = "Could not verify face in photo";
-            }
-          } catch (parseError) {
-            console.error("Error parsing AI response:", parseError);
-            validationStatus = "rejected";
-            validationReason = "Could not verify face in photo";
-          }
-        } catch (aiError) {
-          console.error("AI validation error (awarding coin anyway):", aiError);
-          // If AI validation fails for any reason, fail open — award the coin
-          // The photo is saved and the reward is given; validation is a UX encouragement, not a strict gate
-          validationStatus = "approved";
-          validationReason = "Validation skipped";
-        }
-      }
-
-      // Update user profile photo (always save, even if validation fails)
-      const updateData: any = {
-        profilePhoto: photoUrl,
-        profilePhotoValidationStatus: validationStatus,
-        profilePhotoValidationReason: validationReason,
-      };
-
-      // Award bonus on first upload regardless of AI validation result
-      // AI validation is informational only, not a gate
-      if (!hasAlreadyEarnedBonus) {
-        updateData.hasUploadedProfilePhoto = true;
+      if (firstPhoto) {
         shareCoinsAwarded = 1;
-
         await db.insert(shareCoinsTransactions).values({
           userId,
           amount: "1",
           description: "Profile Photo Upload Bonus",
           transactionType: "EARNED",
         });
-
-        await db
-          .update(users)
-          .set({
-            ...updateData,
-            shareCoins: sql`share_coins + 1`,
-          })
-          .where(eq(users.id, userId));
-
         console.log(`✅ Awarded 1 ShareCoin to user ${userId} for uploading profile photo`);
 
         await db.insert(notifications).values({
@@ -3155,10 +3047,7 @@ Respond with ONLY valid JSON in this exact format:
           isRead: false,
         });
       } else {
-        await db
-          .update(users)
-          .set(updateData)
-          .where(eq(users.id, userId));
+        await db.update(users).set({ profilePhoto: photoUrl }).where(eq(users.id, userId));
       }
 
       // Determine response message
@@ -3172,8 +3061,6 @@ Respond with ONLY valid JSON in this exact format:
       res.json({
         success: true,
         profilePhoto: photoUrl,
-        validationStatus,
-        validationReason: validationStatus === "rejected" ? validationReason : undefined,
         shareCoinsAwarded,
         hasAlreadyEarnedBonus,
         message,

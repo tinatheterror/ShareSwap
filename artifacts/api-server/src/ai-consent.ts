@@ -46,15 +46,6 @@ const NEVER = "Your name, email address and account details are never sent.";
 
 export const AI_FEATURES = [
   {
-    key: "profile_photo_check",
-    title: "Profile photo check",
-    purpose: "Checks that a new profile photo shows a clear human face.",
-    shared: "The profile photo you upload, which shows your face.",
-    notShared: NEVER,
-    withoutConsent: "Your photo is saved without the check.",
-    fallback: "no-ai",
-  },
-  {
     key: "ai_listings",
     title: "AI for listings",
     purpose: "Fills in a listing from your photos with ShareScan, and estimates an item's replacement value for borrowing and renting. That value is the most a borrower can be charged if the item is not returned, and it sets the deposits.",

@@ -523,7 +523,7 @@ export function BorrowRequestSheet({ targetItem, isOpen, onClose, onConfirm }: P
 
               <View style={[s.innerCard, { backgroundColor: colors.muted, marginTop: 2, marginBottom: 8, paddingVertical: 8 }]}>
                 <Text style={[s.chargeText, { color: colors.mutedForeground }]}>
-                  Only charged if the item is not returned and a claim is approved for more than your deposit. Your deposit is applied first, and the total never goes above ${Number(targetItem.replacementValue).toFixed(2)}.
+                  Only charged if the item is not returned and a claim is approved. Your deposit is applied first, and the total never goes above ${Number(targetItem.replacementValue).toFixed(2)}.
                 </Text>
               </View>
 

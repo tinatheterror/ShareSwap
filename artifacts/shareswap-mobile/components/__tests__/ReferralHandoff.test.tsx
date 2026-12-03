@@ -13,8 +13,13 @@ jest.mock("@/hooks/useColors", () => ({
   }),
 }));
 jest.mock("@/context/AuthContext", () => ({ useAuth: () => ({ user: null, register: jest.fn(), login: jest.fn() }) }));
+// The callback the screen gives sign-in for "the server refused the referral code", so a test can fire it.
+let mockOnReferralNotFound: (() => void) | undefined;
 jest.mock("@/hooks/useSocialSignIn", () => ({
-  useSocialSignIn: () => ({ loading: false, appleAvailable: false, lastAuthMethod: null, handleAppleLogin: jest.fn(), handleGoogleLogin: jest.fn() }),
+  useSocialSignIn: (_code?: string, onReferralNotFound?: () => void) => {
+    mockOnReferralNotFound = onReferralNotFound;
+    return { loading: false, appleAvailable: false, lastAuthMethod: null, handleAppleLogin: jest.fn(), handleGoogleLogin: jest.fn() };
+  },
 }));
 jest.mock("@/components/SocialSignInButtons", () => ({ SocialSignInButtons: () => null }));
 jest.mock("@/components/ApiEnvironmentLabel", () => ({ ApiEnvironmentLabel: () => null }));
@@ -76,6 +81,30 @@ describe("first screen -> Continue with Email", () => {
     const tree = await openFirstScreen();
     await act(async () => { find(tree, "login-continue-email").props.onPress(); });
     expect(mockPush).toHaveBeenCalledWith("/register");
+  });
+});
+
+describe("first screen: Apple or Google sign-in refused the referral code", () => {
+  it("says 'Referral code not found' under the field (opening it if it was closed), and clears it when the code is edited", async () => {
+    let tree!: renderer.ReactTestRenderer;
+    await act(async () => { tree = renderer.create(<LoginScreen />); });
+    expect(maybe(tree, "login-referral-input")).toHaveLength(0);
+    expect(maybe(tree, "login-referral-error")).toHaveLength(0);
+
+    await act(async () => { mockOnReferralNotFound!(); });
+    expect(maybe(tree, "login-referral-input").length).toBeGreaterThan(0);
+    expect(textOf(find(tree, "login-referral-error"))).toBe("Referral code not found");
+
+    await act(async () => { find(tree, "login-referral-input").props.onChangeText("AB12CD"); });
+    expect(maybe(tree, "login-referral-error")).toHaveLength(0);
+  });
+
+  it("shows no error before sign-in has refused anything, even with a code typed", async () => {
+    let tree!: renderer.ReactTestRenderer;
+    await act(async () => { tree = renderer.create(<LoginScreen />); });
+    await act(async () => { find(tree, "login-referral-toggle").props.onPress(); });
+    await act(async () => { find(tree, "login-referral-input").props.onChangeText("AB12CD"); });
+    expect(maybe(tree, "login-referral-error")).toHaveLength(0);
   });
 });
 

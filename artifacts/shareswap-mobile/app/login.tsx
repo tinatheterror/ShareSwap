@@ -19,6 +19,7 @@ import { leaveAuthSheets, resumeDestination } from "@/lib/sessionNavigation";
 import { ApiEnvironmentLabel } from "@/components/ApiEnvironmentLabel";
 import { SocialSignInButtons } from "@/components/SocialSignInButtons";
 import { useSocialSignIn } from "@/hooks/useSocialSignIn";
+import { REFERRAL_NOT_FOUND_MESSAGE } from "@/lib/referralCopy";
 
 export default function LoginScreen() {
   const colors = useColors();
@@ -35,7 +36,12 @@ export default function LoginScreen() {
 
   const [showReferral, setShowReferral] = useState(false);
   const [referralCode, setReferralCode] = useState("");
-  const social = useSocialSignIn(referralCode);
+  // "Referral code not found": Apple or Google sign-in refused a code that belongs to nobody. Said under the field, which is opened if closed.
+  const [referralError, setReferralError] = useState<string | null>(null);
+  const social = useSocialSignIn(referralCode, () => {
+    setShowReferral(true);
+    setReferralError(REFERRAL_NOT_FOUND_MESSAGE);
+  });
 
   return (
     <KeyboardAvoidingView
@@ -110,7 +116,7 @@ export default function LoginScreen() {
             <View
               style={[
                 styles.inputWrapper,
-                { backgroundColor: colors.muted, borderColor: colors.border, marginTop: -4 },
+                { backgroundColor: colors.muted, borderColor: referralError ? "#dc2626" : colors.border, marginTop: -4 },
               ]}
             >
               <Feather name="tag" size={15} color={colors.mutedForeground} />
@@ -120,12 +126,15 @@ export default function LoginScreen() {
                 placeholder="Enter referral code"
                 placeholderTextColor={colors.mutedForeground}
                 value={referralCode}
-                onChangeText={setReferralCode}
+                onChangeText={(value) => { setReferralCode(value); setReferralError(null); }}
                 autoCapitalize="characters"
                 autoCorrect={false}
               />
             </View>
           )}
+          {showReferral && referralError ? (
+            <Text testID="login-referral-error" accessibilityRole="alert" style={styles.referralError}>{referralError}</Text>
+          ) : null}
 
           <View style={styles.trustRow}>
             <Feather name="lock" size={15} color={colors.primaryForeground} style={{ marginTop: 2.5 }} />
@@ -226,6 +235,7 @@ const styles = StyleSheet.create({
     height: 1,
     width: "100%",
   },
+  referralError: { color: "#7f1d1d", fontSize: 13, fontFamily: "Inter_600SemiBold", textAlign: "center", marginTop: -6 },
   referralRow: {
     flexDirection: "row",
     alignItems: "center",

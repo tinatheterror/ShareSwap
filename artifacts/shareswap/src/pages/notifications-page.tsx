@@ -1,4 +1,5 @@
 
+import { TrustScoreIcon } from "@/components/trust-score-icon";
 import { Navbar } from "@/components/shared/navbar";
 import { Card, CardContent } from "@/components/ui/card";
 import { useQuery } from "@tanstack/react-query";
@@ -168,7 +169,7 @@ export default function NotificationsPage() {
       case 'level_up':
         return <TrendingUp className="h-5 w-5 text-purple-600" />;
       case 'trust_score_changed':
-        return <Shield className="h-5 w-5 text-blue-600" />;
+        return <TrustScoreIcon className="h-6 w-6 text-teal-600" />;
       case 'new_review_received':
         return <Star className="h-5 w-5 text-yellow-500" />;
       case 'referral_joined':

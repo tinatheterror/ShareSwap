@@ -1,4 +1,5 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
+import { TrustScoreIcon } from "@/components/TrustScoreIcon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
@@ -515,7 +516,7 @@ export default function ProfileScreen() {
                 ? `${Number(userProfile.averageRating).toFixed(1)} ★ · ${userProfile.reviewCount ?? 0} reviews`
                 : `— · ${userProfile?.reviewCount ?? 0} reviews`,
             },
-            { label: "Trust Score", icon: "shield", value: String(userProfile?.trustScore ?? 0) },
+            { label: "Trust Score", icon: "trust-score", value: String(userProfile?.trustScore ?? 0) },
             {
               label: "On-time Returns",
               icon: "clock",
@@ -524,7 +525,7 @@ export default function ProfileScreen() {
           ].map(({ label, icon, value }) => (
             <View key={label} style={styles.statRow}>
               <View style={styles.statRowLeft}>
-                <Feather name={icon as any} size={15} color="#0d9488" />
+                {icon === "trust-score" ? <TrustScoreIcon size={18} color="#0d9488" /> : <Feather name={icon as any} size={15} color="#0d9488" />}
                 <Text style={[styles.statRowLabel, { color: "#475569" }]}>{label}</Text>
               </View>
               <Text style={[styles.statRowValue, { color: "#0f766e" }]}>{value}</Text>

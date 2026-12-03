@@ -577,8 +577,12 @@ export default function HomeScreen() {
 
             <Pressable style={[styles.locationPill, { backgroundColor: "#fff" }]} onPress={() => setLocationModal(true)}>
               <Feather name="map-pin" size={14} color="#0DCEA1" />
-              <Text style={styles.locationText} numberOfLines={1}>
+              {/* The city gives way on a long name; the search radius always stays readable. */}
+              <Text style={[styles.locationText, { flexShrink: 1 }]} numberOfLines={1}>
                 {locationCity || "Nearby"}
+              </Text>
+              <Text testID="location-pill-radius" style={[styles.locationText, { flexShrink: 0 }]}>
+                ({radius} km)
               </Text>
             </Pressable>
           </View>

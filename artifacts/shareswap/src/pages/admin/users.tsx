@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { TrustScoreIcon } from "@/components/trust-score-icon";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { AdminLayout } from "@/components/admin/admin-layout";
 import { Card, CardContent } from "@/components/ui/card";
@@ -9,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Search, ShieldBan, ShieldCheck, ChevronLeft, ChevronRight, User, Star, Coins } from "lucide-react";
+import { Search, ShieldBan, ShieldCheck, ChevronLeft, ChevronRight, User, Coins } from "lucide-react";
 import { format } from "date-fns";
 import { useDebounce } from "@/hooks/use-debounce";
 
@@ -166,7 +167,7 @@ export default function AdminUsersPage() {
                     </div>
                     <p className="text-xs text-muted-foreground mt-0.5">{u.email || "No email"}</p>
                     <div className="flex flex-wrap gap-3 mt-1.5 text-xs text-muted-foreground">
-                      <span className="flex items-center gap-1"><Star className="h-3 w-3" />{u.trustScore ?? 0} rep</span>
+                      <span className="flex items-center gap-1"><TrustScoreIcon className="h-4 w-4 text-teal-600" />{u.trustScore ?? 0} rep</span>
                       <span className="flex items-center gap-1"><Coins className="h-3 w-3" />{parseFloat(u.shareCoins || "0").toFixed(0)} ShareCoins</span>
                       <span>Joined {format(new Date(u.createdAt), "MMM d, yyyy")}</span>
                       {u.lastActiveAt && <span>Active {format(new Date(u.lastActiveAt), "MMM d, yyyy")}</span>}

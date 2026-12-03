@@ -1,7 +1,7 @@
 import React from "react";
 import { act } from "react";
 import renderer from "react-test-renderer";
-import { BiometricConsentNotice, biometricPolicyUrl, type BiometricConsent } from "../BiometricConsentNotice";
+import { BIOMETRIC_SUMMARY, BiometricConsentNotice, biometricPolicyUrl, type BiometricConsent } from "../BiometricConsentNotice";
 import { openLegalLink } from "@/lib/legalLinks";
 
 jest.mock("@/hooks/useColors", () => ({
@@ -33,13 +33,28 @@ const text = (r: renderer.ReactTestRenderer) => JSON.stringify(r.toJSON());
 
 beforeEach(() => jest.clearAllMocks());
 
-test("shows the notice, the checkbox wording and an unchecked required checkbox", () => {
+test("shows the short summary and an unchecked required checkbox; the full wording is behind Details", () => {
   const r = render();
-  expect(text(r)).toContain("ShareSwap receives only the result and your name");
+  expect(text(r)).toContain(BIOMETRIC_SUMMARY);
+  expect(BIOMETRIC_SUMMARY).toBe(
+    "Persona, our verification partner, checks your ID and selfie. ShareSwap only gets the result and your name, never your ID or selfie. Persona deletes your images within 30 days.",
+  );
   expect(text(r)).toContain(consent.checkboxLabel);
+  expect(r.root.findAll((n) => n.props.testID === "biometric-notice")).toHaveLength(0);
   const box = byId(r, "biometric-checkbox");
   expect(box.props.accessibilityRole).toBe("checkbox");
   expect(box.props.accessibilityState).toEqual({ checked: false });
+});
+
+test("Details expands to the full current text and collapses again", () => {
+  const r = render();
+  expect(byId(r, "biometric-details-toggle").props.accessibilityState).toEqual({ expanded: false });
+  act(() => { byId(r, "biometric-details-toggle").props.onPress(); });
+  expect(byId(r, "biometric-details-toggle").props.accessibilityState).toEqual({ expanded: true });
+  expect(text(r)).toContain("ShareSwap receives only the result and your name");
+  expect(text(r)).toContain("Read the Privacy Policy section");
+  act(() => { byId(r, "biometric-details-toggle").props.onPress(); });
+  expect(r.root.findAll((n) => n.props.testID === "biometric-notice")).toHaveLength(0);
 });
 
 test("tapping the checkbox reports the new value, and a ticked box reads as checked", () => {
@@ -55,6 +70,7 @@ test("tapping the checkbox reports the new value, and a ticked box reads as chec
 
 test("the link opens the Privacy Policy section", () => {
   const r = render();
+  act(() => { byId(r, "biometric-details-toggle").props.onPress(); });
   act(() => { byId(r, "biometric-policy-link").props.onPress(); });
   expect(openLegalLink).toHaveBeenCalledWith("https://shareswap.app/privacy#identity-verification-and-face-matching");
   expect(biometricPolicyUrl(consent.policyPath)).toBe("https://shareswap.app/privacy#identity-verification-and-face-matching");

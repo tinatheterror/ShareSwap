@@ -420,7 +420,7 @@ export default function BorrowPage() {
               >
                 <MapPin className="h-3 w-3 sm:h-4 sm:w-4" />
                 {userPostalCode
-                  ? `${userPostalCode} (${radius}km radius)`
+                  ? `${userPostalCode} (${radius} km)`
                   : "Set Location"}
               </Button>
             </div>

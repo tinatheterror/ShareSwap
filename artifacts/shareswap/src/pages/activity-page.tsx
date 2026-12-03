@@ -1,4 +1,5 @@
 
+import { TrustScoreIcon } from "@/components/trust-score-icon";
 import { Navbar } from "@/components/shared/navbar";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -125,7 +126,7 @@ function getIcon(type: string) {
     case "milestone_achieved": return <Trophy className={`${cls} text-amber-500`} />;
     case "badge_earned": return <Star className={`${cls} text-purple-600`} />;
     case "level_up": return <TrendingUp className={`${cls} text-green-500`} />;
-    case "trust_score_changed": return <Shield className={`${cls} text-blue-500`} />;
+    case "trust_score_changed": return <TrustScoreIcon className="h-5 w-5 text-teal-600" />;
     case "new_review_received": return <Star className={`${cls} text-yellow-500`} />;
     case "referral_joined": return <Users className={`${cls} text-teal-500`} />;
     case "security_deposit_released": return <Unlock className={`${cls} text-green-600`} />;

@@ -1,4 +1,5 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
+import { TrustScoreIcon } from "@/components/TrustScoreIcon";
 import { Coins } from "lucide-react-native";
 import { useQuery } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
@@ -678,7 +679,7 @@ export default function PublicProfileScreen() {
               </View>
             )}
             <View style={styles.infoRow}>
-              <Feather name="shield" size={13} color={colors.primary} />
+              <TrustScoreIcon size={16} color={colors.primary} />
               <Text
                 style={[styles.infoText, { color: colors.mutedForeground }]}
               >

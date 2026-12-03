@@ -1,10 +1,10 @@
 import { Navbar } from "@/components/shared/navbar";
+import { TrustScoreIcon } from "@/components/trust-score-icon";
 import {
   Card,
   CardContent,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -18,12 +18,13 @@ import {
   Clock,
   AlertTriangle,
   BadgeCheck,
-  Star,
   Eye,
   CreditCard,
   ArrowRight,
   Camera,
   ScanFace,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -39,18 +40,36 @@ export interface BiometricConsent {
   consentedAt: string | null;
 }
 
+/** The short version shown first; the full wording (consent.notice) is under Details. */
+export const BIOMETRIC_SUMMARY =
+  "Persona, our verification partner, checks your ID and selfie. ShareSwap only gets the result and your name, never your ID or selfie. Persona deletes your images within 30 days.";
+
 /** The notice and the required checkbox shown before Start Verification. Already agreed at the current wording: just says so. */
 export function BiometricConsentNotice({ consent, agreed, onAgreedChange }: { consent: BiometricConsent | undefined; agreed: boolean; onAgreedChange: (value: boolean) => void }) {
+  const [open, setOpen] = useState(false);
   if (!consent) return null;
   return (
     <div className="space-y-3 rounded-lg border border-teal-100 bg-teal-50/50 p-4" data-testid="biometric-consent">
-      <p className="text-sm text-gray-700" data-testid="biometric-notice">
-        {consent.notice}{" "}
-        <a href={consent.policyPath} target="_blank" rel="noreferrer" className="text-teal-700 underline" data-testid="biometric-policy-link">
-          Read the Privacy Policy section
-        </a>
-        .
-      </p>
+      <p className="text-sm text-gray-700" data-testid="biometric-summary">{BIOMETRIC_SUMMARY}</p>
+      <button
+        type="button"
+        className="inline-flex items-center gap-1 text-sm font-medium text-teal-700 hover:underline"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        data-testid="biometric-details-toggle"
+      >
+        Details
+        {open ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+      </button>
+      {open && (
+        <p className="text-sm text-gray-700" data-testid="biometric-notice">
+          {consent.notice}{" "}
+          <a href={consent.policyPath} target="_blank" rel="noreferrer" className="text-teal-700 underline" data-testid="biometric-policy-link">
+            Read the Privacy Policy section
+          </a>
+          .
+        </p>
+      )}
       {consent.consented ? (
         <p className="text-xs text-gray-500" data-testid="biometric-agreed">
           You agreed to this{consent.consentedAt ? ` on ${new Date(consent.consentedAt).toLocaleDateString()}` : ""}.
@@ -352,7 +371,7 @@ export default function VerificationPage() {
                   </div>
                   <div className="flex items-start gap-3">
                     <div className="p-1.5 bg-teal-100 rounded-full mt-0.5">
-                      <Star className="h-4 w-4 text-teal-600" />
+                      <TrustScoreIcon className="h-5 w-5 text-teal-600" />
                     </div>
                     <div>
                       <p className="font-medium text-gray-900">
@@ -478,9 +497,6 @@ export default function VerificationPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="text-lg">Verify Your Identity</CardTitle>
-                <CardDescription>
-                  Securely verify with a government ID and a quick selfie
-                </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
                 <div className="space-y-4">
@@ -490,7 +506,7 @@ export default function VerificationPage() {
                     </div>
                     <div>
                       <p className="font-medium text-gray-900 text-sm">Step 1: Scan your ID</p>
-                      <p className="text-xs text-gray-500">Take a photo of your driver's license, passport, or national ID</p>
+                      <p className="text-xs text-gray-500">Take a photo of your government-issued photo ID.</p>
                     </div>
                   </div>
                   <div className="flex items-start gap-4 p-4 bg-gray-50 rounded-lg">
@@ -499,7 +515,7 @@ export default function VerificationPage() {
                     </div>
                     <div>
                       <p className="font-medium text-gray-900 text-sm">Step 2: Take a selfie</p>
-                      <p className="text-xs text-gray-500">We'll match your selfie to your ID photo for security</p>
+                      <p className="text-xs text-gray-500">We'll match your selfie to your ID.</p>
                     </div>
                   </div>
                   <div className="flex items-start gap-4 p-4 bg-gray-50 rounded-lg">
@@ -508,7 +524,7 @@ export default function VerificationPage() {
                     </div>
                     <div>
                       <p className="font-medium text-gray-900 text-sm">Step 3: Get verified</p>
-                      <p className="text-xs text-gray-500">Results are usually instant. With a saved card on file you earn your verified badge and +5 ShareCoins</p>
+                      <p className="text-xs text-gray-500">Results are usually instant. Add a card on file to earn your verified member badge and +5 ShareCoins.</p>
                     </div>
                   </div>
                 </div>
@@ -542,20 +558,20 @@ export default function VerificationPage() {
               </CardContent>
             </Card>
 
-            <Card className="bg-gradient-to-br from-teal-50 to-white border-teal-100">
+            <Card className="bg-gradient-to-br from-teal-50 to-white border-0">
               <CardContent className="p-4 sm:p-6">
                 <h3 className="font-semibold text-teal-900 mb-4 text-center sm:text-left">
                   Why Verify Your Identity?
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs text-teal-800">
                   <div className="flex flex-col sm:flex-row items-center sm:items-start gap-2 sm:gap-3 text-center sm:text-left">
-                    <BadgeCheck className="h-8 w-8 sm:h-12 sm:w-12 flex-shrink-0 text-teal-600" />
+                    <CheckCircle2 className="h-8 w-8 sm:h-12 sm:w-12 flex-shrink-0 text-teal-600" />
                     <span>
                       A verified badge builds instant trust with neighbours
                     </span>
                   </div>
                   <div className="flex flex-col sm:flex-row items-center sm:items-start gap-2 sm:gap-3 text-center sm:text-left">
-                    <Star className="h-8 w-8 sm:h-12 sm:w-12 flex-shrink-0 text-teal-600" />
+                    <TrustScoreIcon className="h-9 w-9 sm:h-14 sm:w-14 flex-shrink-0 text-teal-600" />
                     <span>
                       Improve your trust score and become a preferred choice for
                       sharing

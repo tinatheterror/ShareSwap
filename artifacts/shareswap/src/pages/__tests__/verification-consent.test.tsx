@@ -8,7 +8,7 @@ vi.mock("wouter", () => ({ useLocation: () => ["/verification", vi.fn()], Link: 
 vi.mock("@/components/shared/navbar", () => ({ Navbar: () => null }));
 vi.mock("@/lib/queryClient", () => ({ apiRequest: mocks.apiRequest, queryClient: { invalidateQueries: vi.fn() } }));
 
-import VerificationPage, { BiometricConsentNotice, type BiometricConsent } from "../verification-page";
+import VerificationPage, { BIOMETRIC_SUMMARY, BiometricConsentNotice, type BiometricConsent } from "../verification-page";
 
 const consent: BiometricConsent = {
   version: "2026-11-09",
@@ -39,10 +39,26 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("the consent notice", () => {
-  it("shows the notice with a link to the Privacy Policy section and the required checkbox", () => {
+  it("shows the short summary first, with the full wording and the Privacy Policy link behind Details, and the required checkbox", () => {
     render(<BiometricConsentNotice consent={consent} agreed={false} onAgreedChange={() => {}} />);
-    expect(screen.getByTestId("biometric-notice").textContent).toContain("ShareSwap receives only the result and your name");
+    expect(screen.getByTestId("biometric-summary").textContent).toBe(BIOMETRIC_SUMMARY);
+    expect(BIOMETRIC_SUMMARY).toBe(
+      "Persona, our verification partner, checks your ID and selfie. ShareSwap only gets the result and your name, never your ID or selfie. Persona deletes your images within 30 days.",
+    );
+    // Collapsed: the full text is not on screen yet.
+    expect(screen.queryByTestId("biometric-notice")).toBeNull();
+    const toggle = screen.getByTestId("biometric-details-toggle");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("biometric-notice").textContent).toContain(consent.notice);
     expect(screen.getByTestId("biometric-policy-link").getAttribute("href")).toBe("/privacy#identity-verification-and-face-matching");
+
+    fireEvent.click(toggle);
+    expect(screen.queryByTestId("biometric-notice")).toBeNull();
+
+    // The checkbox is there whether or not the details are open.
     expect(screen.getByLabelText(consent.checkboxLabel)).toBeTruthy();
     expect((screen.getByTestId("biometric-checkbox") as HTMLInputElement).checked).toBe(false);
   });

@@ -1,4 +1,5 @@
 import { Navbar } from "@/components/shared/navbar";
+import { TrustScoreIcon } from "@/components/trust-score-icon";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -792,7 +793,7 @@ export default function ProfilePage() {
                     </div>
                   )}
                   <div className="flex items-center gap-1">
-                    <Shield className="h-3 w-3 text-teal-400 flex-shrink-0" />
+                    <TrustScoreIcon className="h-4 w-4 text-teal-600 flex-shrink-0" />
                     <span>Trust Score: {(publicProfile as any).trustScore ?? 0}</span>
                   </div>
                   {(publicProfile as any).createdAt && (
@@ -1685,7 +1686,7 @@ export default function ProfilePage() {
                     </div>
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <Shield className="h-4 w-4 text-teal-500" />
+                        <TrustScoreIcon className="h-5 w-5 text-teal-600" />
                         <span className="text-sm text-slate-600">Trust Score</span>
                       </div>
                       <span className="font-semibold text-teal-700">{profile?.trustScore ?? 0}</span>

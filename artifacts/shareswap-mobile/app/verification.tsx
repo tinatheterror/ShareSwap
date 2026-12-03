@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { TrustScoreIcon } from "@/components/TrustScoreIcon";
 import { PageHeader } from "@/components/PageHeader";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -256,12 +257,12 @@ export default function VerificationScreen() {
               <Text style={[styles.benefitsTitle, { color: "#134e4a" }]}>Your Verification Benefits</Text>
               {[
                 { icon: "shield" as const, title: "Verified Badge", desc: "Your profile shows a verified badge, building instant trust" },
-                { icon: "star" as const,   title: "Improved Trust Score", desc: "Verification contributes positively to your trust score" },
+                { icon: "trust-score" as const, title: "Improved Trust Score", desc: "Verification contributes positively to your trust score" },
                 { icon: "eye" as const,    title: "Increased Visibility", desc: "Verified users may be highlighted in urgent requests" },
               ].map(({ icon, title, desc }) => (
                 <View key={title} style={styles.benefitRow}>
                   <View style={[styles.benefitIcon, { backgroundColor: "#ccfbf1" }]}>
-                    <Feather name={icon} size={16} color="#0d9488" />
+                    {icon === "trust-score" ? <TrustScoreIcon size={19} color="#0d9488" /> : <Feather name={icon} size={16} color="#0d9488" />}
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.benefitTitle, { color: colors.foreground }]}>{title}</Text>
@@ -358,14 +359,11 @@ export default function VerificationScreen() {
             {/* Steps + Start button */}
             <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <Text style={[styles.cardSectionTitle, { color: colors.foreground }]}>Verify Your Identity</Text>
-              <Text style={[styles.cardDesc, { color: colors.mutedForeground }]}>
-                Securely verify with a government ID and a quick selfie
-              </Text>
 
               {[
-                { icon: "credit-card" as const, title: "Step 1: Scan your ID", desc: "Take a photo of your driver's license, passport, or national ID" },
-                { icon: "camera" as const,      title: "Step 2: Take a selfie", desc: "We'll match your selfie to your ID photo for security" },
-                { icon: "check-circle" as const, title: "Step 3: Get verified", desc: "Results are usually instant. With a saved card on file you earn your verified badge and +5 ShareCoins" },
+                { icon: "credit-card" as const, title: "Step 1: Scan your ID", desc: "Take a photo of your government-issued photo ID." },
+                { icon: "camera" as const,      title: "Step 2: Take a selfie", desc: "We'll match your selfie to your ID." },
+                { icon: "check-circle" as const, title: "Step 3: Get verified", desc: "Results are usually instant. Add a card on file to earn your verified member badge and +5 ShareCoins." },
               ].map(({ icon, title, desc }) => (
                 <View key={title} style={[styles.stepRow, { backgroundColor: "#f9fafb" }]}>
                   <View style={[styles.stepIcon, { backgroundColor: "#ccfbf1" }]}>
@@ -405,15 +403,15 @@ export default function VerificationScreen() {
             </View>
 
             {/* Why verify */}
-            <View style={[styles.card, { backgroundColor: "#f0fdfa", borderColor: "#99f6e4" }]}>
+            <View style={[styles.card, { backgroundColor: "#f0fdfa", borderColor: "transparent" }]}>
               <Text style={[styles.benefitsTitle, { color: "#134e4a" }]}>Why Verify Your Identity?</Text>
               {[
-                { icon: "shield" as const, text: "A verified badge builds instant trust with neighbours" },
-                { icon: "star" as const,   text: "Improve your trust score and become a preferred choice for sharing" },
+                { icon: "check-circle" as const, text: "A verified badge builds instant trust with neighbours" },
+                { icon: "trust-score" as const, text: "Improve your trust score and become a preferred choice for sharing" },
                 { icon: "eye" as const,    text: "Verified users are prioritized in urgent requests and search results" },
               ].map(({ icon, text }) => (
                 <View key={text} style={styles.whyRow}>
-                  <Feather name={icon} size={22} color="#0d9488" />
+                  {icon === "trust-score" ? <TrustScoreIcon size={26} color="#0d9488" /> : <Feather name={icon} size={22} color="#0d9488" />}
                   <Text style={[styles.whyText, { color: "#0f766e" }]}>{text}</Text>
                 </View>
               ))}
@@ -462,7 +460,6 @@ const styles = StyleSheet.create({
   whyText: { flex: 1, fontSize: 13, fontFamily: "Inter_400Regular", lineHeight: 18 },
 
   cardSectionTitle: { fontSize: 17, fontFamily: "Inter_600SemiBold" },
-  cardDesc: { fontSize: 13, fontFamily: "Inter_400Regular", lineHeight: 18, marginTop: -4 },
 
   stepRow: { flexDirection: "row", alignItems: "flex-start", gap: 14, borderRadius: 12, padding: 14 },
   stepIcon: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },

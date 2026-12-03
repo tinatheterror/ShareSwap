@@ -1,4 +1,5 @@
 import { useAuth } from "@/hooks/use-auth";
+import { TrustScoreIcon } from "@/components/trust-score-icon";
 import { needsEmailVerification } from "@/lib/verification-capabilities";
 import {
   NavigationMenu,
@@ -66,7 +67,7 @@ function getNotificationIcon(type: string) {
   if (type === "milestone_achieved") return <ShieldCheck className="h-4 w-4 text-teal-500" />;
   if (type === "badge_earned") return <Star className="h-4 w-4 text-purple-500" />;
   if (type === "level_up") return <TrendingUp className="h-4 w-4 text-green-500" />;
-  if (type === "trust_score_changed") return <TrendingUp className="h-4 w-4 text-blue-500" />;
+  if (type === "trust_score_changed") return <TrustScoreIcon className="h-5 w-5 text-teal-600" />;
   if (type === "new_review_received") return <Star className="h-4 w-4 text-yellow-500" />;
   if (type === "referral_joined") return <Users className="h-4 w-4 text-teal-500" />;
   if (type === "security_deposit_charged" || type === "security_claim_opened_owner") return <CreditCard className="h-4 w-4 text-red-600" />;

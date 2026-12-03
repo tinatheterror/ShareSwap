@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Clock, Shield } from "lucide-react";
+import { ArrowLeft, Clock } from "lucide-react";
+import { TrustScoreIcon } from "@/components/trust-score-icon";
 import { useLocation } from "wouter";
 import { Navbar } from "@/components/shared/navbar";
 import { Card, CardContent } from "@/components/ui/card";
@@ -45,7 +46,7 @@ export default function ScoreHistoryPage() {
         <div className="flex items-start justify-between gap-4 mb-6">
           <div>
             <h1 className="text-3xl font-bold text-slate-800 flex items-center gap-2">
-              <Shield className="h-7 w-7 text-teal-500" aria-hidden="true" />
+              <TrustScoreIcon className="h-8 w-8 text-teal-600" />
               Score History
             </h1>
             <p className="text-sm text-slate-500 mt-2">
@@ -75,7 +76,7 @@ export default function ScoreHistoryPage() {
                       className="flex items-center gap-3 py-4 first:pt-0 last:pb-0"
                     >
                       <div className={`h-9 w-9 rounded-full flex items-center justify-center shrink-0 ${isPositive ? "bg-emerald-50 text-emerald-600" : "bg-red-50 text-red-600"}`}>
-                        <Shield className="h-4 w-4" aria-hidden="true" />
+                        <TrustScoreIcon className="h-5 w-5" />
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-slate-800">{activity.description}</p>
@@ -93,7 +94,7 @@ export default function ScoreHistoryPage() {
               </div>
             ) : (
               <div className="py-10 text-center">
-                <Shield className="h-8 w-8 text-slate-300 mx-auto mb-3" aria-hidden="true" />
+                <TrustScoreIcon className="h-9 w-9 text-teal-600 mx-auto mb-3" />
                 <p className="text-sm font-medium text-slate-700">No score changes yet</p>
                 <p className="text-sm text-slate-500 mt-1">Complete your first share to start building history.</p>
               </div>

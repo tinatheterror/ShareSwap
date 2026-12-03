@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { TrustScoreIcon } from "@/components/TrustScoreIcon";
 import { PageHeader } from "@/components/PageHeader";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
@@ -70,7 +71,7 @@ export default function ScoreHistoryScreen() {
       >
         <View style={[styles.intro, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={[styles.iconWrap, { backgroundColor: colors.primary + "18" }]}>
-            <Feather name="shield" size={22} color={colors.primary} />
+            <TrustScoreIcon size={26} color={colors.primary} />
           </View>
           <View style={styles.introCopy}>
             <Text style={[styles.introLabel, { color: colors.mutedForeground }]}>Current trust score</Text>

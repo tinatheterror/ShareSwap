@@ -1,4 +1,5 @@
 import { approxDistanceLabel } from "@/lib/location";
+import { TrustScoreIcon } from "@/components/TrustScoreIcon";
 import { Feather } from "@expo/vector-icons";
 import { HandHeart, ArrowLeftRight, Coins } from "lucide-react-native";
 import { useRouter } from "expo-router";
@@ -215,7 +216,7 @@ export function ItemCard({ item, compact = false }: ItemCardProps) {
             </Text>
             {item.owner.trustScore ? (
               <View style={styles.trustRow}>
-                <Feather name="shield" size={11} color={colors.primary} />
+                <TrustScoreIcon size={14} color={colors.primary} />
                 <Text style={[styles.trustText, { color: colors.primary }]}>
                   {item.owner.trustScore}
                 </Text>

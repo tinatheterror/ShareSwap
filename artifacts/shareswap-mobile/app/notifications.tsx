@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import { TrustScoreIcon } from "@/components/TrustScoreIcon";
 import {
   AlertCircle, AlertTriangle, ArrowLeftRight, Bell,
   Clock, Coins, CreditCard, DollarSign, Flag, Gift, Heart,
@@ -41,6 +42,9 @@ function timeAgo(dateStr: string): string {
 
 // ── Icon per notification type — exact match to web app ───────────────────
 type LucideIcon = React.ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
+// The speedometer is a wide, short shape, so it is drawn a little larger than the other icons to look the same size.
+const BiggerTrustScoreIcon: LucideIcon = ({ size = 18, color }) => <TrustScoreIcon size={size + 3} color={color} />;
+
 function notifIcon(type: string): { Icon: LucideIcon; color: string } {
   // Return stages intentionally have their own visual severity. They deep-link
   // to the request chat below, where the exact deadline and available action live.
@@ -87,7 +91,7 @@ function notifIcon(type: string): { Icon: LucideIcon; color: string } {
   if (type === "milestone_achieved")                                            return { Icon: ShieldCheck,    color: "#14b8a6" };
   if (type === "badge_earned")                                                  return { Icon: Star,           color: "#a855f7" };
   if (type === "level_up")                                                      return { Icon: TrendingUp,     color: "#22c55e" };
-  if (type === "trust_score_changed")                                           return { Icon: TrendingUp,     color: "#3b82f6" };
+  if (type === "trust_score_changed")                                           return { Icon: BiggerTrustScoreIcon, color: "#0d9488" };
   if (type === "new_review_received")                                           return { Icon: Star,           color: "#eab308" };
   if (type === "referral_joined")                                               return { Icon: Users,          color: "#14b8a6" };
   if (type === "security_deposit_released")                                     return { Icon: Unlock,         color: "#2563eb" };

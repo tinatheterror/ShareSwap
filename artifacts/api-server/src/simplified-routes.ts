@@ -26,7 +26,6 @@ const BADGE_TITLE_MAP: Record<string, string> = {
   early_member: "Early Member",
   three_in_week: "Weekly Warrior",
   five_reviews_received: "Highly Rated",
-  first_borrow: "First Borrow",
   reliable_borrower: "Reliable Borrower",
   trusted_exchanger: "Trusted Exchanger",
   super_lender: "Super Lender",

@@ -598,7 +598,6 @@ const ACHIEVEMENT_DEFS = [
   { name: 'three_in_week',          title: 'Weekly Warrior',      description: 'Completed 3 transactions in a single week — on a roll!',             icon: '⚡', color: '#ea580c', category: 'milestone' },
   { name: 'five_reviews_received',  title: 'Highly Rated',        description: 'Received 5 reviews — your neighbours love working with you!',         icon: '⭐', color: '#ca8a04', category: 'milestone' },
   // Badges converted from milestones
-  { name: 'first_borrow',           title: 'First Borrow',        description: 'Borrowed your first item from a neighbour.',                           icon: '💙', color: '#0ea5e9', category: 'milestone' },
   { name: 'reliable_borrower',      title: 'Reliable Borrower',   description: 'Completed 5 exchanges — you return items on time.',                    icon: '🤝', color: '#3b82f6', category: 'milestone' },
   { name: 'trusted_exchanger',      title: 'Trusted Exchanger',   description: 'Completed 10 exchanges — neighbours know they can count on you.',      icon: '🤝', color: '#0e7490', category: 'milestone' },
   { name: 'super_lender',           title: 'Super Lender',        description: 'Lent out 10 items — your ShareChest is a community staple.',           icon: '📦', color: '#7c3aed', category: 'lending'  },
@@ -782,7 +781,6 @@ export async function checkAndAwardAchievements(userId: number) {
     if (refs >= 20)       metKeys.push('shareswap_ambassador');
     if (weekly >= 3)      metKeys.push('three_in_week');
     // Newly added badges
-    if (borrows >= 1)     metKeys.push('first_borrow');
     if (total >= 5)       metKeys.push('reliable_borrower');
     if (total >= 10)      metKeys.push('trusted_exchanger');
     if (lent >= 10)       metKeys.push('super_lender');

@@ -49,7 +49,7 @@ import { moderationErrorMessage } from "@/lib/moderation";
 import {
   resolveDepositPhase, depositSummaryLine, depositConfirmedStamp, claimOpenedBorrowerCopy, claimResolvedCardView,
   claimOpenedOwnerLine, claimResolvedOwnerLine, depositReleasedStamp, CLAIM_REVIEW_TOP, claimReviewChargedLabel,
-  formatMoney, depositPhaseDescription,
+  formatMoney, depositPhaseDescription, returnStampForViewer,
 } from "@/lib/depositCopy";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -1767,7 +1767,7 @@ export default function ChatScreen() {
             // ── System messages ───────────────────────────────────────────────
             if (msg.messageType === "system") {
               const myName = (user as any)?.displayName || (user as any)?.username || "";
-              const personalizedContent = normalizeReturnSystemMessage(msg.content).replace(
+              const personalizedContent = returnStampForViewer(normalizeReturnSystemMessage(msg.content), msg.senderId, (user as any)?.id).replace(
                 new RegExp(`^${myName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=\\s)`),
                 "You"
               );

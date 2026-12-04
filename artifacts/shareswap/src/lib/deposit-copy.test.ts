@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   claimOpenedChargedLine,
+  returnStampForViewer,
   claimOpenedExplainer,
   claimOpenedHeadline,
   claimReviewWhy,
@@ -134,5 +135,20 @@ describe("depositReleasedStampLabel", () => {
   it("the amount is not shown", () => {
     expect(depositReleasedStampLabel({ depositMode: "authorization" })).toBe("✅ Deposit hold released. You weren’t charged.");
     expect(depositReleasedStampLabel({ depositMode: "refundable_charge", amount: null })).toBe("✅ Deposit refunded. It may take 5–10 business days to show on your card.");
+  });
+});
+
+describe("returnStampForViewer: the card timing is for the borrower, not the owner", () => {
+  const full = "✅ Item returned in good condition. Deposit refunded. It may take 5–10 business days to show on your card.";
+  it("drops the timing for the owner who sent it and keeps it for the borrower", () => {
+    expect(returnStampForViewer(full, 7, 7)).toBe("✅ Item returned in good condition. Deposit refunded.");
+    expect(returnStampForViewer(full, 7, 9)).toBe(full);
+  });
+  it("leaves every other message alone", () => {
+    const hold = "✅ Item returned in good condition. Deposit hold released.";
+    expect(returnStampForViewer(hold, 7, 7)).toBe(hold);
+    const other = "✅ Deposit refunded. It may take 5–10 business days to show on your card.";
+    expect(returnStampForViewer(other, 7, 7)).toBe(other);
+    expect(returnStampForViewer(full, null, undefined)).toBe(full);
   });
 });

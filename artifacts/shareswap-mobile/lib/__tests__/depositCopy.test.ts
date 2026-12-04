@@ -1,7 +1,7 @@
 import {
   formatMoney, holdReleasedMessage, resolveDepositPhase, depositSummaryLine, holdTitle, holdPendingNote, holdReleaseExplainer,
   claimOpenedBorrowerCopy, claimOpenedOwnerLine, claimResolvedBorrowerCopy, claimResolvedCardView, claimResolvedOwnerLine,
-  depositConfirmedStamp, depositNotificationKind, depositReleasedStamp, CANCEL_BOOKING_MESSAGE, CLAIM_REVIEW_TOP,
+  depositConfirmedStamp, depositNotificationKind, depositReleasedStamp, returnStampForViewer, CANCEL_BOOKING_MESSAGE, CLAIM_REVIEW_TOP,
 } from "../depositCopy";
 
 const BANNED = /deposit secured|funds secured|payment completed|deposit processed|authorization expires/i;
@@ -134,5 +134,20 @@ describe("claimResolvedCardView", () => {
     expect(claimResolvedCardView({ content: "x", outcome: "retained_full", isOwnerView: false }).tone).toBe("awarded");
     expect(claimResolvedCardView({ content: "x", outcome: "refunded_partial", isOwnerView: false }).tone).toBe("refunded");
     expect(claimResolvedCardView({ content: "x", outcome: "awarded_full", isOwnerView: true }).tone).toBe("owner");
+  });
+});
+
+describe("returnStampForViewer: the card timing is for the borrower, not the owner", () => {
+  const full = "✅ Item returned in good condition. Deposit refunded. It may take 5–10 business days to show on your card.";
+  test("drops the timing for the owner who sent it and keeps it for the borrower", () => {
+    expect(returnStampForViewer(full, 7, 7)).toBe("✅ Item returned in good condition. Deposit refunded.");
+    expect(returnStampForViewer(full, 7, 9)).toBe(full);
+  });
+  test("leaves every other message alone", () => {
+    const hold = "✅ Item returned in good condition. Deposit hold released.";
+    expect(returnStampForViewer(hold, 7, 7)).toBe(hold);
+    const other = "✅ Deposit refunded. It may take 5–10 business days to show on your card.";
+    expect(returnStampForViewer(other, 7, 7)).toBe(other);
+    expect(returnStampForViewer(full, null, undefined)).toBe(full);
   });
 });

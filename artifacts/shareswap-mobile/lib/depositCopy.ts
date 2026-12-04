@@ -281,3 +281,10 @@ export const BORROW_CHARGE_CONFIRM_NOTE =
 
 export const REFUNDABLE_CHARGE_NOTE =
   "This is a real, refundable charge (not a deposit hold). It is refunded after the item is returned in good condition.";
+
+const RETURN_REFUND_TIMING_SUFFIX = " It may take 5–10 business days to show on your card.";
+/** The return stamp is one chat message to both people. The card timing is about the borrower's card, so the owner (its sender) sees it without. */
+export function returnStampForViewer(content: string, senderId: number | null | undefined, viewerId: number | null | undefined): string {
+  const isReturnRefund = content.startsWith("✅ Item returned in good condition. Deposit refunded.") && content.endsWith(RETURN_REFUND_TIMING_SUFFIX);
+  return isReturnRefund && senderId != null && senderId === viewerId ? content.slice(0, -RETURN_REFUND_TIMING_SUFFIX.length) : content;
+}

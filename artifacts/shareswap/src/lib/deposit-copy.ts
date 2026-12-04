@@ -331,3 +331,10 @@ export const DEPOSIT_NOTIFICATION_TONE: Record<DepositNotificationKind, { bg: st
   released: { bg: "bg-blue-100", text: "text-blue-600" },
   authorization_warning: { bg: "bg-amber-100", text: "text-amber-600" },
 };
+
+const RETURN_REFUND_TIMING_SUFFIX = " It may take 5–10 business days to show on your card.";
+/** The return stamp is one chat message to both people. The card timing is about the borrower's card, so the owner (its sender) sees it without. */
+export function returnStampForViewer(content: string, senderId: number | null | undefined, viewerId: number | null | undefined): string {
+  const isReturnRefund = content.startsWith("✅ Item returned in good condition. Deposit refunded.") && content.endsWith(RETURN_REFUND_TIMING_SUFFIX);
+  return isReturnRefund && senderId != null && senderId === viewerId ? content.slice(0, -RETURN_REFUND_TIMING_SUFFIX.length) : content;
+}

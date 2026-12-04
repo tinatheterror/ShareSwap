@@ -73,7 +73,7 @@ import { getStripePromise } from "@/lib/stripe-client";
 import { RequestLifecyclePanel } from "@/components/request-lifecycle-panel";
 import {
   claimOpenedExplainer, claimOpenedHeadline, CLAIM_OPENED_REFUND_NOTE, CLAIM_OPENED_TITLE, CLAIM_RESOLVED_PREVIOUSLY_CHARGED,
-  EVENT_ICONS, claimOpenedChargedLine, claimOpenedOwnerLine, depositConfirmedStampLabel, depositReleasedStampLabel, toAmount,
+  EVENT_ICONS, claimOpenedChargedLine, claimOpenedOwnerLine, depositConfirmedStampLabel, depositReleasedStampLabel, returnStampForViewer, toAmount,
 } from "@/lib/deposit-copy";
 
 const stripePromise = getStripePromise();
@@ -2294,7 +2294,7 @@ export function ChatWidget() {
 
                       // Replace the current user's name with "You" at the start of system messages
                       const myFormattedName = formatDisplayName(user?.displayName || user?.username);
-                      const personalizedContent = msg.content.replace(
+                      const personalizedContent = returnStampForViewer(msg.content, msg.senderId, user?.id).replace(
                         new RegExp(`^${myFormattedName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=\\s)`),
                         "You"
                       );

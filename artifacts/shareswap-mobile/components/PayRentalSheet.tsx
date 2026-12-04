@@ -15,7 +15,7 @@
  */
 
 import React, { useState, useCallback } from "react";
-import { holdTitle, holdPendingNote, holdReleaseExplainer, holdPlacedMessage, HOLD_COVERAGE_NOTE, PROCESSING_FEE_NOT_REFUNDABLE, RENTAL_REFUNDABLE_CHARGE_CONSENT, NOT_CHARGED_UNLESS_CLAIM, DEPOSIT_HOLD_FAILURE_NOTE } from "@/lib/depositCopy";
+import { holdTitle, holdPendingNote, holdReleaseExplainer, holdPlacedMessage, HOLD_COVERAGE_NOTE, PROCESSING_FEE_NOT_REFUNDABLE, RENTAL_REFUNDABLE_CHARGE_CONSENT, REFUNDABLE_CHARGE_NOTE, NOT_CHARGED_UNLESS_CLAIM, DEPOSIT_HOLD_FAILURE_NOTE, formatMoney } from "@/lib/depositCopy";
 import {
   ActivityIndicator,
   Modal,
@@ -39,7 +39,8 @@ import {
   getDiscountLabel,
   processingFee as processingFeeFor,
 } from "@/lib/rental-calculator";
-import { usePricingBands } from "@/lib/pricing-bands";
+import { borrowDepositMode, borrowRuleDays, usePricingBands } from "@/lib/pricing-bands";
+import { useRouter } from "expo-router";
 
 const PRIMARY_GREEN = "#16a34a";
 
@@ -100,12 +101,16 @@ export function PayRentalSheet({
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
+  const router = useRouter();
 
   const [processing, setProcessing] = useState(false);
   const [succeeded, setSucceeded] = useState(false);
   const [succeededRefundable, setSucceededRefundable] = useState(false);
   const [noSavedCard, setNoSavedCard] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Only the fallback uses this: a rental the sheet showed as a hold whose card's authorization window turned out too short. The borrower has
+  // not yet seen a charge, so the charge needs its own explicit confirmation. (A rental of 5+ days shows the charge up front and pays directly.)
+  const [refundableConsent, setRefundableConsent] = useState<{ message: string; endpoint: string; amount: number; processingFee: number } | null>(null);
 
   // ── Rental pricing ────────────────────────────────────────────────────────────
 
@@ -132,10 +137,12 @@ export function PayRentalSheet({
   const depositAmount = depositBase ?? 0;
   // The fee on what is actually charged: with the deposit held, the rental alone. If the deposit has to be charged instead, the refundable-payment
   // screen shows the server's higher fee (rental plus deposit) before anything is charged.
-  const processingFee = processingFeeFor(bands, rentalPrice) ?? 0;
+  // The same 5-day rule as borrows: 4 days or fewer holds the deposit; 5 days or more charges it (refundably), with the rental and the fee in ONE payment.
+  const isCharge = borrowDepositMode(bands, borrowRuleDays(startDate, endDate)) === "refundable_charge";
+  const processingFee = (isCharge ? processingFeeFor(bands, rentalPrice + depositAmount) : processingFeeFor(bands, rentalPrice)) ?? 0;
   const dailyRate = days > 0 ? rentalSubtotal / days : 0;
-  // The security deposit is a temporary hold (not a charge), so it is not part of what is charged today.
-  const totalDueToday = rentalPrice + processingFee;
+  // A held deposit is not charged, so it is not part of what is charged today; a charged deposit is.
+  const totalDueToday = rentalPrice + processingFee + (isCharge ? depositAmount : 0);
   const discountLabel = getDiscountLabel(bands, days);
 
   // ── Pay handler ──────────────────────────────────────────────────────────────
@@ -152,6 +159,7 @@ export function PayRentalSheet({
         return;
       }
       qc.invalidateQueries({ queryKey: ["/api/requests"] });
+      setRefundableConsent(null);
       setSucceededRefundable(true);
       setSucceeded(true);
       onSuccess();
@@ -207,8 +215,18 @@ export function PayRentalSheet({
     } catch (e: unknown) {
       const paymentError = e as PaymentApiError;
       if (paymentError.selectionState === "consent_required" && paymentError.consentRequired && paymentError.consentEndpoint) {
-        // The sheet already carried the consent wording, so tapping pays: no second sheet.
-        await confirmRefundablePayment(paymentError.consentEndpoint);
+        if (isCharge) {
+          // The sheet already showed the charge, the fee and the consent wording, so tapping pays: no second sheet.
+          await confirmRefundablePayment(paymentError.consentEndpoint);
+        } else {
+          // The sheet showed a hold and the card's window was too short for it: the charge is news, so it needs its own consent.
+          setRefundableConsent({
+            message: paymentError.consentMessage || "A deposit hold isn’t available for this rental.",
+            endpoint: paymentError.consentEndpoint,
+            amount: Number(paymentError.depositAmount ?? depositAmount),
+            processingFee: Number(paymentError.processingFee ?? 0),
+          });
+        }
       } else if (paymentError.selectionState === "payment_pending" || paymentError.requiresAction) {
         setError(paymentError.requiresAction
           ? "Your card needs additional authentication. Update or authenticate your card in Payment Settings, then try again."
@@ -221,7 +239,7 @@ export function PayRentalSheet({
     } finally {
       setProcessing(false);
     }
-  }, [requestId, depositAmount, rentalPrice, processingFee, qc, onSuccess, confirmRefundablePayment]);
+  }, [requestId, depositAmount, rentalPrice, processingFee, isCharge, qc, onSuccess, confirmRefundablePayment]);
 
   // ── Reset on close ────────────────────────────────────────────────────────────
 
@@ -231,6 +249,7 @@ export function PayRentalSheet({
     setSucceededRefundable(false);
     setNoSavedCard(false);
     setError(null);
+    setRefundableConsent(null);
     onClose();
   }, [processing, onClose]);
 
@@ -269,6 +288,42 @@ export function PayRentalSheet({
               </Text>
               <Pressable style={[s.primaryBtn, { backgroundColor: PRIMARY_GREEN }]} onPress={handleClose}>
                 <Text style={s.primaryBtnText}>Done</Text>
+              </Pressable>
+            </View>
+
+          /* ── Fallback consent: the card's authorization window was too short for the hold shown ── */
+          ) : refundableConsent ? (
+            <View style={s.centeredWrap}>
+              <Shield size={40} color={PRIMARY_GREEN} strokeWidth={1.5} />
+              <Text style={[s.successTitle, { color: colors.foreground }]}>Your card can't hold this deposit</Text>
+              <View style={{ alignSelf: "stretch", gap: 4 }}>
+                <View style={s.breakdownRow}>
+                  <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>Rental</Text>
+                  <Text testID="refundable-rental" style={[s.breakdownValue, { color: colors.foreground }]}>${rentalPrice.toFixed(2)}</Text>
+                </View>
+                <View style={s.breakdownRow}>
+                  <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>Refundable deposit</Text>
+                  <Text style={[s.breakdownValue, { color: colors.foreground }]}>${refundableConsent.amount.toFixed(2)}</Text>
+                </View>
+                <View style={s.breakdownRow}>
+                  <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>Processing fee</Text>
+                  <Text testID="refundable-processing-fee" style={[s.breakdownValue, { color: colors.foreground }]}>${refundableConsent.processingFee.toFixed(2)}</Text>
+                </View>
+                <View style={s.breakdownRow}>
+                  <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>Charged now</Text>
+                  <Text testID="refundable-total" style={[s.breakdownValue, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>${(refundableConsent.amount + rentalPrice + refundableConsent.processingFee).toFixed(2)}</Text>
+                </View>
+              </View>
+              <Text style={[s.nextStepText, { color: colors.mutedForeground, textAlign: "center" }]}>{refundableConsent.message}</Text>
+              {error && <View style={s.errorBox}><Text style={s.errorText}>{error}</Text></View>}
+              <Pressable style={[s.primaryBtn, { backgroundColor: PRIMARY_GREEN, opacity: processing ? 0.7 : 1 }]} onPress={() => confirmRefundablePayment(refundableConsent.endpoint)} disabled={processing}>
+                {processing ? <ActivityIndicator size="small" color="#fff" /> : <Text style={s.primaryBtnText}>Pay ${(refundableConsent.amount + rentalPrice + refundableConsent.processingFee).toFixed(2)}</Text>}
+              </Pressable>
+              {error && <Pressable style={[s.primaryBtn, { backgroundColor: colors.muted }]} onPress={() => router.push("/payment-methods" as never)} disabled={processing}>
+                <Text style={[s.primaryBtnText, { color: colors.foreground }]}>Open Payment Settings</Text>
+              </Pressable>}
+              <Pressable style={s.cancelBtn} onPress={handleClose} disabled={processing}>
+                <Text style={[s.cancelBtnText, { color: colors.mutedForeground }]}>Cancel</Text>
               </Pressable>
             </View>
 
@@ -358,19 +413,27 @@ export function PayRentalSheet({
                     <View style={s.discountLabelRow}>
                       <Shield size={11} color={colors.mutedForeground} strokeWidth={2} />
                       <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>
-                        Security deposit
+                        {isCharge ? "Refundable deposit" : "Security deposit"}
                       </Text>
                     </View>
                     <Text style={[s.breakdownValue, { color: colors.foreground }]}>
                       ${depositAmount.toFixed(2)}
                     </Text>
                   </View>
-                  <Text style={[s.breakdownNote, { color: colors.mutedForeground }]}>
-                    {holdTitle(depositAmount.toFixed(2))} — not charged. {NOT_CHARGED_UNLESS_CLAIM}
-                  </Text>
-                  <Text testID="rental-refundable-consent" style={[s.breakdownNote, { color: colors.mutedForeground }]}>
-                    {RENTAL_REFUNDABLE_CHARGE_CONSENT}
-                  </Text>
+                  {isCharge ? (
+                    <>
+                      <Text testID="rental-deposit-charge-note" style={[s.breakdownNote, { color: "#2563eb" }]}>
+                        {formatMoney(depositAmount)} refundable charge · {REFUNDABLE_CHARGE_NOTE}
+                      </Text>
+                      <Text testID="rental-refundable-consent" style={[s.breakdownNote, { color: colors.mutedForeground }]}>
+                        {RENTAL_REFUNDABLE_CHARGE_CONSENT}
+                      </Text>
+                    </>
+                  ) : (
+                    <Text style={[s.breakdownNote, { color: colors.mutedForeground }]}>
+                      {holdTitle(depositAmount.toFixed(2))} — not charged. {NOT_CHARGED_UNLESS_CLAIM}
+                    </Text>
+                  )}
                 </View>
 
                 {/* Total */}
@@ -387,17 +450,24 @@ export function PayRentalSheet({
               {/* Hold clarification */}
               <View style={s.holdNote}>
                 <AlertCircle size={12} color="#2563eb" strokeWidth={2} />
-                <Text style={s.holdNoteText}>
-                  <Text style={{ fontFamily: "Inter_600SemiBold" }}>
-                    {holdTitle(depositAmount.toFixed(2))}
+                {isCharge ? (
+                  <Text style={s.holdNoteText}>
+                    <Text style={{ fontFamily: "Inter_600SemiBold" }}>${totalDueToday.toFixed(2)}</Text>
+                    {" "}is charged now: the rental, the processing fee and the {formatMoney(depositAmount)} deposit, in one payment. Only the deposit is refunded after a safe return.
                   </Text>
-                  {". "}{holdPendingNote(depositAmount.toFixed(2))}{" "}{holdReleaseExplainer(depositAmount.toFixed(2))}{" "}{HOLD_COVERAGE_NOTE}{" "}
-                  The{" "}
-                  <Text style={{ fontFamily: "Inter_600SemiBold" }}>
-                    ${rentalPrice.toFixed(2)} rental fee
+                ) : (
+                  <Text style={s.holdNoteText}>
+                    <Text style={{ fontFamily: "Inter_600SemiBold" }}>
+                      {holdTitle(depositAmount.toFixed(2))}
+                    </Text>
+                    {". "}{holdPendingNote(depositAmount.toFixed(2))}{" "}{holdReleaseExplainer(depositAmount.toFixed(2))}{" "}{HOLD_COVERAGE_NOTE}{" "}
+                    The{" "}
+                    <Text style={{ fontFamily: "Inter_600SemiBold" }}>
+                      ${rentalPrice.toFixed(2)} rental fee
+                    </Text>
+                    {" "}is charged now.
                   </Text>
-                  {" "}is charged now.
-                </Text>
+                )}
               </View>
 
               {/* Error */}
@@ -427,7 +497,7 @@ export function PayRentalSheet({
                   ) : (
                     <>
                       <CreditCard size={15} color="#fff" strokeWidth={2} style={{ marginRight: 5 }} />
-                      <Text style={s.primaryBtnText}>Pay ${totalDueToday.toFixed(2)} + place hold</Text>
+                      <Text style={s.primaryBtnText}>{isCharge ? `Pay $${totalDueToday.toFixed(2)}` : `Pay $${totalDueToday.toFixed(2)} + place hold`}</Text>
                     </>
                   )}
                 </Pressable>

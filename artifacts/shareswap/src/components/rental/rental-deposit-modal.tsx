@@ -14,11 +14,10 @@ import { apiRequest } from "@/lib/queryClient";
 import { paymentErrorMessage } from "@/lib/payment-error";
 import { Tag, Shield, Truck, Loader2, CreditCard, Info, RefreshCw } from "lucide-react";
 import { calculateRentalDeposit, calculateRentalRate, calculateRentalPrice, getDiscountLabel } from "@/lib/rental-calculator";
-import { processingFeeFor, usePricingBands } from "@/lib/pricing-bands";
-import { PROCESSING_FEE_NOT_REFUNDABLE } from "@/lib/deposit-copy";
+import { borrowDepositMode, borrowRuleDays, processingFeeFor, usePricingBands } from "@/lib/pricing-bands";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import { getStripePromise } from "@/lib/stripe-client";
-import { HOLD_COVERAGE_NOTE, NOT_CHARGED_UNLESS_CLAIM, formatMoney, holdPendingNotice, holdReleaseExplainer, temporaryHoldLabel } from "@/lib/deposit-copy";
+import { HOLD_COVERAGE_NOTE, NOT_CHARGED_UNLESS_CLAIM, PROCESSING_FEE_NOT_REFUNDABLE, REFUNDABLE_CHARGE_NOTE, RENTAL_REFUNDABLE_CHARGE_CONSENT, formatMoney, holdPendingNotice, holdReleaseExplainer, temporaryHoldLabel } from "@/lib/deposit-copy";
 
 const stripePromise = getStripePromise();
 // processingFee is the server's fee for the refundable-charge case: on the rental plus the deposit, charged in ONE payment of deposit + rental + fee.
@@ -58,6 +57,8 @@ interface FormProps {
   processingFee: number;
   deliveryFee: number;
   days: number;
+  /** The deposit is a refundable charge (5+ days), in the same payment as the rental and fee, not a hold. */
+  isCharge?: boolean;
 }
 
 function RefundablePaymentAuthentication({ clientSecret, onAuthenticated, onCancel }: { clientSecret: string; onAuthenticated: () => void; onCancel: () => void }) {
@@ -142,13 +143,13 @@ function SavedCardConfirmForm(props: FormProps) {
 }
 
 // Shared breakdown rows used by both form variants
-function BreakdownRows({ rentalPrice, rentalSubtotal, discountPct, discountAmount, depositAmount, processingFee, deliveryFee, days }: {
+function BreakdownRows({ rentalPrice, rentalSubtotal, discountPct, discountAmount, depositAmount, processingFee, deliveryFee, days, isCharge = false }: {
   rentalPrice: number; rentalSubtotal: number; discountPct: number; discountAmount: number;
-  depositAmount: number; processingFee: number; deliveryFee: number; days: number;
+  depositAmount: number; processingFee: number; deliveryFee: number; days: number; isCharge?: boolean;
 }) {
   const dailyRate = days > 0 ? rentalSubtotal / days : 0;
   const discountLabel = getDiscountLabel(days, usePricingBands());
-  const totalChargedToday = rentalPrice + processingFee + deliveryFee;
+  const totalChargedToday = rentalPrice + processingFee + deliveryFee + (isCharge ? depositAmount : 0);
   return (
     <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 space-y-1.5 text-sm">
       {/* Rental line with daily rate */}
@@ -199,17 +200,42 @@ function BreakdownRows({ rentalPrice, rentalSubtotal, discountPct, discountAmoun
         <div className="flex justify-between">
           <span className="text-gray-600 flex items-center gap-1">
             <Shield className="h-3 w-3" />
-            Security deposit
+            {isCharge ? "Refundable deposit" : "Security deposit"}
           </span>
-          <span className="font-medium">${depositAmount.toFixed(2)}</span>
+          <span className="font-medium" data-testid="text-rental-deposit-amount">${depositAmount.toFixed(2)}</span>
         </div>
-        <p className="text-[10px] text-gray-400 mt-0.5">Deposit hold only — {NOT_CHARGED_UNLESS_CLAIM}</p>
+        {isCharge
+          ? <p className="text-[10px] text-blue-500 mt-0.5" data-testid="text-rental-deposit-charge-note">{formatMoney(depositAmount)} refundable charge · {REFUNDABLE_CHARGE_NOTE}</p>
+          : <p className="text-[10px] text-gray-400 mt-0.5">Deposit hold only — {NOT_CHARGED_UNLESS_CLAIM}</p>}
       </div>
 
       {/* Total */}
       <div className="flex justify-between font-semibold border-t border-gray-200 pt-1.5 mt-0.5">
         <span className="text-gray-900">Charged today</span>
         <span className="text-gray-900 text-base font-bold">${totalChargedToday.toFixed(2)}</span>
+      </div>
+    </div>
+  );
+}
+
+// A rental of 5+ days takes its deposit as a refundable charge: one payment of rental + deposit + fee, paid by the one button (no second sheet).
+function ChargeConfirmForm({ onPay, onCancel, isPending, rentalPrice, rentalSubtotal, discountPct, discountAmount, depositAmount, processingFee, deliveryFee, days }: {
+  onPay: () => void; onCancel: () => void; isPending: boolean;
+  rentalPrice: number; rentalSubtotal: number; discountPct: number; discountAmount: number; depositAmount: number; processingFee: number; deliveryFee: number; days: number;
+}) {
+  const total = rentalPrice + processingFee + deliveryFee + depositAmount;
+  return (
+    <div className="space-y-4" data-testid="form-rental-charge-confirm">
+      <BreakdownRows rentalPrice={rentalPrice} rentalSubtotal={rentalSubtotal} discountPct={discountPct} discountAmount={discountAmount} depositAmount={depositAmount} processingFee={processingFee} deliveryFee={deliveryFee} days={days} isCharge />
+      <div className="flex items-center gap-2 rounded-md bg-blue-50 border border-blue-100 px-3 py-2.5 text-xs text-blue-700">
+        <Info className="h-3.5 w-3.5 shrink-0 text-blue-500" />
+        <span data-testid="text-rental-refundable-consent">{RENTAL_REFUNDABLE_CHARGE_CONSENT}</span>
+      </div>
+      <div className="flex gap-2 pt-1">
+        <Button type="button" variant="outline" onClick={onCancel} disabled={isPending} className="flex-1" data-testid="button-cancel-rental-payment">Cancel</Button>
+        <Button onClick={onPay} disabled={isPending} className="flex-1 bg-green-600 hover:bg-green-700 text-white" data-testid="button-pay-rental-charge">
+          {isPending ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Processing…</> : <><CreditCard className="h-4 w-4 mr-2" />Pay ${total.toFixed(2)}</>}
+        </Button>
       </div>
     </div>
   );
@@ -330,7 +356,9 @@ export function RentalDepositModal({
     : depositCalc?.deposit ?? 0;
   // The one processing fee (the server charges by the same rule), on what is actually charged: with the deposit held, the rental alone. If the deposit
   // has to be charged instead, the refundable-payment screen shows the server's higher fee (rental plus deposit) before anything is charged.
-  const processingFee = processingFeeFor(bands, rentalPrice) ?? 0;
+  // The same 5-day rule as borrows: 4 days or fewer holds the deposit; 5 days or more charges it (refundably), in one payment with the rental and fee.
+  const isCharge = borrowDepositMode(bands, borrowRuleDays(request.startDate, request.endDate)) === "refundable_charge";
+  const processingFee = (isCharge ? processingFeeFor(bands, rentalPrice + depositAmount) : processingFeeFor(bands, rentalPrice)) ?? 0;
   const deliveryFee = 0;
 
   const createPaymentHoldMutation = useMutation({
@@ -353,8 +381,12 @@ export function RentalDepositModal({
     },
     onError: (error: any) => {
       if (error?.status === 409 && error?.consentRequired && error?.consentEndpoint) {
-        setConsent({ consentMessage: error.consentMessage, depositAmount: Number(error.depositAmount), consentEndpoint: error.consentEndpoint, processingFee: Number(error.processingFee ?? 0) });
+        const next = { consentMessage: error.consentMessage, depositAmount: Number(error.depositAmount), consentEndpoint: error.consentEndpoint, processingFee: Number(error.processingFee ?? 0) };
+        setConsent(next);
         setInitError(null);
+        // The sheet already showed the charge, the fee and the consent wording: tapping Pay pays. (A hold that the card can't support is news, and
+        // gets its own confirmation screen.)
+        if (isCharge) confirmRefundableMutation.mutate(next.consentEndpoint);
         return;
       }
       setInitError(paymentErrorMessage(error));
@@ -362,9 +394,8 @@ export function RentalDepositModal({
   });
 
   const confirmRefundableMutation = useMutation({
-    mutationFn: async () => {
-      if (!consent) throw new Error("Refundable payment consent is unavailable.");
-      return (await apiRequest("POST", consent.consentEndpoint, {})).json();
+    mutationFn: async (endpoint: string) => {
+      return (await apiRequest("POST", endpoint, {})).json();
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["/api/requests"] });
@@ -400,6 +431,12 @@ export function RentalDepositModal({
       onSuccess(data.nextStep || "await_handoff");
     },
     onError: (error: any) => {
+      // The card's authorization window was too short for the hold shown: the deposit would be charged instead, which needs consent.
+      if (error?.status === 409 && error?.consentRequired && error?.consentEndpoint) {
+        setConsent({ consentMessage: error.consentMessage, depositAmount: Number(error.depositAmount), consentEndpoint: error.consentEndpoint, processingFee: Number(error.processingFee ?? 0) });
+        setClientSecret(null);
+        return;
+      }
       toast({
         title: "Error",
         description: paymentErrorMessage(error),
@@ -410,7 +447,7 @@ export function RentalDepositModal({
 
   const amountsReady = pricingReady && depositAmount > 0;
   useEffect(() => {
-    if (isOpen && amountsReady && !clientSecret && !consent && !createPaymentHoldMutation.isPending) {
+    if (isOpen && amountsReady && !isCharge && !clientSecret && !consent && !createPaymentHoldMutation.isPending) {
       createPaymentHoldMutation.mutate();
     }
   }, [isOpen, amountsReady]);
@@ -444,33 +481,40 @@ export function RentalDepositModal({
         )}
 
         <div className="py-2">
-          {consent ? (
+          {consent && authenticationClientSecret ? (
+            <div data-testid="screen-card-verification">
+              <p className="text-base font-semibold text-gray-900 text-center mb-4">Verify your card</p>
+              <Elements stripe={stripePromise} options={{ clientSecret: authenticationClientSecret }}>
+                <RefundablePaymentAuthentication clientSecret={authenticationClientSecret} onAuthenticated={() => confirmRefundableMutation.mutate(consent.consentEndpoint)} onCancel={handleClose} />
+              </Elements>
+            </div>
+          ) : consent && !isCharge ? (
             <div data-testid="screen-rental-refundable-deposit-consent">
+              <p className="text-base font-semibold text-gray-900 text-center mb-3">Your card can’t hold this deposit</p>
               <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900 mb-4" data-testid="text-rental-refundable-consent-message">{consent.consentMessage}</div>
-              <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 mb-3 flex justify-between text-sm">
-                <span className="text-gray-600">Refundable deposit payment</span>
-                <span className="font-semibold">${consent.depositAmount.toFixed(2)}</span>
-              </div>
               <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 mb-3 space-y-1.5 text-sm" data-testid="rental-refundable-consent-breakdown">
                 <div className="flex justify-between"><span className="text-gray-600">Rental</span><span className="font-semibold" data-testid="text-rental-refundable-rental">${rentalPrice.toFixed(2)}</span></div>
+                <div className="flex justify-between"><span className="text-gray-600">Refundable deposit</span><span className="font-semibold">${consent.depositAmount.toFixed(2)}</span></div>
                 <div className="flex justify-between"><span className="text-gray-600">Processing fee</span><span className="font-semibold" data-testid="text-rental-refundable-processing-fee">${consent.processingFee.toFixed(2)}</span></div>
                 <div className="flex justify-between border-t border-gray-200 pt-1.5"><span className="text-gray-800 font-medium">Charged now</span><span className="font-semibold" data-testid="text-rental-refundable-total">${(consent.depositAmount + rentalPrice + consent.processingFee).toFixed(2)}</span></div>
                 <p className="text-xs text-gray-500" data-testid="text-processing-fee-not-refundable-consent">{PROCESSING_FEE_NOT_REFUNDABLE}</p>
               </div>
               <p className="text-xs text-gray-500 mb-4">This is one payment of the deposit, the rental and the processing fee — not a deposit hold. Only the deposit is refunded after a safe return, unless a claim is opened.</p>
-              {authenticationClientSecret ? (
-                <Elements stripe={stripePromise} options={{ clientSecret: authenticationClientSecret }}>
-                  <RefundablePaymentAuthentication clientSecret={authenticationClientSecret} onAuthenticated={() => confirmRefundableMutation.mutate()} onCancel={handleClose} />
-                </Elements>
-              ) : (
-                <div className="flex gap-2">
-                  <Button variant="outline" className="flex-1" onClick={handleClose} disabled={confirmRefundableMutation.isPending} data-testid="button-cancel-rental-refundable-payment">Cancel</Button>
-                  <Button className="flex-1 bg-green-600 hover:bg-green-700" onClick={() => confirmRefundableMutation.mutate()} disabled={confirmRefundableMutation.isPending} data-testid="button-confirm-rental-refundable-payment">
-                    {confirmRefundableMutation.isPending ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Processing…</> : `Confirm payment of $${(consent.depositAmount + rentalPrice + consent.processingFee).toFixed(2)}`}
-                  </Button>
-                </div>
-              )}
+              <div className="flex gap-2">
+                <Button variant="outline" className="flex-1" onClick={handleClose} disabled={confirmRefundableMutation.isPending} data-testid="button-cancel-rental-refundable-payment">Cancel</Button>
+                <Button className="flex-1 bg-green-600 hover:bg-green-700" onClick={() => confirmRefundableMutation.mutate(consent.consentEndpoint)} disabled={confirmRefundableMutation.isPending} data-testid="button-confirm-rental-refundable-payment">
+                  {confirmRefundableMutation.isPending ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Processing…</> : `Pay $${(consent.depositAmount + rentalPrice + consent.processingFee).toFixed(2)}`}
+                </Button>
+              </div>
             </div>
+          ) : isCharge && amountsReady && !clientSecret && !initError ? (
+            <ChargeConfirmForm
+              onPay={() => createPaymentHoldMutation.mutate()}
+              onCancel={handleClose}
+              isPending={createPaymentHoldMutation.isPending || confirmRefundableMutation.isPending}
+              rentalPrice={rentalPrice} rentalSubtotal={rentalSubtotal} discountPct={discountPct} discountAmount={discountAmount}
+              depositAmount={depositAmount} processingFee={processingFee} deliveryFee={deliveryFee} days={days}
+            />
           ) : createPaymentHoldMutation.isPending || (!clientSecret && !initError) ? (
             <div className="flex flex-col items-center justify-center py-10 gap-3 text-muted-foreground">
               <Loader2 className="h-6 w-6 animate-spin text-green-600" />

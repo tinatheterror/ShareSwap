@@ -95,6 +95,17 @@ test("a card that needs authentication keeps the borrower on the one sheet with 
   expect(json(tree)).not.toContain("Confirm refundable deposit");
 });
 
+test("fallback: a 4-day borrow shown as a hold whose card cannot hold it gets its own confirmation, not a silent charge", async () => {
+  jest.mocked(apiPost).mockRejectedValueOnce(consentError(2.75)).mockResolvedValueOnce({ selectionState: "confirmed" } as never);
+  const tree = renderSheet({ startDate: "2026-12-01", endDate: "2026-12-04" });
+  await press(tree, hasText("Authorize "));
+  expect(jest.mocked(apiPost)).toHaveBeenCalledTimes(1);
+  expect(json(tree)).toContain("Your card can’t hold this deposit");
+  expect(tree.root.findByProps({ testID: "refundable-total" }).props.children).toEqual(["$", "62.75"]);
+  await press(tree, hasText("Pay $62.75"));
+  expect(jest.mocked(apiPost)).toHaveBeenLastCalledWith("/api/requests/42/confirm-refundable-deposit", {});
+});
+
 test("a hold's sheet carries no charge consent wording", () => {
   expect(json(renderSheet())).not.toContain("will be charged now");
 });

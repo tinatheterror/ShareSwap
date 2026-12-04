@@ -1073,7 +1073,7 @@ function refundableConsentBody(requestId: number, depositAmount: number, require
     ...(fee ? { processingFee: fee.amount, processingFeeStandard: fee.standard, processingFeeWaived: fee.waived } : {}),
     requiredProtectionEnd: requiredProtectionEnd?.toISOString() ?? null,
     consentRequired: true,
-    consentMessage: depositCopy.refundableConsentMessage(depositAmount, kind, { processingFee: fee?.amount ?? null, longBorrow: reason === "borrow_exceeds_hold_length" }),
+    consentMessage: depositCopy.refundableConsentMessage(depositAmount, kind, { processingFee: fee?.amount ?? null, longBorrow: reason === "borrow_exceeds_hold_length" || reason === "rental_exceeds_hold_length" }),
     consentEndpoint: `/api/requests/${requestId}/confirm-refundable-deposit`,
   };
 }
@@ -1159,16 +1159,21 @@ export async function createRentalPaymentHold({
     // A request beyond even our configured authorization capability must not
     // create a speculative hold. The UI must obtain explicit refundable-charge
     // consent instead.
-    if (requiredProtectionEnd && requiredProtectionEnd.getTime() > Date.now() + PRECHECK_AUTHORIZATION_WINDOW_HOURS * 60 * 60 * 1000) {
+    // A rental follows the borrow rule: 5 days or more (MAX_HELD_BORROW_DAYS) takes the deposit as a refundable charge in the same payment as
+    // the rental and fee, decided by the dates alone, before any card is touched. The capture_before check below stays as the fallback for a
+    // shorter rental whose card's authorization window is too short.
+    const longRental = borrowDepositMode(borrowDays(request.startDate, request.endDate)) === "refundable_charge";
+    if (longRental || (requiredProtectionEnd && requiredProtectionEnd.getTime() > Date.now() + PRECHECK_AUTHORIZATION_WINDOW_HOURS * 60 * 60 * 1000)) {
+      const reason = longRental ? "rental_exceeds_hold_length" : "request_exceeds_authorization_window";
       await tx.update(itemRequests).set({
         depositMode: "refundable_charge",
         depositSelectionState: "consent_required",
-        depositSelectionReason: "request_exceeds_authorization_window",
+        depositSelectionReason: reason,
         depositRequiredProtectionEnd: requiredProtectionEnd,
       }).where(eq(itemRequests.id, requestId));
       return {
         status: 409 as const,
-        consent: refundableConsentBody(requestId, pricing.depositAmount, requiredProtectionEnd, "request_exceeds_authorization_window", "rental", rentalChargedModeFee(pricing.rentalAmount, pricing.depositAmount)),
+        consent: refundableConsentBody(requestId, pricing.depositAmount, requiredProtectionEnd, reason, "rental", rentalChargedModeFee(pricing.rentalAmount, pricing.depositAmount)),
       };
     }
 

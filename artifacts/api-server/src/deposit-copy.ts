@@ -320,7 +320,7 @@ export function refundableConsentMessage(amount: number, kind: "rental" | "borro
   const what = kind === "borrow" ? "trust deposit" : "security deposit";
   const reason = kind === "borrow" ? "borrow" : "rental";
   const lead = options.longBorrow
-    ? `Borrows of ${MAX_HELD_BORROW_DAYS + 1} days or more use a refundable charge instead of a deposit hold.`
+    ? `${kind === "borrow" ? "Borrows" : "Rentals"} of ${MAX_HELD_BORROW_DAYS + 1} days or more use a refundable charge instead of a deposit hold.`
     : `A deposit hold isn’t available for this ${reason}.`;
   // A borrow's fee is in the same payment as its deposit; a rental whose deposit is charged is ONE payment of deposit + rental + fee.
   const fee = options.processingFee && options.processingFee > 0

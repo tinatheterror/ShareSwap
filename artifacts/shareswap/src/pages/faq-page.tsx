@@ -418,7 +418,7 @@ export default function FAQPage() {
                       Platform Fees
                     </p>
                     <p className="text-xs text-gray-500">
-                      No platform fee on rentals until June 1, 2027. After that, rentals have a 5% platform fee (4% with Pro), taken from the owner's earnings; the renter pays the listed price. Deposit holds (borrows under 5 days) have no processing fee. Refundable deposits (borrows of 5 days or more) and rentals show a processing fee before you pay.
+                      No platform fee on rentals until June 1, 2027. After that, rentals have a 5% platform fee (4% with Pro), taken from the owner's earnings; the renter pays the listed price. A deposit hold (a borrow or rental of 4 days or fewer) has no processing fee of its own. A refundable deposit (a borrow or rental of 5 days or more) and every rental show a processing fee before you pay.
                     </p>
                   </div>
                   <div>
@@ -1155,7 +1155,10 @@ export default function FAQPage() {
                     </span>{" "}
                     — it's not charged unless a claim is opened.
                   </p>
-                </AccordionContent>
+                <p className="text-sm mt-2" data-testid="text-faq-five-day-rule-borrow">
+                    The same 5-day rule applies to borrows and rentals: for 4 days or fewer the deposit is a hold, not a charge; for 5 days or more it is a refundable charge, taken in the same payment as the rental and the processing fee for a rental, and refunded after a safe return unless a claim is opened. You see which one applies, with the amounts, before you pay.
+                  </p>
+                  </AccordionContent>
               </AccordionItem>
               <AccordionItem value="deposit-2">
                 <AccordionTrigger className="text-sm">
@@ -1227,9 +1230,12 @@ export default function FAQPage() {
                     up to you.
                   </p>
                   <p className="text-sm italic text-gray-500">
-                    Deposits are a hold, not a charge. Your card may
-                    show the amount as pending. Not charged unless a claim is
-                    opened.
+                    For 4 days or fewer, deposits are a hold, not a charge. Your
+                    card may show the amount as pending. Not charged unless a
+                    claim is opened.
+                  </p>
+                  <p className="text-sm" data-testid="text-faq-five-day-rule-rental">
+                    The same 5-day rule applies to borrows and rentals: for 4 days or fewer the deposit is a hold, not a charge; for 5 days or more it is a refundable charge, taken in the same payment as the rental and the processing fee for a rental, and refunded after a safe return unless a claim is opened. You see which one applies, with the amounts, before you pay.
                   </p>
                 </AccordionContent>
               </AccordionItem>
@@ -1708,10 +1714,10 @@ export default function FAQPage() {
                     <p className="font-medium text-gray-700">How it works:</p>
                     <ul className="list-disc list-inside space-y-1 text-sm">
                       <li>
-                        Renter pays the rental fee upfront; the security deposit is a hold, not a charge
+                        Renter pays the rental fee upfront; the security deposit is a hold for 4 days or fewer, and a refundable charge for 5 days or more
                       </li>
                       <li>
-                        The rental payment is held until the rental is complete; the deposit hold is released after a normal return
+                        The rental payment is held until the rental is complete; the deposit hold is released (or the refundable deposit refunded) after a normal return
                       </li>
                       <li>
                         After the item is safely returned and confirmed, your

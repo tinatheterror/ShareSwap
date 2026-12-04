@@ -421,11 +421,37 @@ test("long rentals still require consent before creating any Stripe authorizatio
     });
     assert.equal(result.status, 409);
     assert.equal(result.body.consentRequired, true);
-    assert.equal(result.body.selectionReason, "request_exceeds_authorization_window");
+    // A rental of 5 days or more takes the borrow rule: the deposit is charged, decided by the dates alone.
+    assert.equal(result.body.selectionReason, "rental_exceeds_hold_length");
+    assert.match(result.body.consentMessage, /Rentals of 5 days or more use a refundable charge instead of a deposit hold/);
     assert.deepEqual(fakeStripe.calls.paymentIntentsCreate, []);
     assert.deepEqual(fakeStripe.calls.paymentIntentsCancel, []);
   } finally {
     await cleanupRequest(requestId, renterId);
+  }
+});
+
+test("the 5-day rule decides a rental's deposit from its dates: 4 days is a hold, 5 days is a charge with consent, before any card is touched", async () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  for (const [inclusiveDays, expectConsent] of [[4, false], [5, true]] as const) {
+    const { requestId, renterId } = await makeAcceptedRequest();
+    try {
+      const start = new Date(Date.now() + 60 * 60 * 1000);
+      await db.update(itemRequests).set({ startDate: start, endDate: new Date(start.getTime() + (inclusiveDays - 1) * DAY) }).where(eq(itemRequests.id, requestId));
+      const fakeStripe = createFakeStripe();
+      const result = await createRentalPaymentHold({ requestId, userId: renterId, confirmIfSaved: true, stripeClient: fakeStripe as any });
+      if (expectConsent) {
+        assert.equal(result.status, 409, `${inclusiveDays} days`);
+        assert.equal(result.body.selectionReason, "rental_exceeds_hold_length");
+        assert.equal(result.body.depositMode, "refundable_charge");
+        assert.deepEqual(fakeStripe.calls.paymentIntentsCreate, [], "no card is touched");
+      } else {
+        assert.equal(result.status, 200, `${inclusiveDays} days`);
+        assert.equal(fakeStripe.calls.paymentIntentsCreate.length, 1, "the hold is created");
+      }
+    } finally {
+      await cleanupRequest(requestId, renterId);
+    }
   }
 });
 

@@ -106,6 +106,9 @@ export function PayDepositSheet({
   const [succeeded, setSucceeded] = useState(false);
   const [succeededRefundable, setSucceededRefundable] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Only the fallback: the sheet showed a hold and the card's authorization window turned out too short for it. The borrower has not yet seen a
+  // charge, so it needs its own confirmation. (A 5+ day borrow shows the charge up front and pays directly.)
+  const [refundableConsent, setRefundableConsent] = useState<{ message: string; endpoint: string; amount: number; processingFee: number } | null>(null);
   const [succeededFee, setSucceededFee] = useState(0);
 
   // ── Calculations ─────────────────────────────────────────────────────────────
@@ -144,6 +147,7 @@ export function PayDepositSheet({
         return;
       }
       qc.invalidateQueries({ queryKey: ["/api/requests"] });
+      setRefundableConsent(null);
       setSucceededFee(fee);
       setSucceededRefundable(true);
       setSucceeded(true);
@@ -200,8 +204,18 @@ export function PayDepositSheet({
         paymentError.consentRequired &&
         paymentError.consentEndpoint
       ) {
-        // The button already showed the charge and its consent wording, so tapping it pays: no second sheet.
-        await confirmRefundablePayment(paymentError.consentEndpoint, Number(paymentError.processingFee ?? 0));
+        if (isCharge) {
+          // The button already showed the charge and its consent wording, so tapping it pays: no second sheet.
+          await confirmRefundablePayment(paymentError.consentEndpoint, Number(paymentError.processingFee ?? 0));
+        } else {
+          setRefundableConsent({
+            message: paymentError.consentMessage ||
+              `Your trust deposit requires a refundable payment of $${Number(paymentError.depositAmount ?? depositAmount).toFixed(2)} because your card’s authorization window doesn’t provide enough coverage for this borrow.`,
+            endpoint: paymentError.consentEndpoint,
+            amount: Number(paymentError.depositAmount ?? depositAmount),
+            processingFee: Number(paymentError.processingFee ?? 0),
+          });
+        }
         return;
       }
       if (paymentError.selectionState === "payment_pending" || paymentError.requiresAction) {
@@ -216,7 +230,7 @@ export function PayDepositSheet({
     } finally {
       setProcessing(false);
     }
-  }, [depositAmount, requestId, depositCalc, trustScore, shareCoins, qc, onSuccess, confirmRefundablePayment]);
+  }, [depositAmount, requestId, depositCalc, trustScore, shareCoins, isCharge, qc, onSuccess, confirmRefundablePayment]);
 
   // ── Reset on close ────────────────────────────────────────────────────────────
 
@@ -225,6 +239,7 @@ export function PayDepositSheet({
     setSucceeded(false);
     setSucceededRefundable(false);
     setError(null);
+    setRefundableConsent(null);
     onClose();
   }, [processing, onClose]);
 
@@ -287,6 +302,52 @@ export function PayDepositSheet({
 
               <Pressable style={[s.primaryBtn, { backgroundColor: PRIMARY }]} onPress={handleClose}>
                 <Text style={s.primaryBtnText}>Done</Text>
+              </Pressable>
+            </View>
+          ) : refundableConsent ? (
+            <View style={s.content}>
+              <Text style={[s.title, { color: colors.foreground }]}>Your card can’t hold this deposit</Text>
+              <View style={[s.breakdownBox, { backgroundColor: colors.muted, borderColor: colors.border }]}>
+                <View style={s.breakdownRow}>
+                  <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_500Medium" }]}>
+                    Trust Deposit Charge
+                  </Text>
+                  <Text style={[s.breakdownValue, { color: colors.foreground }]}>
+                    ${refundableConsent.amount.toFixed(2)}
+                  </Text>
+                </View>
+                {refundableConsent.processingFee > 0 && (
+                  <>
+                    <View style={s.breakdownRow}>
+                      <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_500Medium" }]}>Processing fee</Text>
+                      <Text testID="refundable-processing-fee" style={[s.breakdownValue, { color: colors.foreground }]}>${refundableConsent.processingFee.toFixed(2)}</Text>
+                    </View>
+                    <View style={[s.divider, { backgroundColor: colors.border }]} />
+                    <View style={s.breakdownRow}>
+                      <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>Charged now</Text>
+                      <Text testID="refundable-total" style={[s.breakdownValue, { color: colors.foreground }]}>${(refundableConsent.amount + refundableConsent.processingFee).toFixed(2)}</Text>
+                    </View>
+                  </>
+                )}
+                <Text style={[s.breakdownNote, { color: colors.mutedForeground }]}>
+                  {refundableConsent.message}
+                </Text>
+              </View>
+              {error && <View style={s.errorBox}><Text style={s.errorText}>{error}</Text></View>}
+              <Pressable
+                style={[s.primaryBtn, { backgroundColor: PRIMARY, opacity: processing ? 0.7 : 1 }]}
+                onPress={() => confirmRefundablePayment(refundableConsent.endpoint, refundableConsent.processingFee)}
+                disabled={processing}
+              >
+                {processing ? <ActivityIndicator size="small" color="#fff" /> : <Text style={s.primaryBtnText}>Pay ${(refundableConsent.amount + refundableConsent.processingFee).toFixed(2)}</Text>}
+              </Pressable>
+              {error && (
+                <Pressable style={[s.primaryBtn, { backgroundColor: colors.muted }]} onPress={() => router.push("/payment-methods" as never)} disabled={processing}>
+                  <Text style={[s.primaryBtnText, { color: colors.foreground }]}>Open Payment Settings</Text>
+                </Pressable>
+              )}
+              <Pressable style={s.cancelBtn} onPress={handleClose} disabled={processing}>
+                <Text style={[s.cancelBtnText, { color: colors.mutedForeground }]}>Cancel</Text>
               </Pressable>
             </View>
           ) : (

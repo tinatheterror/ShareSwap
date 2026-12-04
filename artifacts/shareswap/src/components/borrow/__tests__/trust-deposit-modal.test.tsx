@@ -18,10 +18,10 @@ vi.mock("@stripe/react-stripe-js", () => ({
 import { TrustDepositModal } from "../trust-deposit-modal";
 
 const ok = (body: unknown) => ({ json: async () => body });
-const renderModal = (over: { replacementValue?: number | null; startDate?: string; endDate?: string; requestType?: string } = {}) => render(
+const renderModal = (over: { replacementValue?: number | null; startDate?: string; endDate?: string} = {}) => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>
     <TrustDepositModal
-      isOpen onClose={vi.fn()} requestType={over.requestType ?? "BORROW"} ownerId={1} trustScore={0} onSuccess={vi.fn()}
+      isOpen onClose={vi.fn()} requestType="BORROW" ownerId={1} trustScore={0} onSuccess={vi.fn()}
       request={{ id: 42, itemId: 7, deliveryMethod: "pickup", depositMethod: "in_app", startDate: over.startDate ?? "2026-12-01", endDate: over.endDate ?? "2026-12-03" }}
       item={{ name: "Camping stove", tier: 2, replacementValue: "replacementValue" in over ? over.replacementValue : 200, shareCoinPrice: "7", photos: [] }}
     />
@@ -76,17 +76,16 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
     expect(screen.queryByTestId("row-processing-fee-charged")).toBeNull();
   });
 
-  it("a rental pays straight from the one sheet too: consent wording on it, no second sheet", async () => {
-    mocks.apiRequest.mockRejectedValueOnce(consentError(3)).mockResolvedValueOnce(ok({ selectionState: "confirmed", nextStep: "await_handoff" }));
-    renderModal({ requestType: "RENT" });
-    const consent = screen.getByTestId("text-rental-refundable-consent");
-    expect(consent).toHaveTextContent("your security deposit is charged now instead, in the same payment as your rental and the processing fee");
-    expect(consent).toHaveTextContent("only the security deposit is refunded");
-    expect(consent).toHaveTextContent("processing fee isn't refundable if you cancel");
+  it("fallback: a 4-day borrow shown as a hold whose card cannot hold it gets its own confirmation, not a silent charge", async () => {
+    mocks.apiRequest.mockRejectedValueOnce(consentError(2.75)).mockResolvedValueOnce(ok({ selectionState: "confirmed", nextStep: "await_handoff" }));
+    renderModal({ startDate: "2026-12-01", endDate: "2026-12-04" });
     fireEvent.click(screen.getByTestId("button-authorize-deposit"));
+    expect(await screen.findByTestId("screen-refundable-deposit-consent")).toBeInTheDocument();
+    expect(screen.getByText("Your card can’t hold this deposit")).toBeInTheDocument();
+    expect(mocks.apiRequest).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("text-refundable-total")).toHaveTextContent("$62.75");
+    fireEvent.click(screen.getByTestId("button-confirm-refundable-payment"));
     await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledWith("POST", "/api/requests/42/confirm-refundable-deposit", {}));
-    expect(await screen.findByTestId("text-deposit-success")).toHaveTextContent("Rental confirmed");
-    expect(screen.queryByText("Confirm refundable deposit")).toBeNull();
   });
 
   it("when the bank asks for card authentication the step is headed 'Verify your card', not 'Confirm refundable deposit'", async () => {

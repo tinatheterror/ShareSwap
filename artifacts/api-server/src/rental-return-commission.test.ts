@@ -1,5 +1,5 @@
-// The platform's commission on a rental, recorded when it is returned: 5% of the rental price, or 4% for a Pro renter, the same for
-// everyone. There is no free period for a renter's first transactions.
+// The platform's commission on a rental, recorded when it is returned (platform-fee.ts): none until June 1, 2027, then 5% of the rental
+// price, or 4% for a Pro renter, the same for everyone. There is no free period for a renter's first transactions.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import cookieParser from "cookie-parser";
@@ -8,6 +8,7 @@ import { eq, inArray } from "drizzle-orm";
 import { db, itemRequests, items, messages, notifications, pool, rentalReturns, users, verifications } from "@workspace/db";
 import { hashPassword } from "./auth.js";
 import { registerRoutes } from "./routes/routes.js";
+import { rentalPlatformFeeRate } from "./platform-fee.js";
 
 const UNIQUE = `rental-return-commission-${Date.now()}`;
 const PASSWORD = "RentalReturnCommission!42";
@@ -101,8 +102,9 @@ after(async () => {
   }
 });
 
-for (const [tier, rate] of [["free", 0.05], ["pro", 0.04]] as const) {
-  test(`${tier} renter's first rental: the commission recorded at return is ${rate * 100}% of the $100 price, not waived`, async () => {
+for (const tier of ["free", "pro"] as const) {
+  test(`${tier} renter's first rental: the commission recorded at return follows the platform fee rule, not a first-transactions waiver`, async () => {
+    const rate = rentalPlatformFeeRate(tier);
     const [request] = await db.insert(itemRequests).values({
       itemId, requesterId: renters[tier].id, requestType: "RENT", status: "ACCEPTED",
       startDate: new Date(Date.now() - 2 * 86_400_000), endDate: new Date(Date.now() + 86_400_000),
@@ -112,6 +114,6 @@ for (const [tier, rate] of [["free", 0.05], ["pro", 0.04]] as const) {
     const response = await owner.request(`/api/rentals/${request.id}/return`, { method: "POST", body: JSON.stringify({ status: "RETURNED", notes: "" }) });
     assert.equal(response.status, 200, await response.clone().text());
     const [saved] = await db.select().from(rentalReturns).where(eq(rentalReturns.requestId, request.id));
-    assert.equal(Number(saved.commissionCharged), 100 * rate);
+    assert.equal(Number(saved.commissionCharged), Math.round(100 * rate * 100) / 100);
   });
 }

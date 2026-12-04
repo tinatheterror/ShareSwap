@@ -1017,7 +1017,7 @@ export function ItemForm({
                       <View style={[wf.infoDivider, { borderTopColor: "#d1fae5", gap: 4 }]}>
                         <View style={wf.feeRow}>
                           <Text style={wf.feeLabel}>Platform fee</Text>
-                          <Text style={[wf.feeValue, { color: "#059669" }]}>5% (4% with Pro)</Text>
+                          <Text style={[wf.feeValue, { color: "#059669" }]}>0% until June 1, 2027</Text>
                         </View>
                         <View style={wf.feeRow}>
                           <Text style={wf.feeLabel}>Multi-week rentals (14–27 days)</Text>

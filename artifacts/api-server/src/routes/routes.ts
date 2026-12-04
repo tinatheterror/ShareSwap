@@ -221,6 +221,7 @@ import {
 } from "../trust-score-service";
 import { getTierBand, shareCoinsByTierPayload, shareCoinsForTier } from "../tier-bands";
 import { isOriginalValueRange, ORIGINAL_VALUE_RANGES, shareCoinTierForRange, shareCoinTiersPayload } from "../replacement-value";
+import { rentalPlatformFeeRate } from "../platform-fee";
 import { borrowDays, borrowDepositBase, borrowDepositMode, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, depositProcessingFee, pricingBandsPayload, processingFeeFor, type DepositMode } from "../deposit-bands";
 import {
   BORROW_RENT_CAP_MESSAGE, borrowRentAvailableIn, CANADA_ONLY_CODE, CANADA_ONLY_MESSAGE, exceedsBorrowRentCap, marketForCountry, valuationConfig, VALUATION_CONSENT_FEATURE, verifyValuationSnapshot,
@@ -1681,25 +1682,25 @@ export async function confirmRentalDeposit({
     }
 
     // Create escrow record for rental earnings (held until return confirmed).
-    // Commission split: 5% to the platform (4% when the renter is Pro), the rest to the owner's pending balance. The same for everyone:
-    // there is no free period.
+    // Commission split: the platform fee (platform-fee.ts: none until June 1, 2027, then 5%, 4% when the renter is Pro) to the platform,
+    // the rest to the owner's pending balance. The same for everyone: there is no free first-transactions period.
     // The Stripe processing fee (~2.9% + $0.30) is absorbed by the platform from its 5% cut,
     // so it is never deducted from the owner's share.
     if (rentalAmount && rentalAmount > 0) {
       const actualRentalAmount = rentalAmount;
-      // Check renter's subscription tier — Pro gets the reduced 4% platform fee
+      // Check renter's subscription tier — Pro gets the reduced platform fee
       const [renterSubRecord] = await tx
         .select({ subscriptionTier: users.subscriptionTier })
         .from(users)
         .where(eq(users.id, request.item_requests.requesterId))
         .limit(1);
       const renterTier = (renterSubRecord as any)?.subscriptionTier || 'free';
-      const commissionRate = renterTier === 'pro' ? 0.04 : 0.05;
+      const commissionRate = rentalPlatformFeeRate(renterTier);
 
       const actualPlatformFee = parseFloat((actualRentalAmount * commissionRate).toFixed(2));
       const netAmount = parseFloat((actualRentalAmount - actualPlatformFee).toFixed(2));
 
-      console.log(`💰 Platform fee $${actualPlatformFee.toFixed(2)} (${renterTier === 'pro' ? '4% Pro rate' : '5% standard'}) — owner receives $${netAmount.toFixed(2)}`);
+      console.log(`💰 Platform fee $${actualPlatformFee.toFixed(2)} (${(commissionRate * 100).toFixed(0)}%) — owner receives $${netAmount.toFixed(2)}`);
 
       // Create held payout record for the owner
       await tx.insert(rentalPayouts).values({
@@ -7282,7 +7283,7 @@ Respond with ONLY the category name, nothing else.`
     }
 
     // Handle commission for rental transactions
-    // NOTE: the platform commission (5%, 4% for Pro) is taken from the owner's earnings at payment time and again recorded at return,
+    // NOTE: the platform commission (none until June 1, 2027, then 5%, 4% for Pro) is taken from the owner's earnings at payment time and again recorded at return,
     // the same for everyone. No ShareCoin deduction is made here.
     if (status === "ACCEPTED" && request.item_requests.requestType === "RENT") {
       console.log(`ℹ️ Rental accepted — the platform commission is applied at the payment step`);
@@ -12892,23 +12893,25 @@ Respond with ONLY the category name, nothing else.`
         return res.status(400).json({ error: "Rental already marked as returned" });
       }
 
-      // Platform commission: 5%, or 4% for a Pro renter, the same for everyone (no free period).
+      // Platform commission (platform-fee.ts): none until June 1, 2027, then 5%, or 4% for a Pro renter, the same for everyone.
       const rentalPrice = parseFloat(rental.items.dollarsPrice || "0");
-      // Check renter's subscription tier — Pro pays the reduced 4% platform commission
+      // Check renter's subscription tier — Pro pays the reduced platform commission
       const [returnRenterSub] = await db
         .select({ subscriptionTier: users.subscriptionTier })
         .from(users)
         .where(eq(users.id, rental.item_requests.requesterId))
         .limit(1);
       const returnRenterTier = (returnRenterSub as any)?.subscriptionTier || 'free';
-      const returnCommissionRate = returnRenterTier === 'pro' ? 0.04 : 0.05;
+      const returnCommissionRate = rentalPlatformFeeRate(returnRenterTier, currentTime());
 
       const rawCommissionDetails = calculateCommission(rentalPrice, 'RENTAL', false);
       const proAdjustedCommission = returnRenterTier === 'pro'
         ? { ...rawCommissionDetails, commissionAmount: parseFloat((rentalPrice * 0.04).toFixed(2)), platformAmount: parseFloat((rentalPrice * 0.04).toFixed(2)) }
         : rawCommissionDetails;
-      const commissionDetails = proAdjustedCommission;
-      if (returnRenterTier === 'pro') {
+      const commissionDetails = returnCommissionRate === 0
+        ? { ...rawCommissionDetails, commissionAmount: 0, platformAmount: 0 }
+        : proAdjustedCommission;
+      if (returnCommissionRate > 0 && returnRenterTier === 'pro') {
         console.log(`💎 Pro rate applied at return — ${(returnCommissionRate * 100).toFixed(0)}% commission`);
       }
 

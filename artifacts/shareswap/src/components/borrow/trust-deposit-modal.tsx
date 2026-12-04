@@ -7,7 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { Lock, Loader2, MessageCircle, Coins } from "lucide-react";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
-import { borrowDepositMode, borrowRuleDays, usePricingBands } from "@/lib/pricing-bands";
+import { borrowDepositFee, borrowDepositMode, borrowRuleDays, usePricingBands } from "@/lib/pricing-bands";
 import { format } from "date-fns";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { getStripePromise } from "@/lib/stripe-client";
@@ -113,6 +113,11 @@ export function TrustDepositModal({
   const depositAmount = depositCalc?.finalDeposit ?? 0;
   // A borrow of 5 days or more (the accepted dates) takes its deposit as a refundable charge, not a hold: say so before the borrower taps.
   const isCharge = !isRental && borrowDepositMode(bands, borrowRuleDays(request.startDate, request.endDate)) === "refundable_charge";
+  // The one button carries the fee with the deposit: "Authorize $50 Deposit Hold", or for a charge "Pay $1.50 fee + Place $50 deposit" A hold has no fee; a charge always does.
+  const processingFee = isCharge ? borrowDepositFee(bands, depositAmount, borrowRuleDays(request.startDate, request.endDate)) : null;
+  const buttonLabel = !isCharge
+    ? `Authorize ${formatMoney(depositAmount)} Deposit Hold`
+    : processingFee ? `Pay ${formatMoney(processingFee)} fee + Place ${formatMoney(depositAmount)} deposit` : `Place ${formatMoney(depositAmount)} deposit`;
 
   const payDepositMutation = useMutation({
     mutationFn: async () => {
@@ -340,7 +345,7 @@ export function TrustDepositModal({
                   Processing…
                 </>
               ) : (
-                isCharge ? "Review refundable deposit" : `Place ${formatMoney(depositAmount)} hold`
+                buttonLabel
               )}
             </Button>
 

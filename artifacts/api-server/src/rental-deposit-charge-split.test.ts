@@ -608,6 +608,27 @@ test("a held deposit: the fee is on the rental alone, charged once with the rent
   }
 });
 
+test("the platform fee on a rental is 5%, or 4% for a Pro renter, taken from the owner's earnings: the renter's charge is the listed price", async () => {
+  for (const [tier, rate] of [["free", 0.05], ["pro", 0.04]] as const) {
+    const { requestId, renterId } = await makeAcceptedRequest();
+    try {
+      await db.update(users).set({ subscriptionTier: tier }).where(eq(users.id, renterId));
+      const fakeStripe = createFakeStripe();
+      const hold = await createRentalPaymentHold({ requestId, userId: renterId, confirmIfSaved: true, stripeClient: fakeStripe as any });
+      assert.equal(hold.status, 200);
+      const confirmed = await confirmRentalDeposit({ requestId, userId: renterId, paymentIntentId: hold.body.paymentIntentId, stripeClient: fakeStripe as any });
+      assert.equal(confirmed.status, 200);
+      const [payout] = await db.select().from(rentalPayouts).where(eq(rentalPayouts.requestId, requestId));
+      const platformFee = Math.round(20 * rate * 100) / 100;
+      assert.equal(Number(payout.rentalAmount), 20, `${tier}: the renter's rental charge is the listed price`);
+      assert.equal(Number(payout.platformFee), platformFee, `${tier}: ${rate * 100}% platform fee, with no free first transactions`);
+      assert.equal(Number(payout.netAmount), Math.round((20 - platformFee) * 100) / 100, `${tier}: the owner gets the rental less the platform fee`);
+    } finally {
+      await cleanupRequest(requestId, renterId);
+    }
+  }
+});
+
 test("a deposit that must be charged: the consent states the fee on rental + deposit, and rental + deposit + one fee are ONE card payment", async () => {
   const { requestId, renterId } = await makeAcceptedRequest();
   try {
@@ -646,7 +667,10 @@ test("a deposit that must be charged: the consent states the fee on rental + dep
     assert.equal(payouts[0].stripePaymentIntentId, stored.depositPaymentIntentId);
     assert.equal(Number(payouts[0].rentalAmount), rental);
     assert.equal(Number(payouts[0].amount), rental, "the owner's payout is the rental only: never the deposit or the fee");
-    assert.equal(Number(payouts[0].netAmount), rental, "free-commission period: the owner receives the whole rental");
+    // The platform keeps 5% of the rental (4% for a Pro renter), the same for everyone: no free first transactions.
+    const commission = Math.round(rental * 0.05 * 100) / 100;
+    assert.equal(Number(payouts[0].platformFee), commission, "a first-time renter pays the same 5% platform fee");
+    assert.equal(Number(payouts[0].netAmount), Math.round((rental - commission) * 100) / 100, "the owner receives the rental less the platform fee");
     assert.equal(payouts[0].status, "held");
     assert.equal(stored.depositMode, "refundable_charge");
   } finally {

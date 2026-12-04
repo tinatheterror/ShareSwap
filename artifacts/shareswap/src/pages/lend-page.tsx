@@ -2383,7 +2383,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                     <div className="mt-2 pt-2 border-t border-emerald-100 space-y-1">
                                       <div className="flex justify-between text-xs">
                                         <span className="text-gray-600">Platform fee</span>
-                                        <span className="font-medium text-emerald-600">0% for 2026</span>
+                                        <span className="font-medium text-emerald-600">5% (4% with Pro)</span>
                                       </div>
                                       {[...(bands?.rentalDiscounts ?? [])].reverse().map((discount) => (
                                         <div key={discount.minDays} className="flex justify-between text-xs">

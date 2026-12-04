@@ -1046,22 +1046,14 @@ function depositReleasedMessage(args: { senderId: number; receiverId: number; re
   };
 }
 
-/** A borrower's first completed transactions carry no platform fee. */
-const FREE_FEE_TRANSACTIONS = 3;
-async function isPlatformFeeWaived(userId: number): Promise<boolean> {
-  const [{ count }] = await db.select({ count: sql<number>`COUNT(*)` }).from(itemRequests)
-    .where(and(eq(itemRequests.requesterId, userId), inArray(itemRequests.status, ["ACTIVE", "RETURNED", "COMPLETED"])));
-  return Number(count) < FREE_FEE_TRANSACTIONS;
-}
-
 /**
- * The processing fee a borrower pays on a refundable-charge deposit: Stripe's cost plus the markup (deposit-bands.ts), waived for a
- * borrower's first completed transactions. A held deposit has no fee. `amount` is what is charged, 0 when waived.
+ * The processing fee a borrower pays on a refundable-charge deposit: Stripe's cost plus the markup (deposit-bands.ts). A held deposit has
+ * no fee and a charged one always does: it is never waived, whatever the borrower's history, and it follows the FINAL dates (a counter
+ * that lengthens a borrow into a charge carries the fee). `waived` stays in the answer, always false, for the apps that read it.
  */
-async function borrowProcessingFee(userId: number, depositAmount: number, mode: DepositMode): Promise<{ standard: number; waived: boolean; amount: number }> {
+function borrowProcessingFee(depositAmount: number, mode: DepositMode): { standard: number; waived: boolean; amount: number } {
   const standard = depositProcessingFee(depositAmount, mode);
-  const waived = standard > 0 && (await isPlatformFeeWaived(userId));
-  return { standard, waived, amount: waived ? 0 : standard };
+  return { standard, waived: false, amount: standard };
 }
 
 /** A rental's processing fee when its deposit becomes a refundable charge: on the rental plus the deposit, charged with the rental payment (never waived). */
@@ -1407,7 +1399,7 @@ export async function confirmRefundableDeposit({
     const chargeCurrency = currencyForNewCharge(request);
     // A borrow's deposit is charged together with its processing fee, as ONE payment (one Stripe fixed fee); only the deposit is refunded
     // later (deposit-charge.ts). The fee is the server's: nothing for a waived borrower, and a rental's fee is charged with its rental.
-    const borrowFee = request.requestType === "BORROW" ? await borrowProcessingFee(userId, pricing.depositAmount, "refundable_charge") : null;
+    const borrowFee = request.requestType === "BORROW" ? borrowProcessingFee(pricing.depositAmount, "refundable_charge") : null;
     // A rental whose deposit is charged takes rental + deposit + processing fee as ONE payment, like a borrow's deposit + fee; only the
     // deposit is refunded after a safe return (deposit-charge.ts), and the owner's held rental payout points at this same payment.
     const rentalPricing = request.requestType === "RENT" ? (pricing as { rentalAmount: number; processingFeeCharged: number }) : null;
@@ -1689,20 +1681,13 @@ export async function confirmRentalDeposit({
     }
 
     // Create escrow record for rental earnings (held until return confirmed).
-    // Commission split: 5% to platform Stripe account, 95% to owner pending balance.
-    // First 3 transactions per requester are free — owner receives 100%.
+    // Commission split: 5% to the platform (4% when the renter is Pro), the rest to the owner's pending balance. The same for everyone:
+    // there is no free period.
     // The Stripe processing fee (~2.9% + $0.30) is absorbed by the platform from its 5% cut,
     // so it is never deducted from the owner's share.
     if (rentalAmount && rentalAmount > 0) {
       const actualRentalAmount = rentalAmount;
-      const [{ count: rentalTxCount }] = await tx
-        .select({ count: sql<number>`COUNT(*)` })
-        .from(itemRequests)
-        .where(and(
-          eq(itemRequests.requesterId, request.item_requests.requesterId),
-          inArray(itemRequests.status, ["ACTIVE", "RETURNED", "COMPLETED"]),
-        ));
-      // Check renter's subscription tier — Pro gets reduced 2% platform fee
+      // Check renter's subscription tier — Pro gets the reduced 4% platform fee
       const [renterSubRecord] = await tx
         .select({ subscriptionTier: users.subscriptionTier })
         .from(users)
@@ -1711,17 +1696,10 @@ export async function confirmRentalDeposit({
       const renterTier = (renterSubRecord as any)?.subscriptionTier || 'free';
       const commissionRate = renterTier === 'pro' ? 0.04 : 0.05;
 
-      const freeCommissionPeriod = Number(rentalTxCount) < 3;
-      const actualPlatformFee = freeCommissionPeriod
-        ? 0                                    // free period — no platform cut
-        : parseFloat((actualRentalAmount * commissionRate).toFixed(2));
+      const actualPlatformFee = parseFloat((actualRentalAmount * commissionRate).toFixed(2));
       const netAmount = parseFloat((actualRentalAmount - actualPlatformFee).toFixed(2));
 
-      if (freeCommissionPeriod) {
-        console.log(`🎉 Platform fee waived (first 3 transactions free) — owner receives full $${netAmount.toFixed(2)}`);
-      } else {
-        console.log(`💰 Platform fee $${actualPlatformFee.toFixed(2)} (${renterTier === 'pro' ? '4% Pro rate' : '5% standard'}) — owner receives $${netAmount.toFixed(2)}`);
-      }
+      console.log(`💰 Platform fee $${actualPlatformFee.toFixed(2)} (${renterTier === 'pro' ? '4% Pro rate' : '5% standard'}) — owner receives $${netAmount.toFixed(2)}`);
 
       // Create held payout record for the owner
       await tx.insert(rentalPayouts).values({
@@ -7304,11 +7282,10 @@ Respond with ONLY the category name, nothing else.`
     }
 
     // Handle commission for rental transactions
-    // NOTE: Platform commission is FREE for the first 3 transactions per requester.
-    // Standard rates apply after that. No ShareCoin deduction is made here.
+    // NOTE: the platform commission (5%, 4% for Pro) is taken from the owner's earnings at payment time and again recorded at return,
+    // the same for everyone. No ShareCoin deduction is made here.
     if (status === "ACCEPTED" && request.item_requests.requestType === "RENT") {
-      // Logging only — actual fee waiver is enforced at payment time
-      console.log(`ℹ️ Rental accepted — fee waiver status checked at payment step`);
+      console.log(`ℹ️ Rental accepted — the platform commission is applied at the payment step`);
     }
 
     // Notify the requester that their request was accepted or declined
@@ -8088,7 +8065,7 @@ Respond with ONLY the category name, nothing else.`
         const longBorrow = borrowDepositMode(borrowDays(row.request.startDate, row.request.endDate)) === "refundable_charge";
         if (longBorrow || (protectionEnd && protectionEnd.getTime() > Date.now() + PRECHECK_AUTHORIZATION_WINDOW_HOURS * 3600000)) {
           await tx.update(itemRequests).set({ depositMode: "refundable_charge", depositSelectionState: "consent_required", depositSelectionReason: longBorrow ? "borrow_exceeds_hold_length" : "request_exceeds_authorization_window", depositRequiredProtectionEnd: protectionEnd }).where(eq(itemRequests.id, requestId));
-          return { status: 409, body: refundableConsentBody(requestId, calculation.amount, protectionEnd, longBorrow ? "borrow_exceeds_hold_length" : "request_exceeds_authorization_window", "borrow", await borrowProcessingFee(req.user.id, calculation.amount, "refundable_charge")) };
+          return { status: 409, body: refundableConsentBody(requestId, calculation.amount, protectionEnd, longBorrow ? "borrow_exceeds_hold_length" : "request_exceeds_authorization_window", "borrow", borrowProcessingFee(calculation.amount, "refundable_charge")) };
         }
         // The borrower's ShareCoins must be reserved for this borrow before a card is touched (normally done at accept).
         {
@@ -8142,7 +8119,7 @@ Respond with ONLY the category name, nothing else.`
         if (paymentIntent.status !== "requires_capture" || !captureBefore || (protectionEnd && captureBefore < protectionEnd)) {
           if (paymentIntent.status === "requires_capture") await dealStripe.paymentIntents.cancel(paymentIntent.id);
           await tx.update(itemRequests).set({ depositMode: "refundable_charge", depositSelectionState: "consent_required", depositSelectionReason: "authorization_window_insufficient", depositRequiredProtectionEnd: protectionEnd }).where(eq(itemRequests.id, requestId));
-          return { status: 409, body: refundableConsentBody(requestId, calculation.amount, protectionEnd, "authorization_window_insufficient", "borrow", await borrowProcessingFee(req.user.id, calculation.amount, "refundable_charge")) };
+          return { status: 409, body: refundableConsentBody(requestId, calculation.amount, protectionEnd, "authorization_window_insufficient", "borrow", borrowProcessingFee(calculation.amount, "refundable_charge")) };
         }
         await tx.update(itemRequests).set({ depositHoldAttemptId: paymentIntent.id, depositMode: "authorization", depositSelectionState: "hold_attempted", depositSelectionReason: null, depositRequiredProtectionEnd: protectionEnd }).where(eq(itemRequests.id, requestId));
         return { status: 200, body: { paymentIntentId: paymentIntent.id, depositAmount: calculation.amount, baseDepositAmount: calculation.base, discountPercentage: calculation.discount, trustScore: calculation.trust, depositMode: "authorization", captureBefore: captureBefore.toISOString() } };
@@ -8166,20 +8143,6 @@ Respond with ONLY the category name, nothing else.`
       if (feeRequest?.requestType === "BORROW") return res.json({ chargeId: null, amount: 0, waived: false, notRequired: true });
       if (!platformFeeAmount || platformFeeAmount <= 0) {
         return res.status(400).json({ error: "Invalid platform fee amount" });
-      }
-
-      // Platform fee waived for first 3 completed transactions per user
-      const FREE_TRANSACTIONS = 3;
-      const [{ count: txCount }] = await db
-        .select({ count: sql<number>`COUNT(*)` })
-        .from(itemRequests)
-        .where(and(
-          eq(itemRequests.requesterId, req.user.id),
-          inArray(itemRequests.status, ["ACTIVE", "RETURNED", "COMPLETED"]),
-        ));
-      if (Number(txCount) < FREE_TRANSACTIONS) {
-        console.log(`🎉 Platform fee waived (${Number(txCount) + 1}/3 free transactions) for request #${requestId}`);
-        return res.json({ chargeId: null, amount: 0, waived: true });
       }
 
       const [userRecord] = await db
@@ -8748,7 +8711,7 @@ Respond with ONLY the category name, nothing else.`
         const protectionEnd = requiredDepositProtectionEnd(request.item_requests.endDate);
         if (!depositAuthorizationExpiresAt || (protectionEnd && depositAuthorizationExpiresAt < protectionEnd)) {
           await stripe.paymentIntents.cancel(paymentIntentId);
-          return res.status(409).json(refundableConsentBody(requestId, borrowCalculation?.amount ?? Number(depositAmount), protectionEnd, "authorization_window_insufficient", "borrow", await borrowProcessingFee(req.user.id, borrowCalculation?.amount ?? Number(depositAmount), "refundable_charge")));
+          return res.status(409).json(refundableConsentBody(requestId, borrowCalculation?.amount ?? Number(depositAmount), protectionEnd, "authorization_window_insufficient", "borrow", borrowProcessingFee(borrowCalculation?.amount ?? Number(depositAmount), "refundable_charge")));
         }
       }
 
@@ -11651,34 +11614,7 @@ Respond with ONLY the category name, nothing else.`
     }
   });
 
-  // Fee waiver status: first 3 completed transactions are free, then standard fees apply
-  app.get("/api/user/fee-waiver-status", async (req, res) => {
-    if (!req.isAuthenticated()) return res.sendStatus(401);
-    try {
-      const [{ count }] = await db
-        .select({ count: sql<number>`COUNT(*)` })
-        .from(itemRequests)
-        .where(
-          and(
-            eq(itemRequests.requesterId, req.user.id),
-            inArray(itemRequests.status, ["ACTIVE", "RETURNED", "COMPLETED"]),
-          ),
-        );
-      const completedCount = Number(count);
-      const FREE_TRANSACTIONS = 3;
-      const feeWaived = completedCount < FREE_TRANSACTIONS;
-      res.json({
-        completedCount,
-        feeWaived,
-        remainingFree: Math.max(0, FREE_TRANSACTIONS - completedCount),
-        totalFree: FREE_TRANSACTIONS,
-      });
-    } catch (error: any) {
-      res.status(500).json({ error: "Failed to fetch fee waiver status" });
-    }
-  });
-
-  // Get user stats for achievements page
+    // Get user stats for achievements page
   app.get("/api/user-stats", async (req, res) => {
     if (!req.isAuthenticated()) {
       return res.sendStatus(401);
@@ -12956,17 +12892,9 @@ Respond with ONLY the category name, nothing else.`
         return res.status(400).json({ error: "Rental already marked as returned" });
       }
 
-      // Platform commission is FREE for first 3 transactions; standard rates apply after that.
-      // Use $0 commission for the free period so no charges are recorded or deducted.
+      // Platform commission: 5%, or 4% for a Pro renter, the same for everyone (no free period).
       const rentalPrice = parseFloat(rental.items.dollarsPrice || "0");
-      const [{ count: returnTxCount }] = await db
-        .select({ count: sql<number>`COUNT(*)` })
-        .from(itemRequests)
-        .where(and(
-          eq(itemRequests.requesterId, rental.item_requests.requesterId),
-          inArray(itemRequests.status, ["ACTIVE", "RETURNED", "COMPLETED"]),
-        ));
-      // Check renter's subscription tier — Pro pays reduced 2% platform commission
+      // Check renter's subscription tier — Pro pays the reduced 4% platform commission
       const [returnRenterSub] = await db
         .select({ subscriptionTier: users.subscriptionTier })
         .from(users)
@@ -12975,17 +12903,12 @@ Respond with ONLY the category name, nothing else.`
       const returnRenterTier = (returnRenterSub as any)?.subscriptionTier || 'free';
       const returnCommissionRate = returnRenterTier === 'pro' ? 0.04 : 0.05;
 
-      const freeCommissionPeriod = Number(returnTxCount) < 3;
       const rawCommissionDetails = calculateCommission(rentalPrice, 'RENTAL', false);
       const proAdjustedCommission = returnRenterTier === 'pro'
         ? { ...rawCommissionDetails, commissionAmount: parseFloat((rentalPrice * 0.04).toFixed(2)), platformAmount: parseFloat((rentalPrice * 0.04).toFixed(2)) }
         : rawCommissionDetails;
-      const commissionDetails = freeCommissionPeriod
-        ? { ...rawCommissionDetails, commissionAmount: 0, platformAmount: 0, shareCoinsFromReward: rawCommissionDetails.shareCoinsFromReward }
-        : proAdjustedCommission;
-      if (freeCommissionPeriod) {
-        console.log(`🎉 Platform commission waived at return — first 3 transactions free`);
-      } else if (returnRenterTier === 'pro') {
+      const commissionDetails = proAdjustedCommission;
+      if (returnRenterTier === 'pro') {
         console.log(`💎 Pro rate applied at return — ${(returnCommissionRate * 100).toFixed(0)}% commission`);
       }
 

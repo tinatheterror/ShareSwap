@@ -43,7 +43,7 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
     expect(screen.queryByText(/Platform fee/)).toBeNull();
     expect(screen.queryByText(/free/i)).toBeNull();
     const button = screen.getByTestId("button-authorize-deposit");
-    expect(button).toHaveTextContent("Place $60 hold");
+    expect(button).toHaveTextContent("Authorize $60 Deposit Hold");
     expect(button.textContent).not.toMatch(/\+|Pay /);
     fireEvent.click(button);
     await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledTimes(2));
@@ -89,13 +89,14 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
   it("a 5-day or longer borrow (Dec 3-8) shows a refundable charge, not a hold", () => {
     renderModal({ startDate: "2026-12-03", endDate: "2026-12-08" });
     expect(screen.getAllByText(/refundable charge/).length).toBeGreaterThan(0);
-    expect(screen.getByTestId("button-authorize-deposit").textContent).toBe("Review refundable deposit");
+    expect(screen.getByTestId("button-authorize-deposit").textContent).toMatch(/^Pay \$\d+(\.\d\d)? fee \+ Place \$60 deposit$/);
     expect(screen.queryByText(/deposit hold, not a charge/)).toBeNull();
   });
 
   it("a borrow of up to 4 days still shows a hold", () => {
     renderModal({ startDate: "2026-12-03", endDate: "2026-12-06" });
-    expect(screen.getByTestId("button-authorize-deposit").textContent).toMatch(/^Place .* hold$/);
+    expect(screen.getByTestId("button-authorize-deposit").textContent).toBe("Authorize $60 Deposit Hold");
     expect(screen.getByText(/deposit hold, not a charge/)).toBeTruthy();
   });
+
 });

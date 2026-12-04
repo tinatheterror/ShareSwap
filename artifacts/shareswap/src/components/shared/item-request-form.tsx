@@ -113,13 +113,6 @@ export function ItemRequestForm({
     queryKey: ["/api/user"],
   });
 
-  const { data: feeWaiverData } = useQuery<{
-    feeWaived: boolean;
-    completedCount: number;
-    remainingFree: number;
-    totalFree: number;
-  }>({ queryKey: ["/api/user/fee-waiver-status"] });
-
   const form = useForm<z.input<typeof formSchema>, unknown, z.output<typeof formSchema>>({
     resolver: zodResolver(formSchema),
     defaultValues: {
@@ -831,13 +824,6 @@ export function ItemRequestForm({
                               {feeMode !== "refundable_charge" ? (
                                 <p className={`text-xs mt-0.5 ${depositValue === "in_app" ? "text-white/80" : "text-gray-500"}`}>
                                   No processing fee
-                                </p>
-                              ) : feeWaiverData?.feeWaived ? (
-                                <p className={`text-xs mt-0.5 ${depositValue === "in_app" ? "text-white/80" : "text-gray-500"}`}>
-                                  First 3 transactions free!{" "}
-                                  <span className={`line-through ${depositValue === "in_app" ? "text-white/50" : "text-gray-400"}`}>
-                                    ${processingFee}
-                                  </span>
                                 </p>
                               ) : (
                                 <p className={`text-xs mt-0.5 ${depositValue === "in_app" ? "text-white/80" : "text-gray-500"}`}>

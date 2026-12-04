@@ -293,7 +293,7 @@ const FAQS: { section: string; items: Faq[] }[] = [
         { t: "bullets", items: ["Renter pays the rental fee upfront; the security deposit is a hold, not a charge", "The rental payment is held until the rental is complete; the deposit hold is released after a normal return", "After the item is safely returned and confirmed, your earnings are released", "Earnings appear in your balance (Settings → My Balance)"] },
         { t: "h", text: "To cash out:" },
         { t: "bullets", items: ["Go to Settings → My Balance", "Tap \"Cash Out\" when you have $10 or more", "Funds will be deposited to your bank within 2-3 business days"] },
-        { t: "i", text: "A 3% payment processing fee is deducted from earnings. Platform fee is 0% for 2026." },
+        { t: "i", text: "Your earnings are the rental price less the 5% platform fee (4% when the renter has Pro)." },
       ] },
       { q: "Item Exchange Options", blocks: [
         { t: "p", text: "You have two options:" },
@@ -569,7 +569,7 @@ export default function HelpScreen() {
             </Text>
             {[
               ["Suggested Pricing", "Rental rates and security deposits are suggested based on item category, but owners can adjust them."],
-              ["Platform Fees", "First 3 transactions free, then standard rates apply. Only 3% payment processing."],
+              ["Platform Fees", "Rentals have a 5% platform fee (4% with Pro), taken from the owner's earnings; the renter pays the listed price. Deposit holds (borrows under 5 days) have no processing fee. Refundable deposits (borrows of 5 days or more) and rentals show a processing fee before you pay."],
               ["Security Deposits", "Rental deposits are cash-based and returned when the item is returned in good condition."],
             ].map(([t, d]) => (
               <View key={t} style={{ marginBottom: 10 }}>

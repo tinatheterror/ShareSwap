@@ -26,9 +26,9 @@ import { Shield, Lock, Coins, CheckCircle } from "lucide-react-native";
 import { useColors } from "@/hooks/useColors";
 import { apiPost } from "@/lib/api";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
-import { usePricingBands, borrowDepositMode, borrowRuleDays } from "@/lib/pricing-bands";
+import { usePricingBands, borrowDepositFee, borrowDepositMode, borrowRuleDays } from "@/lib/pricing-bands";
 import { paymentErrorMessage } from "@/lib/payment-error";
-import { holdTitle, holdPendingNote, holdReleaseExplainer, holdPlacedMessage, HOLD_COVERAGE_NOTE, DEPOSIT_HOLD_FAILURE_NOTE, REFUNDABLE_CHARGE_NOTE } from "@/lib/depositCopy";
+import { holdTitle, holdPendingNote, holdReleaseExplainer, holdPlacedMessage, HOLD_COVERAGE_NOTE, DEPOSIT_HOLD_FAILURE_NOTE, REFUNDABLE_CHARGE_NOTE, formatMoney } from "@/lib/depositCopy";
 
 const PRIMARY = "#0d9488";
 
@@ -126,6 +126,11 @@ export function PayDepositSheet({
   const shareCoins = computeShareCoins(startDate, endDate, item.shareCoinPrice ?? 5);
   // Five days or more (the accepted dates) takes the deposit as a refundable charge, not a hold: say so before the borrower taps, as the server will.
   const isCharge = borrowDepositMode(bands, borrowRuleDays(startDate, endDate)) === "refundable_charge";
+  // The one button carries the fee with the deposit: "Authorize $50 Deposit Hold", or for a charge "Pay $1.50 fee + Place $50 deposit". A hold has no fee; a charge always does.
+  const processingFee = isCharge ? borrowDepositFee(bands, depositAmount, borrowRuleDays(startDate, endDate)) : null;
+  const buttonLabel = !isCharge
+    ? `Authorize ${formatMoney(depositAmount)} Deposit Hold`
+    : processingFee ? `Pay ${formatMoney(processingFee)} fee + Place ${formatMoney(depositAmount)} deposit` : `Place ${formatMoney(depositAmount)} deposit`;
 
   // ── Pay handler ──────────────────────────────────────────────────────────────
 
@@ -399,7 +404,7 @@ export function PayDepositSheet({
                   <>
                     <Lock size={16} color="#fff" strokeWidth={2} style={{ marginRight: 6 }} />
                     <Text style={s.primaryBtnText}>
-                      {isCharge ? "Review refundable deposit" : `Place ${holdTitle(depositAmount.toFixed(2))}`}
+                      {buttonLabel}
                     </Text>
                   </>
                 )}

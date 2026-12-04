@@ -292,7 +292,6 @@ test("refundable deposit: CAD for a new request, USD when a USD hold attempt alr
 
 test("a borrow's refundable deposit is charged WITH its processing fee as one payment (one Stripe fixed fee)", async () => {
   const borrower = await newBorrower("fee-one-payment");
-  for (let i = 0; i < 3; i++) await newRequest(borrower.id, { requestType: "BORROW", status: "COMPLETED" }); // past the fee-free transactions
   const request = await newRequest(borrower.id, { requestType: "BORROW", depositMode: "refundable_charge", depositSelectionState: "consent_required" });
   const stripe = fakeStripe();
   const result = await confirmRefundableDeposit({ requestId: request.id, userId: borrower.id, stripeClient: stripe as any });
@@ -317,20 +316,22 @@ test("a borrow's refundable deposit is charged WITH its processing fee as one pa
   assert.equal(saved.depositPaymentIntentId, stripe.calls.create.length ? Array.from(stripe.store.keys())[0] : null);
 });
 
-test("a borrower still in their fee-free transactions is charged the deposit alone", async () => {
-  const borrower = await newBorrower("fee-waived");
+test("a first-time borrower pays the processing fee too: it is never waived", async () => {
+  const borrower = await newBorrower("fee-never-waived");
   const request = await newRequest(borrower.id, { requestType: "BORROW", depositMode: "refundable_charge", depositSelectionState: "consent_required" });
   const stripe = fakeStripe();
   const result = await confirmRefundableDeposit({ requestId: request.id, userId: borrower.id, stripeClient: stripe as any });
   assert.equal(result.status, 200, JSON.stringify(result.body));
+  const deposit = Number(result.body.depositAmount);
+  const fee = depositProcessingFee(deposit, "refundable_charge");
+  assert.ok(fee > 0);
   assert.equal(stripe.calls.create.length, 1);
-  assert.equal(stripe.calls.create[0].params.amount, Math.round(Number(result.body.depositAmount) * 100));
-  assert.equal(stripe.calls.create[0].params.metadata.processingFee, "0");
+  assert.equal(stripe.calls.create[0].params.amount, Math.round(deposit * 100) + Math.round(fee * 100));
+  assert.equal(stripe.calls.create[0].params.metadata.processingFee, String(fee));
 });
 
 test("a failed payment charges nothing and leaves the request as it was", async () => {
   const borrower = await newBorrower("fee-declined");
-  for (let i = 0; i < 3; i++) await newRequest(borrower.id, { requestType: "BORROW", status: "COMPLETED" });
   const request = await newRequest(borrower.id, { requestType: "BORROW", depositMode: "refundable_charge", depositSelectionState: "consent_required" });
   const stripe = fakeStripe();
   const create = stripe.paymentIntents.create;
@@ -388,9 +389,6 @@ async function startRoutes() {
 test("borrow deposit hold and platform fee: CAD for a new request, USD for a USD request in progress", async () => {
   await startRoutes();
   try {
-    // Three completed transactions so the platform fee is not waived.
-    for (let i = 0; i < 3; i++) await newRequest(routeUser.id, { requestType: "BORROW", status: "COMPLETED" });
-
     const fresh = await newRequest(routeUser.id, { requestType: "BORROW", endDate: new Date(Date.now() + 25 * 3_600_000) });
     const hold = await call("/api/stripe/create-deposit-hold", { method: "POST", body: JSON.stringify({ requestId: fresh.id }) });
     assert.equal(hold.status, 200, await hold.clone().text());
@@ -421,8 +419,7 @@ test("borrow deposit hold and platform fee: CAD for a new request, USD for a USD
 test("borrows of 1-4 days are held, 5 days or more are charged (consent first, with the fee shown), and the app never sets the fee", async () => {
   await startRoutes();
   try {
-    for (let i = 0; i < 3; i++) await newRequest(routeUser.id, { requestType: "BORROW", status: "COMPLETED" }); // past the fee-free transactions
-    const start = new Date(Date.now() + 3_600_000);
+      const start = new Date(Date.now() + 3_600_000);
     const days = (n: number) => new Date(start.getTime() + (n - 1) * 86_400_000);
 
     for (const n of [1, 2, 4]) {

@@ -64,9 +64,9 @@ test("a held deposit shows no fee, places only the hold and sends the server no 
   const text = json(tree);
   expect(text).not.toContain("Platform fee");
   expect(text).not.toContain("free");
-  expect(text).toContain("Place ");
+  expect(text).toContain("Authorize $60 Deposit Hold");
   expect(text).not.toContain("Pay ");
-  await press(tree, hasText("Place "));
+  await press(tree, hasText("Authorize "));
   const paths = jest.mocked(apiPost).mock.calls.map(([path]) => path);
   expect(paths).toEqual(["/api/stripe/create-deposit-hold", "/api/requests/42/pay-deposit"]);
   const body = jest.mocked(apiPost).mock.calls[1][1] as Record<string, unknown>;
@@ -76,7 +76,7 @@ test("a held deposit shows no fee, places only the hold and sends the server no 
 test("a refundable charge shows the server's fee and the total charged now, then confirms", async () => {
   jest.mocked(apiPost).mockRejectedValueOnce(consentError(2.75)).mockResolvedValueOnce({ selectionState: "confirmed" } as never);
   const tree = renderSheet();
-  await press(tree, hasText("Place "));
+  await press(tree, hasText("Authorize "));
   expect(tree.root.findByProps({ testID: "refundable-processing-fee" }).props.children).toEqual(["$", "2.75"]);
   expect(tree.root.findByProps({ testID: "refundable-total" }).props.children).toEqual(["$", "62.75"]);
   expect(json(tree)).toContain("Borrows of 5 days or more use a refundable charge");
@@ -88,7 +88,7 @@ test("a refundable charge shows the server's fee and the total charged now, then
 test("a borrower whose fee is waived sees the deposit alone", async () => {
   jest.mocked(apiPost).mockRejectedValueOnce(consentError(0));
   const tree = renderSheet();
-  await press(tree, hasText("Place "));
+  await press(tree, hasText("Authorize "));
   expect(tree.root.findAllByProps({ testID: "refundable-processing-fee" })).toHaveLength(0);
   expect(json(tree)).not.toContain("Charged now");
 });
@@ -108,14 +108,21 @@ test("the deposit comes from the item's replacement value, not $0", () => {
 test("a 5-day or longer borrow (accepted dates Dec 3-8) shows a refundable charge, not a hold", () => {
   const text = json(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-08" }));
   expect(text).toContain("refundable charge");
-  expect(text).toContain("Review refundable deposit");
-  expect(text).not.toContain("Place ");
+  expect(text).toMatch(/Pay \$\d+(\.\d\d)? fee \+ Place \$60 deposit/);
+  expect(text).not.toContain("Authorize ");
   expect(text).not.toContain("deposit hold, not a charge");
 });
 
 test("a borrow of up to 4 days still shows a hold", () => {
   const text = json(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-06" }));
-  expect(text).toContain("Place ");
-  expect(text).toContain("deposit hold");
-  expect(text).not.toContain("Review refundable deposit");
+  expect(text).toContain("Authorize $60 Deposit Hold");
+  expect(text).not.toMatch(/fee \+ Place/);
+});
+
+test("a charge always carries the processing fee in its button, a hold never does: nothing is waived", () => {
+  const charge = json(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-08" }));
+  expect(charge).toMatch(/Pay \$\d+(\.\d\d)? fee \+ Place \$60 deposit/);
+  const hold = json(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-06" }));
+  expect(hold).toContain("Authorize $60 Deposit Hold");
+  expect(hold).not.toMatch(/fee \+ Place/);
 });

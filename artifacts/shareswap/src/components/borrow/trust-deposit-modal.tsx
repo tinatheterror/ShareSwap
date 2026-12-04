@@ -12,7 +12,7 @@ import { format } from "date-fns";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { getStripePromise } from "@/lib/stripe-client";
 import { paymentErrorMessage } from "@/lib/payment-error";
-import { HOLD_COVERAGE_NOTE, NOT_CHARGED_UNLESS_CLAIM, REFUNDABLE_CHARGE_NOTE, formatMoney, refundableChargeConsent, holdPendingNotice, holdReleaseExplainer, temporaryHoldLabel } from "@/lib/deposit-copy";
+import { HOLD_COVERAGE_NOTE, NOT_CHARGED_UNLESS_CLAIM, BORROW_CHARGE_CONFIRM_NOTE, REFUNDABLE_CHARGE_NOTE, formatMoney, refundableChargeConsent, holdPendingNotice, holdReleaseExplainer, temporaryHoldLabel } from "@/lib/deposit-copy";
 
 const stripePromise = getStripePromise();
 
@@ -332,7 +332,7 @@ export function TrustDepositModal({
             )}
 
             <div className="text-center text-xs text-blue-600 bg-blue-50 rounded-lg px-3 py-2 mb-3 space-y-1" data-testid="text-deposit-hold-explainer">
-              {isCharge ? <><p>{REFUNDABLE_CHARGE_NOTE}</p><p data-testid="text-refundable-consent">{refundableChargeConsent(!!processingFee)}</p></> : <>
+              {isCharge ? <><p>{BORROW_CHARGE_CONFIRM_NOTE}</p><p data-testid="text-refundable-consent">{refundableChargeConsent(!!processingFee)}</p></> : <>
                 <p><span className="font-medium">{holdPendingNotice(depositAmount)}</span></p>
                 <p>{holdReleaseExplainer(depositAmount)}</p>
                 <p className="text-blue-500">{HOLD_COVERAGE_NOTE}</p>

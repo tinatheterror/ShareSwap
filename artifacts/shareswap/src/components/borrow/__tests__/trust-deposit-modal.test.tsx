@@ -56,6 +56,9 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
   it("a refundable charge pays straight from the one sheet: consent wording on it, no second sheet", async () => {
     mocks.apiRequest.mockRejectedValueOnce(consentError(2.75)).mockResolvedValueOnce(ok({ selectionState: "confirmed", nextStep: "await_handoff" }));
     renderModal({ startDate: "2026-12-03", endDate: "2026-12-08" });
+    const note = screen.getByTestId("text-deposit-hold-explainer");
+    expect(note).toHaveTextContent("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.");
+    expect(note).not.toHaveTextContent("real, refundable charge");
     const consentText = screen.getByTestId("text-refundable-consent");
     expect(consentText).toHaveTextContent("Your trust deposit will be charged now and refunded after return.");
     expect(consentText).toHaveTextContent("only the trust deposit is refunded after return");

@@ -98,6 +98,10 @@ export function temporaryHoldLabel(amount: number | string | null | undefined, c
 export const HOLD_COVERAGE_NOTE =
   "The hold covers your scheduled return date plus one extra day for return processing.";
 
+/** The line on the confirm-your-borrow sheet for a refundable charge. */
+export const BORROW_CHARGE_CONFIRM_NOTE =
+  "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.";
+
 export const REFUNDABLE_CHARGE_NOTE =
   "This is a real, refundable charge (not a deposit hold). It is refunded after the item is returned safely unless a claim is opened.";
 

@@ -28,7 +28,7 @@ import { apiPost } from "@/lib/api";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
 import { usePricingBands, borrowDepositFee, borrowDepositMode, borrowRuleDays } from "@/lib/pricing-bands";
 import { paymentErrorMessage } from "@/lib/payment-error";
-import { holdTitle, holdPendingNote, holdReleaseExplainer, holdPlacedMessage, HOLD_COVERAGE_NOTE, DEPOSIT_HOLD_FAILURE_NOTE, REFUNDABLE_CHARGE_NOTE, refundableChargeConsent, formatMoney } from "@/lib/depositCopy";
+import { holdTitle, holdPendingNote, holdReleaseExplainer, holdPlacedMessage, HOLD_COVERAGE_NOTE, DEPOSIT_HOLD_FAILURE_NOTE, BORROW_CHARGE_CONFIRM_NOTE, refundableChargeConsent, formatMoney } from "@/lib/depositCopy";
 
 const PRIMARY = "#0d9488";
 
@@ -378,7 +378,7 @@ export function PayDepositSheet({
                   </View>
                 ) : null}
                 <Text style={[s.breakdownNote, { color: colors.mutedForeground }]}>
-                  {isCharge ? `${REFUNDABLE_CHARGE_NOTE} ${refundableChargeConsent(!!processingFee)}` : `${holdReleaseExplainer(depositAmount.toFixed(2))} ${HOLD_COVERAGE_NOTE}`}
+                  {isCharge ? `${BORROW_CHARGE_CONFIRM_NOTE} ${refundableChargeConsent(!!processingFee)}` : `${holdReleaseExplainer(depositAmount.toFixed(2))} ${HOLD_COVERAGE_NOTE}`}
                 </Text>
               </View>
 

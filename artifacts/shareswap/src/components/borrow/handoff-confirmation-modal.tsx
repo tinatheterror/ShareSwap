@@ -257,7 +257,7 @@ export function HandoffConfirmationModal({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-indigo-500" />
-            Ask {ownerName} for the handoff code
+            Ask for the handoff code
           </DialogTitle>
         </DialogHeader>
 

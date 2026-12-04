@@ -77,6 +77,8 @@ test("a refundable charge pays straight from the one sheet: the consent wording 
   jest.mocked(apiPost).mockRejectedValueOnce(consentError(2.75)).mockResolvedValueOnce({ selectionState: "confirmed" } as never);
   const tree = renderSheet({ startDate: "2026-12-03", endDate: "2026-12-08" });
   const before = json(tree);
+  expect(before).toContain("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.");
+  expect(before).not.toContain("real, refundable charge");
   expect(before).toContain("Your trust deposit will be charged now and refunded after return.");
   expect(before).toContain("only the trust deposit is refunded after return");
   expect(before).toContain("processing fee isn't refundable if you cancel");

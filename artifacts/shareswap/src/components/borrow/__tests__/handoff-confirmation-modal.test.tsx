@@ -41,7 +41,7 @@ describe("HandoffConfirmationModal (code-only)", () => {
   it("requester: asks the owner by name, says to check the item first, and offers no way to confirm without the code or report a problem", async () => {
     mockApi(state());
     open("borrower");
-    expect(await screen.findByText("Ask Olive for the handoff code")).toBeInTheDocument();
+    expect(await screen.findByText("Ask for the handoff code")).toBeInTheDocument();
     expect(screen.getByText("Only enter the code once you have the item.")).toBeInTheDocument();
     expect(screen.getByTestId("handoff-check-item-notice")).toHaveTextContent("Check the item carefully. Once you confirm, you accept it as-is.");
     expect(screen.queryByText(/Confirm without code/)).not.toBeInTheDocument();

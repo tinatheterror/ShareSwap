@@ -252,7 +252,7 @@ export function HandoffSheet({
         {/* Title row with key icon */}
         <View style={ss.titleRow}>
           <Text style={ss.keyIcon}>🔑</Text>
-          <Text style={[ss.title, { color: colors.foreground }]}>{`Ask ${ownerName} for the handoff code`}</Text>
+          <Text style={[ss.title, { color: colors.foreground }]}>{"Ask for the handoff code"}</Text>
         </View>
 
         <View testID="handoff-check-item-notice" style={[ss.warnBox, { backgroundColor: "#fffbeb", borderColor: "#fde68a" }]}>

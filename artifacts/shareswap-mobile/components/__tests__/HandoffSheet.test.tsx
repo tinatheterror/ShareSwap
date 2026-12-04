@@ -46,7 +46,7 @@ test("requester: asks the owner by name for the code, says to check the item fir
   mockApi(state());
   const tree = await render("borrower");
   const out = texts(tree);
-  expect(out).toContain("Ask Olive for the handoff code");
+  expect(out).toContain("Ask for the handoff code");
   expect(out).toContain("Only enter the code once you have the item.");
   expect(out).toContain("Check the item carefully. Once you confirm, you accept it as-is.");
   expect(tree.root.findAllByProps({ testID: "handoff-check-item-notice" }).length).toBeGreaterThan(0);

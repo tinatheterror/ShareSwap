@@ -275,5 +275,9 @@ export function depositNotificationKind(type: string): DepositNotifKind {
 }
 
 export const DEPOSIT_HOLD_FAILURE_NOTE = "No deposit hold was placed and your security deposit was not charged.";
+/** The line on the confirm-your-borrow sheet for a refundable charge. */
+export const BORROW_CHARGE_CONFIRM_NOTE =
+  "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.";
+
 export const REFUNDABLE_CHARGE_NOTE =
   "This is a real, refundable charge (not a deposit hold). It is refunded after the item is returned in good condition.";

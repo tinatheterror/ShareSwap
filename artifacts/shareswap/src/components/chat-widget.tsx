@@ -50,6 +50,7 @@ import { Label } from "@/components/ui/label";
 import { format } from "date-fns";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
 import { usePricingBands } from "@/lib/pricing-bands";
+import { formatMoney } from "@/lib/money";
 import { sumTierShareCoins, calculateMultiSwap } from "@/lib/swap-calculator";
 import { TrustDepositModal } from "@/components/borrow/trust-deposit-modal";
 import { RentalDepositModal } from "@/components/rental/rental-deposit-modal";
@@ -194,6 +195,8 @@ interface ItemRequest {
   deliveryMethod: string;
   depositMethod: string;
   trustDepositAmount: string | null;
+  /** When the handoff happened; set once the item changed hands, so a dispute after the handoff counts as in progress or beyond. */
+  actualHandoffAt?: string | null;
   trustDepositBaseAmount: string | null;
   trustDiscountPercentage: number | null;
   shareCoinAmount: string | null;
@@ -363,6 +366,12 @@ export function ClaimEventCard({ eventType, metadata, content, viewerIsBorrower 
 
 // Requests whose review status was already asked this page load.
 const reviewPromptChecked = new Set<number>();
+
+// Once the item is in progress or beyond (or has been handed off, which covers a dispute after the handoff), a BORROW card names the deposit method and amount ("In-app Deposit: $5").
+const IN_PROGRESS_AND_BEYOND = [
+  "IN_PROGRESS", "RETURN_REQUESTED", "RETURN_DUE", "OVERDUE_GRACE", "OVERDUE", "SERIOUSLY_OVERDUE", "NON_RETURN_REVIEW",
+  "COMPLETED", "COMPLETED_EARLY",
+];
 
 export function ChatWidget() {
   const { user } = useAuth();
@@ -1457,7 +1466,11 @@ export function ChatWidget() {
               {request.requestType === "BORROW" && displayDeposit && (
                 <div className={`flex items-center gap-1 text-xs mb-0.5 ${depositChanged ? "text-amber-600 font-medium" : "text-muted-foreground"}`}>
                   <Shield className="h-3 w-3 shrink-0" />
-                  <span>{displayDeposit === "in_person" ? "Deposit in person" : "Deposit in-app"}</span>
+                  <span>
+                    {(IN_PROGRESS_AND_BEYOND.includes(request.status) || !!request.actualHandoffAt)
+                      ? `${displayDeposit === "in_person" ? "In-person" : "In-app"} Deposit${request.trustDepositAmount != null && request.trustDepositAmount !== "" ? `: ${formatMoney(request.trustDepositAmount)}` : ""}`
+                      : displayDeposit === "in_person" ? "Deposit in person" : "Deposit in-app"}
+                  </span>
                 </div>
               )}
               {iSentCounter && (

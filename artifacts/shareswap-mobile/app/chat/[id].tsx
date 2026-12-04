@@ -47,7 +47,7 @@ import { cancelAction, cancelDialog, cancelToast, type CancelRole } from "@works
 import { useModeration } from "@/components/ModerationActions";
 import { moderationErrorMessage } from "@/lib/moderation";
 import {
-  resolveDepositPhase, depositSummaryLine, depositConfirmedStamp, claimOpenedBorrowerCopy, claimResolvedCardView,
+  resolveDepositPhase, depositSummaryLine, depositMethodSummaryLine, depositConfirmedStamp, claimOpenedBorrowerCopy, claimResolvedCardView,
   claimOpenedOwnerLine, claimResolvedOwnerLine, depositReleasedStamp, CLAIM_REVIEW_TOP, claimReviewChargedLabel,
   formatMoney, depositPhaseDescription, returnStampForViewer, returnReviewSettled, showReturnDeadline,
 } from "@/lib/depositCopy";
@@ -886,7 +886,13 @@ export default function ChatScreen() {
               <View style={card.detailRow}>
                 <Shield size={12} color={colors.mutedForeground} strokeWidth={2} />
                 <Text style={[card.detailText, card.detailTextTight, { color: colors.mutedForeground }]}>
-                  {request.depositMethod === "in_app" && depositInfo
+                  {handoffIsComplete
+                    ? depositMethodSummaryLine(
+                        request.depositMethod === "in_app" ? "in_app" : "in_person",
+                        (request.depositMethod === "in_app" ? depositInfo?.amount : null) ?? depositAmt,
+                        depositInfo?.currency,
+                      )
+                    : request.depositMethod === "in_app" && depositInfo
                     ? (depositSummaryLine(depositInfo, depositAmt != null ? Number(depositAmt) : null) ?? "Deposit: in-app")
                     : `Deposit ${request.depositMethod === "in_app" ? "in-app" : "in-person"}${depositAmt != null ? `: ${depositAmt}` : ""}`}
                 </Text>

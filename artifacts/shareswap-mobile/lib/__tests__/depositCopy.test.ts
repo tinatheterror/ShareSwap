@@ -1,5 +1,5 @@
 import {
-  formatMoney, holdReleasedMessage, resolveDepositPhase, returnReviewSettled, showReturnDeadline, depositSummaryLine, holdTitle, holdPendingNote, holdReleaseExplainer,
+  formatMoney, holdReleasedMessage, resolveDepositPhase, returnReviewSettled, showReturnDeadline, depositSummaryLine, depositMethodSummaryLine, holdTitle, holdPendingNote, holdReleaseExplainer,
   claimOpenedBorrowerCopy, claimOpenedOwnerLine, claimResolvedBorrowerCopy, claimResolvedCardView, claimResolvedOwnerLine,
   depositConfirmedStamp, depositNotificationKind, depositReleasedStamp, returnStampForViewer, CANCEL_BOOKING_MESSAGE, CLAIM_REVIEW_TOP,
 } from "../depositCopy";
@@ -180,5 +180,13 @@ describe("returned-pending-review banner", () => {
     expect(showReturnDeadline(stage)).toBe(false);
     expect(showReturnDeadline("RETURN_DUE")).toBe(true);
     expect(showReturnDeadline("OVERDUE")).toBe(true);
+  });
+});
+
+describe("depositMethodSummaryLine", () => {
+  it("names the method and the amount on a borrow card once it is in progress or beyond", () => {
+    expect(depositMethodSummaryLine("in_app", 5)).toBe("In-app Deposit: $5");
+    expect(depositMethodSummaryLine("in_person", "5.00")).toBe("In-person Deposit: $5");
+    expect(depositMethodSummaryLine("in_person", null)).toBe("In-person Deposit");
   });
 });

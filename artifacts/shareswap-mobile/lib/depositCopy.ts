@@ -125,6 +125,16 @@ export function depositSummaryLine(deposit: DepositLike | null | undefined, fall
   return amount == null ? null : `Deposit: ${formatMoney(amount, deposit?.currency)}`;
 }
 
+/**
+ * The deposit line on a BORROW card once the item is in progress or beyond: the method and the amount, e.g. "In-app Deposit: $5"
+ * or "In-person Deposit: $5". Without an amount it is just "In-person Deposit".
+ */
+export function depositMethodSummaryLine(method: "in_app" | "in_person", amount: number | string | null | undefined, currency?: string | null): string {
+  const label = method === "in_app" ? "In-app Deposit" : "In-person Deposit";
+  const n = typeof amount === "string" ? (amount.trim() === "" ? null : Number(amount)) : amount ?? null;
+  return n == null || !Number.isFinite(n) ? label : `${label}: ${formatMoney(n, currency)}`;
+}
+
 // ── Hold explainer constants / builders ─────────────────────────────────────
 export const HOLD_NOT_A_CHARGE = "This is a deposit hold, not a charge.";
 export const NOT_CHARGED_UNLESS_CLAIM = "Not charged unless a claim is opened.";

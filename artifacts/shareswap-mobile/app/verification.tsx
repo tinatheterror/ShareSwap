@@ -363,7 +363,7 @@ export default function VerificationScreen() {
               {[
                 { icon: "credit-card" as const, title: "Step 1: Scan your ID", desc: "Take a photo of your government-issued photo ID." },
                 { icon: "camera" as const,      title: "Step 2: Take a selfie", desc: "We'll match your selfie to your ID." },
-                { icon: "check-circle" as const, title: "Step 3: Get verified", desc: "Results are usually instant. Add a card on file to earn your verified member badge and +5 ShareCoins." },
+                { icon: "check-circle" as const, title: "Step 3: Get verified", desc: "Results are usually instant. With a saved card on file you earn your verified badge, +5 ShareCoins, and +50 trust score." },
               ].map(({ icon, title, desc }) => (
                 <View key={title} style={[styles.stepRow, { backgroundColor: "#f9fafb" }]}>
                   <View style={[styles.stepIcon, { backgroundColor: "#ccfbf1" }]}>

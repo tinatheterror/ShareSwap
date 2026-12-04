@@ -524,7 +524,7 @@ export default function VerificationPage() {
                     </div>
                     <div>
                       <p className="font-medium text-gray-900 text-sm">Step 3: Get verified</p>
-                      <p className="text-xs text-gray-500">Results are usually instant. Add a card on file to earn your verified member badge and +5 ShareCoins.</p>
+                      <p className="text-xs text-gray-500">Results are usually instant. With a saved card on file you earn your verified badge, +5 ShareCoins, and +50 trust score.</p>
                     </div>
                   </div>
                 </div>

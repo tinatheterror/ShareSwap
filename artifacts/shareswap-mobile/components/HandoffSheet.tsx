@@ -28,10 +28,15 @@ interface HandoffSheetProps {
   deliveryMethod?: string | null;
   pinExpiresAt?: string | null;
   pinUsed?: boolean;
+  /** Borrow with the deposit exchanged in person: both people are reminded to swap it before the code. */
+  inPersonDeposit?: boolean;
 }
 
 /** Said above every handoff code step, to whoever shows the code and whoever enters it. */
 export const CHECK_ITEM_NOTICE = "Check the item carefully. Once you confirm, you accept it as-is.";
+
+export const OWNER_DEPOSIT_REMINDER = "💵 Get the trust deposit first, then share the code.";
+export const BORROWER_DEPOSIT_REMINDER = "💵 Give the trust deposit first, then ask for the code.";
 
 type BorrowerView = "pin" | "wrong_pin" | "expired" | "rate_limited";
 
@@ -54,6 +59,7 @@ export function HandoffSheet({
   deliveryMethod,
   pinExpiresAt,
   pinUsed,
+  inPersonDeposit = false,
 }: HandoffSheetProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -200,9 +206,11 @@ export function HandoffSheet({
             <Text style={ss.keyIcon}>🔑</Text>
             <Text style={[ss.title, { color: colors.foreground }]}>Handoff code</Text>
           </View>
-          <View testID="handoff-check-item-notice" style={[ss.warnBox, { backgroundColor: "#fffbeb", borderColor: "#fde68a" }]}>
-            <Text style={{ color: "#92400e", fontSize: 13, textAlign: "center", fontFamily: "Inter_500Medium" }}>{CHECK_ITEM_NOTICE}</Text>
-          </View>
+          {inPersonDeposit && (
+            <View testID="handoff-deposit-reminder" style={[ss.warnBox, { backgroundColor: "#fffbeb", borderColor: "#fde68a" }]}>
+              <Text style={{ color: "#92400e", fontSize: 13, textAlign: "center", fontFamily: "Inter_500Medium" }}>{OWNER_DEPOSIT_REMINDER}</Text>
+            </View>
+          )}
           <View style={[ss.ownerCodeBox, { backgroundColor: "#eef2ff", borderColor: "#c7d2fe" }]}>
             {ownerPinLoading ? (
               <ActivityIndicator color="#4f46e5" />
@@ -258,6 +266,11 @@ export function HandoffSheet({
         <View testID="handoff-check-item-notice" style={[ss.warnBox, { backgroundColor: "#fffbeb", borderColor: "#fde68a" }]}>
           <Text style={{ color: "#92400e", fontSize: 13, textAlign: "center", fontFamily: "Inter_500Medium" }}>{CHECK_ITEM_NOTICE}</Text>
         </View>
+        {inPersonDeposit && (
+          <View testID="handoff-deposit-reminder" style={[ss.warnBox, { backgroundColor: "#fffbeb", borderColor: "#fde68a" }]}>
+            <Text style={{ color: "#92400e", fontSize: 13, textAlign: "center", fontFamily: "Inter_500Medium" }}>{BORROWER_DEPOSIT_REMINDER}</Text>
+          </View>
+        )}
 
         {/* PIN boxes — hidden when expired or rate-limited */}
         {borrowerView !== "expired" && borrowerView !== "rate_limited" && (

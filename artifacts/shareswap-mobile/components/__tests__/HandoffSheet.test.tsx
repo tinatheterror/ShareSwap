@@ -28,11 +28,11 @@ function mockApi(stateBody: object, pin: object = { pin: "4821", pinUsed: false,
     Promise.resolve(path.endsWith("/handoff-code-state") ? stateBody : pin));
 }
 
-async function render(role: "owner" | "borrower") {
+async function render(role: "owner" | "borrower", inPersonDeposit = false) {
   let tree!: renderer.ReactTestRenderer;
   await act(async () => {
     tree = renderer.create(
-      <HandoffSheet visible onClose={jest.fn()} onSuccess={jest.fn()} requestId={7} userRole={role} itemName="Tent" />,
+      <HandoffSheet visible onClose={jest.fn()} onSuccess={jest.fn()} requestId={7} userRole={role} itemName="Tent" inPersonDeposit={inPersonDeposit} />,
     );
   });
   return tree;
@@ -62,14 +62,22 @@ test("requester: during a lockout it says how long, and offers no entry boxes", 
   expect(tree.root.findAllByProps({ keyboardType: "number-pad" })).toHaveLength(0);
 });
 
-test("owner: shows the code with the check-the-item line and the in-person or chat line, and no way to report a problem", async () => {
+test("owner: shows the code with the in-person or chat line, and no check-the-item line, and no way to report a problem", async () => {
   mockApi(state({ role: "owner", otherName: "Remy" }));
   const tree = await render("owner");
   const out = texts(tree);
   expect(out).toContain("4821");
-  expect(out).toContain("Check the item carefully. Once you confirm, you accept it as-is.");
-  expect(tree.root.findAllByProps({ testID: "handoff-check-item-notice" }).length).toBeGreaterThan(0);
+  expect(out).not.toContain("Check the item carefully");
+  expect(tree.root.findAllByProps({ testID: "handoff-check-item-notice" }).length).toBe(0);
   expect(out).toContain("You can show this in person or send it in chat once you've handed the item over.");
   expect(out).not.toContain("Report a problem");
   expect(out).not.toContain("automatically in 24 hours");
+});
+
+test("in-person deposit: owner and borrower are each reminded to exchange the trust deposit; in-app deposit shows no reminder", async () => {
+  mockApi(state());
+  expect(texts(await render("owner", true))).toContain("Get the trust deposit first, then share the code");
+  expect(texts(await render("borrower", true))).toContain("Give the trust deposit first, then ask for the code");
+  expect(texts(await render("owner"))).not.toContain("trust deposit");
+  expect(texts(await render("borrower"))).not.toContain("trust deposit");
 });

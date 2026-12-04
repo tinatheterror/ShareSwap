@@ -370,6 +370,7 @@ export default function ChatScreen() {
   });
 
   const request = reqId ? (allRequests?.find((r) => r.id === reqId) ?? null) : null;
+  const inPersonDeposit = !!request && request.requestType === "BORROW" && request.depositMethod === "in_person";
   // The full requests feed can fail independently of messages and the inbox.
   // Keep the item identified in the pinned area rather than silently removing it.
   const { data: inboxThreads = [], isLoading: inboxLoading } = useQuery<ChatInboxThread[]>({
@@ -1758,7 +1759,7 @@ export default function ChatScreen() {
                   </Text>
                   {extensionCard}
                   {et === "counter_proposed" && msg.metadata ? (
-                    <CounterTermsSummary metadata={msg.metadata as Record<string, unknown>} colors={colors} />
+                    <CounterTermsSummary metadata={msg.metadata as Record<string, unknown>} colors={colors} showInPersonWarning={msg.senderId !== (user as any)?.id} />
                   ) : null}
                 </View>
               );
@@ -1894,6 +1895,7 @@ export default function ChatScreen() {
           itemName={request.item?.name ?? "Item"}
           requestType={request.requestType}
           deliveryMethod={request.deliveryMethod}
+          inPersonDeposit={inPersonDeposit}
         />
       )}
 
@@ -1908,6 +1910,7 @@ export default function ChatScreen() {
           itemName={request.item?.name ?? "Item"}
           requestType={request.requestType}
           deliveryMethod={request.deliveryMethod}
+          inPersonDeposit={inPersonDeposit}
         />
       )}
 

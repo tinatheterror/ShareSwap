@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { DepositStatusCard } from "@/components/deposit-status-card";
-import { formatMoney } from "@/lib/deposit-copy";
+import { formatMoney, returnReviewSettled, showReturnDeadline } from "@/lib/deposit-copy";
 import { ConditionPhotosEvidence } from "./borrow/condition-photos-evidence";
 
 type Claim = { id: number; claimType: string; reason: string; evidence?: unknown[]; borrowerResponse?: string | null; borrowerEvidence?: string[]; requestedAmount: string; approvedAmount?: string | null; status: string; responseDeadlineAt?: string | null; settlementStatus?: string | null; decisionReason?: string | null };
@@ -91,7 +91,8 @@ export function RequestLifecyclePanel({ requestId, onContact, onReturn, onExtens
   if (isLoading) return <div data-testid={`lifecycle-loading-${requestId}`} className="text-xs text-muted-foreground">Loading return status…</div>;
   if (isError || !data) return <div data-testid={`lifecycle-error-${requestId}`} className="text-xs text-muted-foreground">Return status is temporarily unavailable.</div>;
   const { lifecycle } = data;
-  const stage = LIFECYCLE_STAGES[lifecycle.stage];
+  const settled = returnReviewSettled({ stage: lifecycle.stage, claimStatuses: data.claims.map(c => c.status), deposit: lifecycle.deposit });
+  const stage = settled ? undefined : LIFECYCLE_STAGES[lifecycle.stage];
   const overdueClaimStage = ["OVERDUE", "SERIOUSLY_OVERDUE", "NON_RETURN_REVIEW"].includes(lifecycle.stage);
   const lateLabel = lifecycle.daysLate > 0 ? `${lifecycle.daysLate} ${lifecycle.daysLate === 1 ? "day" : "days"}` : null;
   const deposit = Number(lifecycle.deposit.amount || 0);
@@ -106,7 +107,7 @@ export function RequestLifecyclePanel({ requestId, onContact, onReturn, onExtens
     {stage && !overdueClaimStage && <div className={`rounded-lg border p-3 ${stage.tone}`}>
       <p className="flex items-center gap-1.5 text-base font-bold leading-tight"><AlertTriangle className="h-4 w-4 shrink-0" />{stage.title}</p>
       <p className="mt-1.5 text-sm font-medium leading-snug">{stage.description}</p>
-      {lifecycle.deadline && <p className="mt-2 text-xs font-semibold tracking-wide">Return deadline: {formatCalendarDate(lifecycle.deadline, "MMM d, yyyy")}{lifecycle.daysLate > 0 && ` · ${lifecycle.daysLate} ${lifecycle.daysLate === 1 ? "day" : "days"} late`}</p>}
+      {lifecycle.deadline && showReturnDeadline(lifecycle.stage) && <p className="mt-2 text-xs font-semibold tracking-wide">Return deadline: {formatCalendarDate(lifecycle.deadline, "MMM d, yyyy")}{lifecycle.daysLate > 0 && ` · ${lifecycle.daysLate} ${lifecycle.daysLate === 1 ? "day" : "days"} late`}</p>}
       <p className="mt-2 border-t border-current/15 pt-2 text-xs font-normal leading-relaxed opacity-75">A late return never automatically charges a security deposit. A deposit is only charged when a claim is opened.</p>
     </div>}
     <DepositStatusCard deposit={lifecycle.deposit} role={lifecycle.role} fallbackRetainedAmount={data.claims.find(c => c.approvedAmount)?.approvedAmount} />

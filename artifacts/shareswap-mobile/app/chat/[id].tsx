@@ -49,7 +49,7 @@ import { moderationErrorMessage } from "@/lib/moderation";
 import {
   resolveDepositPhase, depositSummaryLine, depositConfirmedStamp, claimOpenedBorrowerCopy, claimResolvedCardView,
   claimOpenedOwnerLine, claimResolvedOwnerLine, depositReleasedStamp, CLAIM_REVIEW_TOP, claimReviewChargedLabel,
-  formatMoney, depositPhaseDescription, returnStampForViewer,
+  formatMoney, depositPhaseDescription, returnStampForViewer, returnReviewSettled, showReturnDeadline,
 } from "@/lib/depositCopy";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -767,7 +767,9 @@ export default function ChatScreen() {
       NON_RETURN_REVIEW: { title: "Not returned", borrower: depositPhase === "charged" || depositPhase === "resolved" ? "Return the item or respond to the claim. Your deposit was charged because a claim was opened." : "You have not been charged. Return the item or respond if a claim is opened.", owner: "The return is under review. You may report an issue / open a claim.", color: "#b91c1c", bg: "#fef2f2" },
       RETURNED_PENDING_REVIEW: { title: "Returned — pending review", borrower: "The return is awaiting owner review. Lateness alone never charges your deposit.", owner: "Review the returned item. Report an issue if there is damage or loss.", color: "#0369a1", bg: "#eff6ff" },
     };
-    const stageInfo = lifecycleCopy[overdueStage];
+    // A clean return leaves nothing to review, so no banner (see returnReviewSettled).
+    const returnFullyClosed = returnReviewSettled({ stage: overdueStage, claimStatuses: (lifecycle?.claims ?? []).map((c) => c.status), deposit: depositInfo });
+    const stageInfo = returnFullyClosed ? undefined : lifecycleCopy[overdueStage];
     // Once the item is past its grace period the banner says plainly what has happened and what each side can do.
     const overdueClaimStage = ["OVERDUE", "SERIOUSLY_OVERDUE", "NON_RETURN_REVIEW"].includes(overdueStage);
     const overdueBannerTitle = isBorrower
@@ -989,7 +991,7 @@ export default function ChatScreen() {
                       : stageInfo.owner}
               </Text>
             </View>
-            {returnDeadline && !(overdueStage === "NON_RETURN_REVIEW" && !isBorrower && lateBy) && !(overdueStage === "OVERDUE" && lateBy) && <Text style={[card.lifecycleText, { color: stageInfo.color, paddingLeft: 21 }]}>Return deadline: {fmtCalendarDate(returnDeadline)}{lateBy ? ` · ${lateBy} late` : ""}</Text>}
+            {returnDeadline && showReturnDeadline(overdueStage) && !(overdueStage === "NON_RETURN_REVIEW" && !isBorrower && lateBy) && !(overdueStage === "OVERDUE" && lateBy) && <Text style={[card.lifecycleText, { color: stageInfo.color, paddingLeft: 21 }]}>Return deadline: {fmtCalendarDate(returnDeadline)}{lateBy ? ` · ${lateBy} late` : ""}</Text>}
             {overdueStage !== "NON_RETURN_REVIEW" && (
               <Text style={[card.lifecycleText, { color: stageInfo.color, fontFamily: "Inter_500Medium", paddingLeft: 21 }]}>{overdueStage === "OVERDUE" ? (isBorrower ? "Return item or request an extension. The owner can now open a claim, which may charge your deposit." : "You can open a claim for the deposit if the item isn't returned.") : "Your deposit won't be charged automatically."}</Text>
             )}

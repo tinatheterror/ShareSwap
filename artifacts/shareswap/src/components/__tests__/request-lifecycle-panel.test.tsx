@@ -82,3 +82,23 @@ describe("RequestLifecyclePanel: the borrower's response to a claim", () => {
     expect([...links].map((a) => a.getAttribute("href"))).toEqual(photos);
   });
 });
+
+describe("RequestLifecyclePanel: returned-pending-review banner", () => {
+  const withDeposit = (phase: string, claims: unknown[] = []) => {
+    const base = lifecycle("owner", claims);
+    return { ...base, lifecycle: { ...base.lifecycle, deadline: "2026-12-04", deposit: { amount: "50.00", phase } } };
+  };
+  it("shows no banner and no return deadline after a clean return", async () => {
+    mockFetch(withDeposit("released"));
+    renderPanel();
+    await screen.findByTestId("lifecycle-panel-1");
+    expect(screen.queryByText(/Returned pending review/)).toBeNull();
+    expect(screen.queryByText(/Return deadline/)).toBeNull();
+  });
+  it("shows the banner, without the return deadline, while the deposit is held", async () => {
+    mockFetch(withDeposit("hold"));
+    renderPanel();
+    expect(await screen.findByText(/Returned pending review/)).toBeTruthy();
+    expect(screen.queryByText(/Return deadline/)).toBeNull();
+  });
+});

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  returnReviewSettled,
+  showReturnDeadline,
   claimOpenedChargedLine,
   returnStampForViewer,
   claimOpenedExplainer,
@@ -150,5 +152,36 @@ describe("returnStampForViewer: the card timing is for the borrower, not the own
     const other = "✅ Deposit refunded. It may take 5–10 business days to show on your card.";
     expect(returnStampForViewer(other, 7, 7)).toBe(other);
     expect(returnStampForViewer(full, null, undefined)).toBe(full);
+  });
+});
+
+describe("returned-pending-review banner", () => {
+  const stage = "RETURNED_PENDING_REVIEW";
+  it("is hidden after a clean return: deposit released or none, no open claim", () => {
+    expect(returnReviewSettled({ stage, claimStatuses: [], deposit: { status: "released" } })).toBe(true);
+    expect(returnReviewSettled({ stage, claimStatuses: [], deposit: { phase: "released" } })).toBe(true);
+    expect(returnReviewSettled({ stage, claimStatuses: [], deposit: null })).toBe(true);
+    expect(returnReviewSettled({ stage, claimStatuses: [], deposit: { phase: "none" } })).toBe(true);
+  });
+  it("stays hidden once the only claims are finished", () => {
+    expect(returnReviewSettled({ stage, claimStatuses: ["REJECTED", "SETTLED"], deposit: { phase: "released" } })).toBe(true);
+  });
+  it("is shown while a claim is open", () => {
+    for (const status of ["OPEN", "CUSTOMER_RESPONSE_PENDING", "UNDER_REVIEW", "APPROVED", "PROCESSING"]) {
+      expect(returnReviewSettled({ stage, claimStatuses: [status], deposit: { phase: "released" } })).toBe(false);
+    }
+  });
+  it("is shown while the deposit is still held or charged", () => {
+    expect(returnReviewSettled({ stage, claimStatuses: [], deposit: { status: "authorized" } })).toBe(false);
+    expect(returnReviewSettled({ stage, claimStatuses: [], deposit: { phase: "hold" } })).toBe(false);
+    expect(returnReviewSettled({ stage, claimStatuses: [], deposit: { phase: "charged" } })).toBe(false);
+  });
+  it("only applies to the returned stage", () => {
+    expect(returnReviewSettled({ stage: "OVERDUE", claimStatuses: [], deposit: { phase: "released" } })).toBe(false);
+  });
+  it("drops the return deadline once the item is back, and keeps it before", () => {
+    expect(showReturnDeadline(stage)).toBe(false);
+    expect(showReturnDeadline("RETURN_DUE")).toBe(true);
+    expect(showReturnDeadline("OVERDUE")).toBe(true);
   });
 });

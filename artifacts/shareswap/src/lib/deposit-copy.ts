@@ -65,6 +65,27 @@ export function resolveDepositPhase(deposit: DepositLike | null | undefined): De
   return phaseFromStatus(deposit.status);
 }
 
+/** A claim still being worked (the same statuses the owner's "open a claim" button treats as active). */
+export function isOpenClaimStatus(status: string | null | undefined): boolean {
+  return !!status && !["REJECTED", "SETTLED"].includes(status);
+}
+
+/**
+ * The server stamps "returned, pending review" on every completed return. The banner only matters while something
+ * can still happen: a claim is open or the deposit is still held. Otherwise a clean return shows no banner.
+ */
+export function returnReviewSettled(opts: { stage?: string | null; claimStatuses: (string | null | undefined)[]; deposit: DepositLike | null | undefined }): boolean {
+  if (opts.stage !== "RETURNED_PENDING_REVIEW") return false;
+  if (opts.claimStatuses.some(isOpenClaimStatus)) return false;
+  const phase = resolveDepositPhase(opts.deposit);
+  return phase === "released" || phase === "none" || phase === "resolved";
+}
+
+/** The return deadline means nothing once the item is back. */
+export function showReturnDeadline(stage: string | null | undefined): boolean {
+  return stage !== "RETURNED_PENDING_REVIEW";
+}
+
 export function isRefundableChargeMode(mode: string | null | undefined): boolean {
   return mode === "refundable_charge";
 }

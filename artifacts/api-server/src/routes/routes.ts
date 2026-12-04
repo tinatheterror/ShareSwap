@@ -9674,6 +9674,52 @@ Respond with ONLY the category name, nothing else.`
   app.get("/api/private-files/:token", servePrivateFile);
   app.get("/api/dispute-evidence/files/:token", servePrivateFile);
 
+  // The borrower marked the item returned but the owner never received it: back to in progress, borrower told.
+  app.post("/api/requests/:requestId/return-not-received", csrfProtection, async (req, res) => {
+    if (!req.isAuthenticated()) {
+      return res.sendStatus(401);
+    }
+    try {
+      const requestId = parseInt(req.params.requestId);
+      const [request] = await db
+        .select()
+        .from(itemRequests)
+        .innerJoin(items, eq(items.id, itemRequests.itemId))
+        .where(eq(itemRequests.id, requestId))
+        .limit(1);
+      if (!request) {
+        return res.status(404).json({ error: "Request not found" });
+      }
+      if (request.items.ownerId !== req.user.id) {
+        return res.status(403).json({ error: "Unauthorized" });
+      }
+      if (request.item_requests.status !== "RETURN_REQUESTED") {
+        return res.status(400).json({ error: "No return pending" });
+      }
+      const [updated] = await db
+        .update(itemRequests)
+        .set({ status: "IN_PROGRESS", returnRequestedAt: null, isEarlyReturn: false })
+        .where(and(eq(itemRequests.id, requestId), eq(itemRequests.status, "RETURN_REQUESTED")))
+        .returning();
+      if (!updated) {
+        return res.status(409).json({ error: "The return changed. Refresh and try again." });
+      }
+      await db.insert(notifications).values({
+        userId: request.item_requests.requesterId,
+        type: "return_not_received",
+        title: "Return not received",
+        message: `The owner hasn't received "${request.items.name}". Please arrange the return and mark it returned again.`,
+        itemId: request.items.id,
+        requestId,
+        isRead: false,
+      });
+      return res.json({ success: true });
+    } catch (error) {
+      console.error("return-not-received error:", error);
+      return res.status(500).json({ error: "Could not update the return" });
+    }
+  });
+
   app.post("/api/requests/:requestId/confirm-return", csrfProtection, async (req, res) => {
     if (!req.isAuthenticated()) {
       return res.sendStatus(401);

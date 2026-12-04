@@ -699,6 +699,12 @@ export default function ChatScreen() {
       Alert.alert("Error", e.message || "Could not respond to extension"),
   });
 
+  const notReceivedMutation = useMutation({
+    mutationFn: () => apiPost(`/api/requests/${requestId}/return-not-received`, {}),
+    onSuccess: () => { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); invalidateAll(); },
+    onError: (e: any) => Alert.alert("Could not update the return", e.message),
+  });
+
   const notifyDelayMutation = useMutation({
     mutationFn: () =>
       apiPost(`/api/requests/${requestId}/notify-delay`, {}),
@@ -1361,20 +1367,12 @@ export default function ChatScreen() {
                 {allowsPreDueExtension && (
                   <>
                     {!hasPendingExtension && !hasAcceptedExtension && <Pressable
-                      style={[
-                        card.btn,
-                        card.btnCompact,
-                        {
-                          borderColor: colors.border,
-                          backgroundColor: hasPendingExtension || hasAcceptedExtension ? colors.muted : "transparent",
-                          opacity: hasPendingExtension || hasAcceptedExtension ? 0.55 : 1,
-                        },
-                      ]}
-                      disabled={hasPendingExtension || hasAcceptedExtension || requestExtensionMutation.isPending}
+                      testID="need-more-time"
+                      style={{ alignItems: "center", paddingVertical: 2 }}
+                      disabled={requestExtensionMutation.isPending}
                       onPress={() => setShowExtensionSheet(true)}
                     >
-                      <Feather name="clock" size={12} color={colors.foreground} />
-                      <Text style={[card.btnLabel, card.btnLabelCompact, { color: colors.foreground }]}>Need more time?</Text>
+                      <Text style={{ color: colors.mutedForeground, fontSize: 12, fontFamily: "Inter_700Bold" }}>Need more time?</Text>
                     </Pressable>}
                     {hasPendingExtension && (
                       <Text style={[{ fontSize: 12, fontFamily: "Inter_400Regular", textAlign: "center" as const }, { color: "#92400e" }]}>
@@ -1480,6 +1478,21 @@ export default function ChatScreen() {
               >
                 <Feather name="check-circle" size={12} color="#fff" />
                 <Text style={[card.btnLabel, card.btnLabelCompact, { color: "#fff" }]}>Confirm return</Text>
+              </Pressable>
+            )}
+            {mayConfirmReturn && (
+              <Pressable
+                testID="return-not-received"
+                style={{ alignItems: "center", paddingVertical: 2, marginTop: -6 }}
+                onPress={() =>
+                  Alert.alert("Item not received?", "The borrower will be told you haven't received it, and the request goes back to in progress.", [
+                    { text: "Cancel", style: "cancel" },
+                    { text: "Not received", style: "destructive", onPress: () => notReceivedMutation.mutate() },
+                  ])
+                }
+                disabled={anyMutating || notReceivedMutation.isPending}
+              >
+                <Text style={{ color: colors.mutedForeground, fontSize: 12, fontFamily: "Inter_700Bold" }}>Not received</Text>
               </Pressable>
             )}
             {status === "RETURN_REQUESTED" && isBorrower && (

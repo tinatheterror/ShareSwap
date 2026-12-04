@@ -12,7 +12,7 @@ import { format } from "date-fns";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { getStripePromise } from "@/lib/stripe-client";
 import { paymentErrorMessage } from "@/lib/payment-error";
-import { HOLD_COVERAGE_NOTE, NOT_CHARGED_UNLESS_CLAIM, REFUNDABLE_CHARGE_NOTE, formatMoney, holdPendingNotice, holdReleaseExplainer, temporaryHoldLabel } from "@/lib/deposit-copy";
+import { HOLD_COVERAGE_NOTE, NOT_CHARGED_UNLESS_CLAIM, REFUNDABLE_CHARGE_NOTE, formatMoney, refundableChargeConsent, holdPendingNotice, holdReleaseExplainer, temporaryHoldLabel } from "@/lib/deposit-copy";
 
 const stripePromise = getStripePromise();
 
@@ -154,7 +154,10 @@ export function TrustDepositModal({
     onError: (error: any) => {
       setIsProcessing(false);
       if (error?.status === 409 && error?.consentRequired && error?.consentEndpoint) {
-        setConsent({ consentMessage: error.consentMessage, depositAmount: Number(error.depositAmount), consentEndpoint: error.consentEndpoint, processingFee: Number(error.processingFee ?? 0) });
+        const next = { consentMessage: error.consentMessage, depositAmount: Number(error.depositAmount), consentEndpoint: error.consentEndpoint, processingFee: Number(error.processingFee ?? 0) };
+        setConsent(next);
+        // A borrow's button already showed the charge and its consent wording: tapping it pays, with no second sheet. (A rental keeps its own.)
+        if (!isRental) confirmRefundableMutation.mutate(next.consentEndpoint);
         return;
       }
       toast({
@@ -166,10 +169,9 @@ export function TrustDepositModal({
   });
 
   const confirmRefundableMutation = useMutation({
-    mutationFn: async () => {
-      if (!consent) throw new Error("Refundable payment consent is unavailable.");
+    mutationFn: async (endpoint: string) => {
       setIsProcessing(true);
-      return (await apiRequest("POST", consent.consentEndpoint, {})).json();
+      return (await apiRequest("POST", endpoint, {})).json();
     },
     onSuccess: (data) => {
       setIsProcessing(false);
@@ -264,7 +266,7 @@ export function TrustDepositModal({
               View request
             </button>
           </div>
-        ) : consent ? (
+        ) : consent && (isRental || authenticationClientSecret) ? (
           <div className="flex flex-col px-7 pt-8 pb-7" data-testid="screen-refundable-deposit-consent">
             <div className="text-center mb-6">
               <p className="text-xs font-semibold uppercase tracking-widest text-teal-500 mb-1">Payment Confirmation</p>
@@ -282,10 +284,10 @@ export function TrustDepositModal({
             )}
             {authenticationClientSecret ? (
               <Elements stripe={stripePromise} options={{ clientSecret: authenticationClientSecret }}>
-                <RefundablePaymentAuthentication clientSecret={authenticationClientSecret} onAuthenticated={() => confirmRefundableMutation.mutate()} onCancel={onClose} />
+                <RefundablePaymentAuthentication clientSecret={authenticationClientSecret} onAuthenticated={() => confirmRefundableMutation.mutate(consent.consentEndpoint)} onCancel={onClose} />
               </Elements>
             ) : <>
-              <Button onClick={() => confirmRefundableMutation.mutate()} disabled={isProcessing} className="w-full h-12 bg-teal-600 hover:bg-teal-700 rounded-xl" data-testid="button-confirm-refundable-payment">
+              <Button onClick={() => confirmRefundableMutation.mutate(consent.consentEndpoint)} disabled={isProcessing} className="w-full h-12 bg-teal-600 hover:bg-teal-700 rounded-xl" data-testid="button-confirm-refundable-payment">
                 {isProcessing ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Processing…</> : `Confirm refundable payment of $${(consent.depositAmount + consent.processingFee).toFixed(2)}`}
               </Button>
               <Button variant="ghost" onClick={onClose} disabled={isProcessing} className="mt-2" data-testid="button-cancel-refundable-payment">Cancel</Button>
@@ -310,6 +312,12 @@ export function TrustDepositModal({
                 </div>
                 <span className="font-semibold text-gray-900">{depositReady ? `$${depositAmount.toFixed(2)}` : "—"}</span>
               </div>
+              {processingFee ? (
+                <div className="flex justify-between items-start" data-testid="row-deposit-processing-fee">
+                  <p className="text-gray-700 font-medium">Processing fee</p>
+                  <span className="font-semibold text-gray-900" data-testid="text-deposit-processing-fee">${processingFee.toFixed(2)}</span>
+                </div>
+              ) : null}
             </div>
 
             {Number((item as any).replacementValue) > 0 && (
@@ -319,7 +327,7 @@ export function TrustDepositModal({
             )}
 
             <div className="text-center text-xs text-blue-600 bg-blue-50 rounded-lg px-3 py-2 mb-3 space-y-1" data-testid="text-deposit-hold-explainer">
-              {isCharge ? <p>{REFUNDABLE_CHARGE_NOTE}</p> : <>
+              {isCharge ? <><p>{REFUNDABLE_CHARGE_NOTE}</p><p data-testid="text-refundable-consent">{refundableChargeConsent(!!processingFee)}</p></> : <>
                 <p><span className="font-medium">{holdPendingNotice(depositAmount)}</span></p>
                 <p>{holdReleaseExplainer(depositAmount)}</p>
                 <p className="text-blue-500">{HOLD_COVERAGE_NOTE}</p>

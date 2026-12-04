@@ -28,7 +28,7 @@ import { apiPost } from "@/lib/api";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
 import { usePricingBands, borrowDepositFee, borrowDepositMode, borrowRuleDays } from "@/lib/pricing-bands";
 import { paymentErrorMessage } from "@/lib/payment-error";
-import { holdTitle, holdPendingNote, holdReleaseExplainer, holdPlacedMessage, HOLD_COVERAGE_NOTE, DEPOSIT_HOLD_FAILURE_NOTE, REFUNDABLE_CHARGE_NOTE, formatMoney } from "@/lib/depositCopy";
+import { holdTitle, holdPendingNote, holdReleaseExplainer, holdPlacedMessage, HOLD_COVERAGE_NOTE, DEPOSIT_HOLD_FAILURE_NOTE, REFUNDABLE_CHARGE_NOTE, refundableChargeConsent, formatMoney } from "@/lib/depositCopy";
 
 const PRIMARY = "#0d9488";
 
@@ -106,13 +106,6 @@ export function PayDepositSheet({
   const [succeeded, setSucceeded] = useState(false);
   const [succeededRefundable, setSucceededRefundable] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [refundableConsent, setRefundableConsent] = useState<{
-    message: string;
-    endpoint: string;
-    amount: number;
-    /** The processing fee charged in the same payment as the deposit (0 or absent: none). */
-    processingFee: number;
-  } | null>(null);
   const [succeededFee, setSucceededFee] = useState(0);
 
   // ── Calculations ─────────────────────────────────────────────────────────────
@@ -133,6 +126,44 @@ export function PayDepositSheet({
     : processingFee ? `Pay ${formatMoney(processingFee)} fee + Place ${formatMoney(depositAmount)} deposit` : `Place ${formatMoney(depositAmount)} deposit`;
 
   // ── Pay handler ──────────────────────────────────────────────────────────────
+
+  const confirmRefundablePayment = useCallback(async (endpoint: string, fee: number) => {
+    setProcessing(true);
+    setError(null);
+    try {
+      const result = await apiPost<{ selectionState?: string; requiresAction?: boolean }>(
+        endpoint,
+        {},
+      );
+      if (result.selectionState === "payment_pending" || result.requiresAction) {
+        setError(
+          result.requiresAction
+            ? "Your card needs additional authentication. Update or authenticate your card in Payment Settings, then try again."
+            : "Your refundable deposit payment is still pending. Check Payment Settings and try again once it is complete.",
+        );
+        return;
+      }
+      qc.invalidateQueries({ queryKey: ["/api/requests"] });
+      setSucceededFee(fee);
+      setSucceededRefundable(true);
+      setSucceeded(true);
+      onSuccess();
+    } catch (e: unknown) {
+      const paymentError = e as PaymentApiError;
+      if (paymentError.selectionState === "payment_pending" || paymentError.requiresAction) {
+        setError(
+          paymentError.requiresAction
+            ? "Your card needs additional authentication. Update or authenticate your card in Payment Settings, then try again."
+            : "Your refundable deposit payment is still pending. Check Payment Settings and try again once it is complete.",
+        );
+      } else {
+        setError(paymentErrorMessage(paymentError));
+      }
+    } finally {
+      setProcessing(false);
+    }
+  }, [qc, onSuccess]);
+
 
   const handlePay = useCallback(async () => {
     setProcessing(true);
@@ -169,13 +200,8 @@ export function PayDepositSheet({
         paymentError.consentRequired &&
         paymentError.consentEndpoint
       ) {
-        setRefundableConsent({
-          message: paymentError.consentMessage ||
-            `Your trust deposit requires a refundable payment of $${Number(paymentError.depositAmount ?? depositAmount).toFixed(2)} because your card’s authorization window doesn’t provide enough coverage for this borrow.`,
-          endpoint: paymentError.consentEndpoint,
-          amount: Number(paymentError.depositAmount ?? depositAmount),
-          processingFee: Number(paymentError.processingFee ?? 0),
-        });
+        // The button already showed the charge and its consent wording, so tapping it pays: no second sheet.
+        await confirmRefundablePayment(paymentError.consentEndpoint, Number(paymentError.processingFee ?? 0));
         return;
       }
       if (paymentError.selectionState === "payment_pending" || paymentError.requiresAction) {
@@ -190,46 +216,7 @@ export function PayDepositSheet({
     } finally {
       setProcessing(false);
     }
-  }, [depositAmount, requestId, depositCalc, trustScore, shareCoins, qc, onSuccess]);
-
-  const handleConfirmRefundablePayment = useCallback(async () => {
-    if (!refundableConsent) return;
-    setProcessing(true);
-    setError(null);
-    try {
-      const result = await apiPost<{ selectionState?: string; requiresAction?: boolean }>(
-        refundableConsent.endpoint,
-        {},
-      );
-      if (result.selectionState === "payment_pending" || result.requiresAction) {
-        setError(
-          result.requiresAction
-            ? "Your card needs additional authentication. Update or authenticate your card in Payment Settings, then try again."
-            : "Your refundable deposit payment is still pending. Check Payment Settings and try again once it is complete.",
-        );
-        return;
-      }
-      qc.invalidateQueries({ queryKey: ["/api/requests"] });
-      setSucceededFee(refundableConsent.processingFee);
-      setRefundableConsent(null);
-      setSucceededRefundable(true);
-      setSucceeded(true);
-      onSuccess();
-    } catch (e: unknown) {
-      const paymentError = e as PaymentApiError;
-      if (paymentError.selectionState === "payment_pending" || paymentError.requiresAction) {
-        setError(
-          paymentError.requiresAction
-            ? "Your card needs additional authentication. Update or authenticate your card in Payment Settings, then try again."
-            : "Your refundable deposit payment is still pending. Check Payment Settings and try again once it is complete.",
-        );
-      } else {
-        setError(paymentErrorMessage(paymentError));
-      }
-    } finally {
-      setProcessing(false);
-    }
-  }, [refundableConsent, qc, onSuccess]);
+  }, [depositAmount, requestId, depositCalc, trustScore, shareCoins, qc, onSuccess, confirmRefundablePayment]);
 
   // ── Reset on close ────────────────────────────────────────────────────────────
 
@@ -238,7 +225,6 @@ export function PayDepositSheet({
     setSucceeded(false);
     setSucceededRefundable(false);
     setError(null);
-    setRefundableConsent(null);
     onClose();
   }, [processing, onClose]);
 
@@ -303,53 +289,6 @@ export function PayDepositSheet({
                 <Text style={s.primaryBtnText}>Done</Text>
               </Pressable>
             </View>
-          ) : refundableConsent ? (
-            <View style={s.content}>
-              <Text style={[s.subtitle, { color: PRIMARY }]}>Payment Confirmation</Text>
-              <Text style={[s.title, { color: colors.foreground }]}>Confirm refundable deposit</Text>
-              <View style={[s.breakdownBox, { backgroundColor: colors.muted, borderColor: colors.border }]}>
-                <View style={s.breakdownRow}>
-                  <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_500Medium" }]}>
-                    Trust Deposit Charge
-                  </Text>
-                  <Text style={[s.breakdownValue, { color: colors.foreground }]}>
-                    ${refundableConsent.amount.toFixed(2)}
-                  </Text>
-                </View>
-                {refundableConsent.processingFee > 0 && (
-                  <>
-                    <View style={s.breakdownRow}>
-                      <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_500Medium" }]}>Processing fee</Text>
-                      <Text testID="refundable-processing-fee" style={[s.breakdownValue, { color: colors.foreground }]}>${refundableConsent.processingFee.toFixed(2)}</Text>
-                    </View>
-                    <View style={[s.divider, { backgroundColor: colors.border }]} />
-                    <View style={s.breakdownRow}>
-                      <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>Charged now</Text>
-                      <Text testID="refundable-total" style={[s.breakdownValue, { color: colors.foreground }]}>${(refundableConsent.amount + refundableConsent.processingFee).toFixed(2)}</Text>
-                    </View>
-                  </>
-                )}
-                <Text style={[s.breakdownNote, { color: colors.mutedForeground }]}>
-                  {refundableConsent.message}
-                </Text>
-              </View>
-              {error && <View style={s.errorBox}><Text style={s.errorText}>{error}</Text></View>}
-              <Pressable
-                style={[s.primaryBtn, { backgroundColor: PRIMARY, opacity: processing ? 0.7 : 1 }]}
-                onPress={handleConfirmRefundablePayment}
-                disabled={processing}
-              >
-                {processing ? <ActivityIndicator size="small" color="#fff" /> : <Text style={s.primaryBtnText}>Confirm refundable payment</Text>}
-              </Pressable>
-              {error && (
-                <Pressable style={[s.primaryBtn, { backgroundColor: colors.muted }]} onPress={() => router.push("/payment-methods" as never)} disabled={processing}>
-                  <Text style={[s.primaryBtnText, { color: colors.foreground }]}>Open Payment Settings</Text>
-                </Pressable>
-              )}
-              <Pressable style={s.cancelBtn} onPress={handleClose} disabled={processing}>
-                <Text style={[s.cancelBtnText, { color: colors.mutedForeground }]}>Cancel</Text>
-              </Pressable>
-            </View>
           ) : (
             /* ── Payment screen ──────────────────────────────────────────────── */
             <View style={s.content}>
@@ -371,8 +310,14 @@ export function PayDepositSheet({
                     ${depositAmount.toFixed(2)}
                   </Text>
                 </View>
+                {processingFee ? (
+                  <View style={s.breakdownRow}>
+                    <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_500Medium" }]}>Processing fee</Text>
+                    <Text testID="deposit-processing-fee" style={[s.breakdownValue, { color: colors.foreground }]}>${processingFee.toFixed(2)}</Text>
+                  </View>
+                ) : null}
                 <Text style={[s.breakdownNote, { color: colors.mutedForeground }]}>
-                  {isCharge ? REFUNDABLE_CHARGE_NOTE : `${holdReleaseExplainer(depositAmount.toFixed(2))} ${HOLD_COVERAGE_NOTE}`}
+                  {isCharge ? `${REFUNDABLE_CHARGE_NOTE} ${refundableChargeConsent(!!processingFee)}` : `${holdReleaseExplainer(depositAmount.toFixed(2))} ${HOLD_COVERAGE_NOTE}`}
                 </Text>
               </View>
 

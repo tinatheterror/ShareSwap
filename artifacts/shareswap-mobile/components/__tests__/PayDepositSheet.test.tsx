@@ -73,24 +73,30 @@ test("a held deposit shows no fee, places only the hold and sends the server no 
   for (const key of ["processingFee", "totalAmount", "platformFeeChargeId"]) expect(body).not.toHaveProperty(key);
 });
 
-test("a refundable charge shows the server's fee and the total charged now, then confirms", async () => {
+test("a refundable charge pays straight from the one sheet: the consent wording is on it and there is no second sheet", async () => {
   jest.mocked(apiPost).mockRejectedValueOnce(consentError(2.75)).mockResolvedValueOnce({ selectionState: "confirmed" } as never);
-  const tree = renderSheet();
-  await press(tree, hasText("Authorize "));
-  expect(tree.root.findByProps({ testID: "refundable-processing-fee" }).props.children).toEqual(["$", "2.75"]);
-  expect(tree.root.findByProps({ testID: "refundable-total" }).props.children).toEqual(["$", "62.75"]);
-  expect(json(tree)).toContain("Borrows of 5 days or more use a refundable charge");
-  await press(tree, hasText("Confirm refundable payment"));
+  const tree = renderSheet({ startDate: "2026-12-03", endDate: "2026-12-08" });
+  const before = json(tree);
+  expect(before).toContain("Your trust deposit will be charged now and refunded after return.");
+  expect(before).toContain("only the trust deposit is refunded after return");
+  expect(before).toContain("processing fee isn't refundable if you cancel");
+  await press(tree, hasText("fee + Place"));
   expect(jest.mocked(apiPost)).toHaveBeenLastCalledWith("/api/requests/42/confirm-refundable-deposit", {});
-  expect(json(tree)).toContain("Processing fee");
+  const after = json(tree);
+  for (const gone of ["Confirm refundable deposit", "Payment Confirmation", "Confirm refundable payment", "Charged now"]) expect(after).not.toContain(gone);
+  expect(after).toContain("Processing fee");
 });
 
-test("a borrower whose fee is waived sees the deposit alone", async () => {
-  jest.mocked(apiPost).mockRejectedValueOnce(consentError(0));
-  const tree = renderSheet();
-  await press(tree, hasText("Authorize "));
-  expect(tree.root.findAllByProps({ testID: "refundable-processing-fee" })).toHaveLength(0);
-  expect(json(tree)).not.toContain("Charged now");
+test("a card that needs authentication keeps the borrower on the one sheet with the error", async () => {
+  jest.mocked(apiPost).mockRejectedValueOnce(consentError(0)).mockResolvedValueOnce({ requiresAction: true } as never);
+  const tree = renderSheet({ startDate: "2026-12-03", endDate: "2026-12-08" });
+  await press(tree, hasText("Place "));
+  expect(json(tree)).toContain("needs additional authentication");
+  expect(json(tree)).not.toContain("Confirm refundable deposit");
+});
+
+test("a hold's sheet carries no charge consent wording", () => {
+  expect(json(renderSheet())).not.toContain("will be charged now");
 });
 
 test("the deposit comes from the item's replacement value, not $0", () => {
@@ -125,4 +131,14 @@ test("a charge always carries the processing fee in its button, a hold never doe
   const hold = json(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-06" }));
   expect(hold).toContain("Authorize $60 Deposit Hold");
   expect(hold).not.toMatch(/fee \+ Place/);
+});
+
+test("the processing fee shows in the breakdown under the trust deposit for a charge, and not at all for a hold", () => {
+  const charge = renderSheet({ startDate: "2026-12-03", endDate: "2026-12-08" });
+  const fee = charge.root.findByProps({ testID: "deposit-processing-fee" });
+  expect(textOf(fee)).toMatch(/^\$\d+\.\d\d$/);
+  expect(json(charge)).toContain("Processing fee");
+  const hold = renderSheet({ startDate: "2026-12-03", endDate: "2026-12-06" });
+  expect(hold.root.findAllByProps({ testID: "deposit-processing-fee" })).toHaveLength(0);
+  expect(json(hold)).not.toContain("Processing fee");
 });

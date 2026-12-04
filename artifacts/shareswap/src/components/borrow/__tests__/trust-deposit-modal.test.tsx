@@ -53,28 +53,27 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
     expect(payBody.depositAmount).toBe(60);
   });
 
-  it("a refundable charge shows the server's fee and the total charged now, and confirms at that total", async () => {
+  it("a refundable charge pays straight from the one sheet: consent wording on it, no second sheet", async () => {
     mocks.apiRequest.mockRejectedValueOnce(consentError(2.75)).mockResolvedValueOnce(ok({ selectionState: "confirmed", nextStep: "await_handoff" }));
-    renderModal();
+    renderModal({ startDate: "2026-12-03", endDate: "2026-12-08" });
+    const consentText = screen.getByTestId("text-refundable-consent");
+    expect(consentText).toHaveTextContent("Your trust deposit will be charged now and refunded after return.");
+    expect(consentText).toHaveTextContent("only the trust deposit is refunded after return");
+    expect(consentText).toHaveTextContent("processing fee isn't refundable if you cancel");
     fireEvent.click(screen.getByTestId("button-authorize-deposit"));
-    expect(await screen.findByTestId("screen-refundable-deposit-consent")).toBeInTheDocument();
-    expect(screen.getByTestId("text-refundable-consent-message")).toHaveTextContent("Borrows of 5 days or more use a refundable charge");
-    expect(screen.getByTestId("text-refundable-processing-fee")).toHaveTextContent("$2.75");
-    expect(screen.getByTestId("text-refundable-total")).toHaveTextContent("$62.75");
-    const confirm = screen.getByTestId("button-confirm-refundable-payment");
-    expect(confirm).toHaveTextContent("Confirm refundable payment of $62.75");
-    fireEvent.click(confirm);
     await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledWith("POST", "/api/requests/42/confirm-refundable-deposit", {}));
     expect(await screen.findByTestId("row-processing-fee-charged")).toHaveTextContent("$2.75");
+    expect(screen.queryByTestId("screen-refundable-deposit-consent")).toBeNull();
+    expect(screen.queryByText("Confirm refundable deposit")).toBeNull();
   });
 
-  it("a borrower whose fee is waived sees the deposit alone, with no fee rows", async () => {
-    mocks.apiRequest.mockRejectedValueOnce(consentError(0));
-    renderModal();
+  it("a borrower whose fee is waived is charged the deposit alone, with no second sheet", async () => {
+    mocks.apiRequest.mockRejectedValueOnce(consentError(0)).mockResolvedValueOnce(ok({ selectionState: "confirmed", nextStep: "await_handoff" }));
+    renderModal({ startDate: "2026-12-03", endDate: "2026-12-08" });
     fireEvent.click(screen.getByTestId("button-authorize-deposit"));
-    expect(await screen.findByTestId("screen-refundable-deposit-consent")).toBeInTheDocument();
-    expect(screen.queryByTestId("breakdown-refundable-fee")).toBeNull();
-    expect(screen.getByTestId("button-confirm-refundable-payment")).toHaveTextContent("Confirm refundable payment of $60.00");
+    await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledWith("POST", "/api/requests/42/confirm-refundable-deposit", {}));
+    expect(screen.queryByTestId("screen-refundable-deposit-consent")).toBeNull();
+    expect(screen.queryByTestId("row-processing-fee-charged")).toBeNull();
   });
 
   it("quotes the deposit from the item's replacement value, not $0", () => {
@@ -99,4 +98,12 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
     expect(screen.getByText(/deposit hold, not a charge/)).toBeTruthy();
   });
 
+  it("shows the processing fee in the breakdown under the trust deposit for a charge, and not at all for a hold", () => {
+    renderModal({ startDate: "2026-12-03", endDate: "2026-12-08" });
+    expect(screen.getByTestId("text-deposit-processing-fee").textContent).toMatch(/^\$\d+\.\d\d$/);
+    expect(screen.getByText("Processing fee")).toBeTruthy();
+    cleanup();
+    renderModal({ startDate: "2026-12-03", endDate: "2026-12-06" });
+    expect(screen.queryByTestId("row-deposit-processing-fee")).toBeNull();
+  });
 });

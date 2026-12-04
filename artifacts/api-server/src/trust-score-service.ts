@@ -73,6 +73,8 @@ const LEVEL_UP_LEVELS = [
   { name: "ShareSwap Champion", minScore: 500, coins: 5 },
 ];
 
+export const levelUpNoticeText = (name: string, coins: number) => `You're now a ${name}! +${coins} ShareCoins.`;
+
 export interface LevelUpResult {
   /** The highest level reached. */
   name: string;
@@ -83,8 +85,7 @@ export interface LevelUpResult {
 
 /**
  * Pays the level-up bonus for the levels between oldScore and newScore that this person has not been paid for. Call it inside the
- * transaction that saved the new score. `notify: false` pays but sends nothing, for a caller that folds the news into its own
- * notice (verification); it then uses the returned result to word it.
+ * transaction that saved the new score. `notify: false` pays but sends nothing.
  */
 export async function grantLevelUpRewards(
   tx: any,
@@ -115,15 +116,10 @@ export async function grantLevelUpRewards(
     });
   }
   if (options.notify !== false) {
-    const reviewRef = options.reviewId ? { reviewId: options.reviewId } : {};
+    // One notice carries the news and the coins; a caller that pushes does so with the same words (levelUpNoticeText).
     await tx.insert(notifications).values({
-      userId, type: "sharecoin_earned", title: `+${coinsReward} ShareCoins earned`,
-      message: `You earned ${coinsReward} ShareCoins for reaching ${paid.length > 1 ? paid.map((l) => l.name).join(" and ") : name}!`,
-      link: "/achievements", isRead: false, ...reviewRef,
-    } as any);
-    await tx.insert(notifications).values({
-      userId, type: "level_up", title: `Level up — ${name}! 🎉`,
-      message: `You've reached ${name}. Keep sharing to unlock more perks!`, link: "/achievements", isRead: false, ...reviewRef,
+      userId, type: "level_up", title: `Level up — ${name}! 🎉`, message: levelUpNoticeText(name, coinsReward),
+      link: "/achievements", isRead: false, ...(options.reviewId ? { reviewId: options.reviewId } : {}),
     } as any);
   }
   return { name, levels: paid.map((l) => l.name), coinsReward };

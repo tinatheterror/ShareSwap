@@ -3,7 +3,6 @@ import { after, before, test } from "node:test";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, notifications, userAchievements, pool, reputationActivities, shareCoinsTransactions, users, verifications } from "@workspace/db";
 import { hashPassword } from "./auth.js";
-import { VERIFIED_MESSAGE } from "./verification-completion.js";
 import { Client, startApp } from "./auth-test-client.js";
 
 // The Verified badge is users.isVerified: an approved ID AND a card on file.
@@ -103,12 +102,13 @@ test("an approved ID alone pays no reward and sends no notification", async () =
 test("an approved ID plus a card pays the badge, +5 ShareCoins, the trust boost and the notifications once", async () => {
   const l = await ledger("withcard");
   // The achievements check that follows the reward adds its own badge notification (the "verified member" achievement).
-  assert.deepEqual([l.user.isVerified, l.coins, l.activities, l.notes], [true, 1, 1, ["badge_earned", "sharecoin_earned"]]);
+  assert.deepEqual([l.user.isVerified, l.coins, l.activities, l.notes], [true, 1, 1, ["badge_earned", "level_up", "sharecoin_earned"]]);
   assert.ok(Number(l.user.coins) >= 5, "the +5 (the achievement can add a little more)");
   assert.equal(Number(l.user.score), 50);
-  // The boost reaches Neighbour: its bonus is paid, and the news is folded into the one verification notice.
-  const note = (await db.select().from(notifications).where(and(eq(notifications.userId, ids.withcard), eq(notifications.type, "sharecoin_earned"))))[0];
-  assert.equal(note.message, `${VERIFIED_MESSAGE} You're now a Neighbour and earned 5 ShareCoins.`);
+  // The boost reaches Neighbour: its bonus is paid, with a level-up notice of its own beside the verification notice.
+  const notes = await db.select().from(notifications).where(eq(notifications.userId, ids.withcard));
+  assert.equal(notes.find((n) => n.type === "sharecoin_earned")?.message, "You're verified! +5 ShareCoins and +50 Trust Score.");
+  assert.equal(notes.find((n) => n.type === "level_up")?.message, "You're now a Neighbour! +5 ShareCoins.");
   const bonus = await db.select().from(shareCoinsTransactions).where(and(eq(shareCoinsTransactions.userId, ids.withcard), eq(shareCoinsTransactions.description, "Level Up Bonus — Neighbour")));
   assert.equal(bonus.length, 1);
 });
@@ -120,7 +120,7 @@ test("a card saved after the ID completes verification and pays once; saving aga
   assert.deepEqual(await completeVerificationIfReady(ids.nocard), { verified: true, rewarded: true });
   assert.deepEqual(await completeVerificationIfReady(ids.nocard), { verified: true, rewarded: false });
   let l = await ledger("nocard");
-  assert.deepEqual([l.user.isVerified, l.coins, l.activities, l.notes], [true, 1, 1, ["sharecoin_earned"]]);
+  assert.deepEqual([l.user.isVerified, l.coins, l.activities, l.notes], [true, 1, 1, ["level_up", "sharecoin_earned"]]);
   assert.equal(Number(l.user.coins), 10, "+5 verification and +5 Neighbour");
   assert.equal(Number(l.user.score), 50);
 

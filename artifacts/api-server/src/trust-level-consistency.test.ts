@@ -56,7 +56,7 @@ test("penalties and awards update the stored level with the score", async () => 
       const notes = await db.select({ type: notifications.type }).from(notifications).where(eq(notifications.userId, user.id));
       return { coins: Number(u.coins), types: notes.map((n) => n.type).sort() };
     };
-    assert.deepEqual(await levelUpState(), { coins: 5, types: ["level_up", "sharecoin_earned"] });
+    assert.deepEqual(await levelUpState(), { coins: 5, types: ["level_up"] });
 
     await awardTrustPoints(user.id, "fraud_abuse", -500);
     assert.deepEqual(await readTrust(), { score: 0, level: "Newcomer" });
@@ -71,7 +71,7 @@ test("penalties and awards update the stored level with the score", async () => 
     // Falling and climbing back over the same line pays nothing a second time.
     await awardTrustPoints(user.id, "item_not_returned", -10);
     await awardTrustPoints(user.id, "gifting_completed", 10);
-    assert.deepEqual(await levelUpState(), { coins: 5, types: ["level_up", "sharecoin_earned"] });
+    assert.deepEqual(await levelUpState(), { coins: 5, types: ["level_up"] });
   } finally {
     await db.delete(notifications).where(eq(notifications.userId, user.id));
     await db.delete(shareCoinsTransactions).where(eq(shareCoinsTransactions.userId, user.id));
@@ -79,7 +79,7 @@ test("penalties and awards update the stored level with the score", async () => 
     await db.delete(users).where(eq(users.id, user.id));
   }
 });
-test("one award that crosses several levels pays each level once and sends one combined notice", async () => {
+test("one award that crosses several levels pays each level once and sends one level-up notice", async () => {
   const [user] = await db.insert(users).values({ username: `trust-multi-level-${Date.now()}`, trustScore: 40, reputationLevel: "Newcomer" }).returning({ id: users.id });
   try {
     await awardTrustPoints(user.id, "borrow_return_perfect" as any, 120);
@@ -89,7 +89,7 @@ test("one award that crosses several levels pays each level once and sends one c
     const bonuses = await db.select({ d: shareCoinsTransactions.description }).from(shareCoinsTransactions).where(eq(shareCoinsTransactions.userId, user.id));
     assert.deepEqual(bonuses.map((b) => b.d).sort(), ["Level Up Bonus — Neighbour", "Level Up Bonus — Trusted Member"]);
     const notes = await db.select({ type: notifications.type, title: notifications.title }).from(notifications).where(eq(notifications.userId, user.id));
-    assert.deepEqual(notes.map((n) => n.type).sort(), ["level_up", "sharecoin_earned"]);
+    assert.deepEqual(notes.map((n) => n.type), ["level_up"]);
     assert.ok(notes.some((n) => n.title === "Level up — Trusted Member! 🎉"));
   } finally {
     await db.delete(notifications).where(eq(notifications.userId, user.id));

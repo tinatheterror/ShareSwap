@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db, notifications, userAchievements, pool, reputationActivities, shareCoinsTransactions, users, verifications } from "@workspace/db";
 import { hashPassword } from "./auth.js";
+import { VERIFIED_MESSAGE } from "./verification-completion.js";
 import { Client, startApp } from "./auth-test-client.js";
 
 // The Verified badge is users.isVerified: an approved ID AND a card on file.
@@ -105,6 +106,11 @@ test("an approved ID plus a card pays the badge, +5 ShareCoins, the trust boost 
   assert.deepEqual([l.user.isVerified, l.coins, l.activities, l.notes], [true, 1, 1, ["badge_earned", "sharecoin_earned"]]);
   assert.ok(Number(l.user.coins) >= 5, "the +5 (the achievement can add a little more)");
   assert.equal(Number(l.user.score), 50);
+  // The boost reaches Neighbour: its bonus is paid, and the news is folded into the one verification notice.
+  const note = (await db.select().from(notifications).where(and(eq(notifications.userId, ids.withcard), eq(notifications.type, "sharecoin_earned"))))[0];
+  assert.equal(note.message, `${VERIFIED_MESSAGE} You're now a Neighbour and earned 5 ShareCoins.`);
+  const bonus = await db.select().from(shareCoinsTransactions).where(and(eq(shareCoinsTransactions.userId, ids.withcard), eq(shareCoinsTransactions.description, "Level Up Bonus — Neighbour")));
+  assert.equal(bonus.length, 1);
 });
 
 test("a card saved after the ID completes verification and pays once; saving again, or removing and re-adding the card, pays nothing more", async () => {
@@ -115,7 +121,7 @@ test("a card saved after the ID completes verification and pays once; saving aga
   assert.deepEqual(await completeVerificationIfReady(ids.nocard), { verified: true, rewarded: false });
   let l = await ledger("nocard");
   assert.deepEqual([l.user.isVerified, l.coins, l.activities, l.notes], [true, 1, 1, ["sharecoin_earned"]]);
-  assert.equal(Number(l.user.coins), 5);
+  assert.equal(Number(l.user.coins), 10, "+5 verification and +5 Neighbour");
   assert.equal(Number(l.user.score), 50);
 
   await db.update(users).set({ stripePaymentMethodId: null, isVerified: false }).where(eq(users.id, ids.nocard));
@@ -123,7 +129,7 @@ test("a card saved after the ID completes verification and pays once; saving aga
   assert.deepEqual(await completeVerificationIfReady(ids.nocard), { verified: true, rewarded: false });
   l = await ledger("nocard");
   assert.deepEqual([l.user.isVerified, l.coins, l.activities], [true, 1, 1]);
-  assert.equal(Number(l.user.coins), 5);
+  assert.equal(Number(l.user.coins), 10, "+5 verification and +5 Neighbour");
 });
 
 test("two requests finishing the second half at once pay once", async () => {

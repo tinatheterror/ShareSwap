@@ -99,7 +99,7 @@ test("an approved ID alone pays nothing; the card that completes verification pa
   await addCard(friend.id);
   assert.deepEqual(await completeVerificationIfReady(friend.id), { verified: true, rewarded: true });
   assert.equal(await coins(referrer.id), REFERRER_REWARD);
-  assert.equal(await coins(friend.id), 5 /* the verification bonus */ + FRIEND_REWARD);
+  assert.equal(await coins(friend.id), 5 /* the verification bonus */ + 5 /* the Neighbour level-up bonus */ + FRIEND_REWARD);
   const row = await referralOf(friend.id);
   assert.deepEqual([row.rewardOutcome, row.isRewardClaimed, !!row.referredVerifiedAt, !!row.rewardedAt], ["paid", true, true, true]);
   assert.equal(await earned(referrer.id, "Referral bonus: Your friend got verified"), 1);

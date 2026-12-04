@@ -218,6 +218,7 @@ import {
   formatReputationActivityDescription,
   trustLevelForScore,
   trustLevelForSqlScore,
+  grantLevelUpRewards,
 } from "../trust-score-service";
 import { getTierBand, shareCoinsByTierPayload, shareCoinsForTier } from "../tier-bands";
 import { isOriginalValueRange, ORIGINAL_VALUE_RANGES, shareCoinTierForRange, shareCoinTiersPayload } from "../replacement-value";
@@ -9117,8 +9118,8 @@ Respond with ONLY the category name, nothing else.`
   });
 
   // Should this person be asked to leave a review for a completed request they were not watching when it completed (for example the
-  // owner when the other person entered the handoff code)? Same rules as the chat's own prompt: a swap or gift asks both people, a
-  // borrow or rental asks the borrower or renter (the owner rates the condition when confirming the return). Not once they have
+  // owner when the other person entered the handoff code)? Same rules as the chat's own prompt: both people are asked, whatever the
+  // request type (the owner's condition rating at a return is separate from a review of the borrower). Not once they have
   // reviewed, and only inside the review window that "Leave a review" in the inbox uses.
   app.get("/api/requests/:requestId/review-status", async (req, res) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
@@ -9131,9 +9132,8 @@ Respond with ONLY the category name, nothing else.`
       if (!isOwner && !isRequester) return res.status(403).json({ error: "Unauthorized" });
       const completedAt = ["COMPLETED", "COMPLETED_EARLY"].includes(row.item_requests.status) ? deriveCompletedAt(row.item_requests as any) : null;
       const reviewed = (await reviewedRequestIds(req.user.id, [requestId])).has(requestId);
-      const bothSides = row.item_requests.requestType === "SWAP" || row.item_requests.requestType === "GIFT";
       const inWindow = !!completedAt && Date.now() <= completedAt.getTime() + REVIEW_WINDOW_DAYS * 24 * 3_600_000;
-      res.json({ reviewed, shouldPrompt: inWindow && !reviewed && (bothSides ? true : isRequester) });
+      res.json({ reviewed, shouldPrompt: inWindow && !reviewed });
     } catch (error) {
       res.status(500).json({ error: "Failed to load the review status" });
     }
@@ -14125,29 +14125,9 @@ Respond with ONLY the category name, nothing else.`
             reputationLevel: trustLevelForSqlScore(updatedScore),
           }).where(eq(users.id, reviewedUserId));
 
-          const LEVEL_THRESHOLDS = [
-            { name: "Newcomer", minScore: 0, coinsReward: 0 },
-            { name: "Neighbour", minScore: 50, coinsReward: 5 },
-            { name: "Trusted Member", minScore: 150, coinsReward: 5 },
-            { name: "Community Pillar", minScore: 300, coinsReward: 5 },
-            { name: "ShareSwap Champion", minScore: 500, coinsReward: 5 },
-          ];
-          const getLevelForScore = (score: number) =>
-            [...LEVEL_THRESHOLDS].reverse().find(level => score >= level.minScore) ?? LEVEL_THRESHOLDS[0];
-          const oldLevelDef = getLevelForScore(oldScore);
-          const newLevelDef = getLevelForScore(Math.max(0, oldScore + totalPoints));
-          if (newLevelDef.name !== oldLevelDef.name) {
-            if (newLevelDef.coinsReward > 0) {
-              await tx.update(users).set({ shareCoins: sql`share_coins + ${newLevelDef.coinsReward}` })
-                .where(eq(users.id, reviewedUserId));
-              await tx.insert(shareCoinsTransactions).values({
-                userId: reviewedUserId, amount: newLevelDef.coinsReward.toString(),
-                description: `Level Up Bonus — ${newLevelDef.name}`, transactionType: "EARNED",
-                reviewId: review.id,
-              });
-            }
-            levelUp = { name: newLevelDef.name, coinsReward: newLevelDef.coinsReward };
-          }
+          // Pays each level crossed once and sends one combined notice (see grantLevelUpRewards).
+          const granted = await grantLevelUpRewards(tx, reviewedUserId, oldScore, Math.min(500, Math.max(0, oldScore + totalPoints)), { reviewId: review.id });
+          if (granted) levelUp = { name: granted.name, coinsReward: granted.coinsReward };
         }
 
         const lowReviewPenaltyResult = await applyRequiredLowReviewPenalty({
@@ -14157,24 +14137,6 @@ Respond with ONLY the category name, nothing else.`
             applyLowReviewPenalty(reviewedUserId, review.id, penaltyRating, negativeTags, tx),
         });
 
-        // Persist all review-triggered effects before commit; delivery to WebSocket is
-        // best-effort after commit, but the inbox records themselves are not.
-        if (levelUp) {
-          if (levelUp.coinsReward > 0) {
-            await tx.insert(notifications).values({
-              userId: reviewedUserId, type: "sharecoin_earned",
-              title: `+${levelUp.coinsReward} ShareCoins earned`,
-              message: `You earned ${levelUp.coinsReward} ShareCoins for reaching ${levelUp.name}!`,
-              link: "/achievements", isRead: false, reviewId: review.id,
-            } as any);
-          }
-          await tx.insert(notifications).values({
-            userId: reviewedUserId, type: "level_up",
-            title: `Level up — ${levelUp.name}! 🎉`,
-            message: `You've reached ${levelUp.name}. Keep sharing to unlock more perks!`,
-            link: "/achievements", isRead: false, reviewId: review.id,
-          } as any);
-        }
         const stars = '★'.repeat(rating) + '☆'.repeat(5 - rating);
         const breakdownParts: string[] = [];
         if (reviewPoints > 0) breakdownParts.push(`${rating}★ review +${reviewPoints}`);

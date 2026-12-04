@@ -573,12 +573,9 @@ export function ChatWidget() {
       if (!was || wasDone || !isNowDone) continue;
       const isOwner     = req.item.ownerId === user.id;
       const isRequester = req.requesterId === user.id;
-      const isBothSides = req.requestType === "SWAP" || req.requestType === "GIFT";
-      // For BORROW/RENT the owner already rated condition in the confirm-return modal — skip the review popup for them.
-      // For SWAP/GIFT there's no condition step so both sides get the review prompt.
-      const shouldPrompt = isBothSides
-        ? isOwner || isRequester
-        : isRequester; // borrower/renter gets the prompt; lender/owner does not
+      // Both sides are asked for every request type. For BORROW/RENT the owner's condition rating in the confirm-return modal
+      // is separate from a review of the borrower.
+      const shouldPrompt = isOwner || isRequester;
       if (shouldPrompt && !showReviewPrompt) {
         setReviewForRequest(req);
         setShowReviewPrompt(true);

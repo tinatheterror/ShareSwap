@@ -20,7 +20,7 @@
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { pool, db } from "@workspace/db";
+import { pool, db, notifications, shareCoinsTransactions } from "@workspace/db";
 import { users, items, itemRequests, reputationActivities } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 import {
@@ -187,6 +187,12 @@ after(async () => {
 
   await db.delete(items).where(eq(items.id, item1Id));
   await db.delete(items).where(eq(items.id, item2Id));
+  await db.delete(notifications).where(eq(notifications.userId, user1Id));
+  await db.delete(shareCoinsTransactions).where(eq(shareCoinsTransactions.userId, user1Id));
+  await db.delete(notifications).where(eq(notifications.userId, user2Id));
+  await db.delete(shareCoinsTransactions).where(eq(shareCoinsTransactions.userId, user2Id));
+  await db.delete(notifications).where(eq(notifications.userId, concurrentScoreUserId));
+  await db.delete(shareCoinsTransactions).where(eq(shareCoinsTransactions.userId, concurrentScoreUserId));
   await db.delete(users).where(eq(users.id, user1Id));
   await db.delete(users).where(eq(users.id, user2Id));
   await db.delete(users).where(eq(users.id, concurrentScoreUserId));

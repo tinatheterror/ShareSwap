@@ -1,6 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { db, pool, reputationActivities, users } from "@workspace/db";
+import { db, notifications, pool, reputationActivities, shareCoinsTransactions, users } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
 import {
   awardTrustPoints,
@@ -50,6 +50,13 @@ test("penalties and awards update the stored level with the score", async () => 
 
     await awardTrustPoints(user.id, "gifting_completed", 10);
     assert.deepEqual(await readTrust(), { score: 302, level: "Community Pillar" });
+    // Reaching a level through any award pays the bonus and sends the notices, once per level.
+    const levelUpState = async () => {
+      const [u] = await db.select({ coins: users.shareCoins }).from(users).where(eq(users.id, user.id));
+      const notes = await db.select({ type: notifications.type }).from(notifications).where(eq(notifications.userId, user.id));
+      return { coins: Number(u.coins), types: notes.map((n) => n.type).sort() };
+    };
+    assert.deepEqual(await levelUpState(), { coins: 5, types: ["level_up", "sharecoin_earned"] });
 
     await awardTrustPoints(user.id, "fraud_abuse", -500);
     assert.deepEqual(await readTrust(), { score: 0, level: "Newcomer" });
@@ -60,7 +67,33 @@ test("penalties and awards update the stored level with the score", async () => 
       reputationLevel: trustLevelForSqlScore(raisedScore),
     }).where(eq(users.id, user.id));
     assert.deepEqual(await readTrust(), { score: 500, level: "ShareSwap Champion" });
+
+    // Falling and climbing back over the same line pays nothing a second time.
+    await awardTrustPoints(user.id, "item_not_returned", -10);
+    await awardTrustPoints(user.id, "gifting_completed", 10);
+    assert.deepEqual(await levelUpState(), { coins: 5, types: ["level_up", "sharecoin_earned"] });
   } finally {
+    await db.delete(notifications).where(eq(notifications.userId, user.id));
+    await db.delete(shareCoinsTransactions).where(eq(shareCoinsTransactions.userId, user.id));
+    await db.delete(reputationActivities).where(eq(reputationActivities.userId, user.id));
+    await db.delete(users).where(eq(users.id, user.id));
+  }
+});
+test("one award that crosses several levels pays each level once and sends one combined notice", async () => {
+  const [user] = await db.insert(users).values({ username: `trust-multi-level-${Date.now()}`, trustScore: 40, reputationLevel: "Newcomer" }).returning({ id: users.id });
+  try {
+    await awardTrustPoints(user.id, "borrow_return_perfect" as any, 120);
+    const [row] = await db.select({ coins: users.shareCoins, score: users.trustScore }).from(users).where(eq(users.id, user.id));
+    assert.equal(row.score, 160);
+    assert.equal(Number(row.coins), 10, "Neighbour and Trusted Member");
+    const bonuses = await db.select({ d: shareCoinsTransactions.description }).from(shareCoinsTransactions).where(eq(shareCoinsTransactions.userId, user.id));
+    assert.deepEqual(bonuses.map((b) => b.d).sort(), ["Level Up Bonus — Neighbour", "Level Up Bonus — Trusted Member"]);
+    const notes = await db.select({ type: notifications.type, title: notifications.title }).from(notifications).where(eq(notifications.userId, user.id));
+    assert.deepEqual(notes.map((n) => n.type).sort(), ["level_up", "sharecoin_earned"]);
+    assert.ok(notes.some((n) => n.title === "Level up — Trusted Member! 🎉"));
+  } finally {
+    await db.delete(notifications).where(eq(notifications.userId, user.id));
+    await db.delete(shareCoinsTransactions).where(eq(shareCoinsTransactions.userId, user.id));
     await db.delete(reputationActivities).where(eq(reputationActivities.userId, user.id));
     await db.delete(users).where(eq(users.id, user.id));
   }

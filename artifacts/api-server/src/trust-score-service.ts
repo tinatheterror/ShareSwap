@@ -1,5 +1,5 @@
 import { db } from "@workspace/db";
-import { users, reputationActivities, itemRequests } from "@workspace/db";
+import { users, reputationActivities, itemRequests, shareCoinsTransactions, notifications } from "@workspace/db";
 import { eq, and, gte, isNull, like, sql, type SQL } from "drizzle-orm";
 
 export const TRUST_POINTS = {
@@ -61,6 +61,72 @@ export function trustLevelForSqlScore(score: SQL): SQL<string> {
     WHEN ${score} >= 150 THEN 'Trusted Member'
     WHEN ${score} >= 50 THEN 'Neighbour'
     ELSE 'Newcomer' END`;
+}
+
+// Reaching a new level pays ShareCoins and sends the level-up notice, whichever action moved the score (a review, a completed
+// borrow, a swap, verification). Each level pays once per person: crossing the same line again after a penalty pays nothing.
+// An award that crosses several levels pays each one it crossed (once each) and sends one combined notice.
+const LEVEL_UP_LEVELS = [
+  { name: "Neighbour", minScore: 50, coins: 5 },
+  { name: "Trusted Member", minScore: 150, coins: 5 },
+  { name: "Community Pillar", minScore: 300, coins: 5 },
+  { name: "ShareSwap Champion", minScore: 500, coins: 5 },
+];
+
+export interface LevelUpResult {
+  /** The highest level reached. */
+  name: string;
+  /** Every level paid by this call, lowest first. */
+  levels: string[];
+  coinsReward: number;
+}
+
+/**
+ * Pays the level-up bonus for the levels between oldScore and newScore that this person has not been paid for. Call it inside the
+ * transaction that saved the new score. `notify: false` pays but sends nothing, for a caller that folds the news into its own
+ * notice (verification); it then uses the returned result to word it.
+ */
+export async function grantLevelUpRewards(
+  tx: any,
+  userId: number,
+  oldScore: number,
+  newScore: number,
+  options: { notify?: boolean; reviewId?: number } = {},
+): Promise<LevelUpResult | null> {
+  if (newScore <= oldScore) return null;
+  const crossed = LEVEL_UP_LEVELS.filter((level) => level.minScore > oldScore && level.minScore <= newScore);
+  const paid: typeof crossed = [];
+  for (const level of crossed) {
+    const [already] = await tx
+      .select({ id: shareCoinsTransactions.id })
+      .from(shareCoinsTransactions)
+      .where(and(eq(shareCoinsTransactions.userId, userId), eq(shareCoinsTransactions.description, `Level Up Bonus — ${level.name}`)))
+      .limit(1);
+    if (!already) paid.push(level);
+  }
+  if (paid.length === 0) return null;
+  const coinsReward = paid.reduce((sum, level) => sum + level.coins, 0);
+  const name = paid[paid.length - 1].name;
+  await tx.update(users).set({ shareCoins: sql`share_coins + ${coinsReward}` }).where(eq(users.id, userId));
+  for (const level of paid) {
+    await tx.insert(shareCoinsTransactions).values({
+      userId, amount: level.coins.toString(), description: `Level Up Bonus — ${level.name}`, transactionType: "EARNED",
+      ...(options.reviewId ? { reviewId: options.reviewId } : {}),
+    });
+  }
+  if (options.notify !== false) {
+    const reviewRef = options.reviewId ? { reviewId: options.reviewId } : {};
+    await tx.insert(notifications).values({
+      userId, type: "sharecoin_earned", title: `+${coinsReward} ShareCoins earned`,
+      message: `You earned ${coinsReward} ShareCoins for reaching ${paid.length > 1 ? paid.map((l) => l.name).join(" and ") : name}!`,
+      link: "/achievements", isRead: false, ...reviewRef,
+    } as any);
+    await tx.insert(notifications).values({
+      userId, type: "level_up", title: `Level up — ${name}! 🎉`,
+      message: `You've reached ${name}. Keep sharing to unlock more perks!`, link: "/achievements", isRead: false, ...reviewRef,
+    } as any);
+  }
+  return { name, levels: paid.map((l) => l.name), coinsReward };
 }
 
 // Grace pass configuration - first-time offenders get a warning instead of penalty
@@ -209,6 +275,7 @@ export async function awardTrustPoints(
       .update(users)
       .set({ trustScore: newScore, reputationLevel: trustLevelForScore(newScore) })
       .where(eq(users.id, userId));
+    await grantLevelUpRewards(tx, userId, currentScore, newScore);
     return { newScore, pointsAwarded: recordedPoints, previousScore: currentScore };
   };
   return executor === db ? db.transaction(persistAward) : persistAward(executor);

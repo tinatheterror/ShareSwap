@@ -142,11 +142,11 @@ for (const type of ["SWAP", "GIFT"]) {
   });
 }
 
-test("a completed borrow or rental asks the borrower or renter; the owner already rated the condition at the return", async () => {
+test("a completed borrow or rental asks the borrower or renter and the owner; the owner's condition rating at the return is separate", async () => {
   for (const type of ["BORROW", "RENT"]) {
     const id = await done(type);
     assert.equal((await status(requester, id)).shouldPrompt, true, type);
-    assert.equal((await status(owner, id)).shouldPrompt, false, type);
+    assert.equal((await status(owner, id)).shouldPrompt, true, type);
   }
 });
 

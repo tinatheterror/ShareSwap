@@ -517,6 +517,32 @@ test("the requester accepting the owner's counter accepts the request: no second
   }
 });
 
+test("after a counter is accepted, the request's own start and end are the countered dates, as GET /api/requests returns them to the apps", async () => {
+  clock = OCT_4_EVENING_PDT;
+  await db.update(users).set({ shareCoins: "100000.00" }).where(eq(users.id, userIds[1]));
+  // Original Oct 10-20 (11 days); countered Oct 8-25 (18 days). The deposit sheet counts days from these fields to choose hold or charge.
+  const cases: [string, TestClient, number][] = [
+    ["owner's counter accepted by the requester", requester, userIds[0]],
+    ["requester's counter accepted by the owner", owner, userIds[1]],
+  ];
+  for (const [label, accepter, proposer] of cases) {
+    const requestId = await createPendingRequest("BORROW", "2026-10-10", { ...ownersCounter, counterProposedBy: proposer });
+    const { response } = await acceptCounterAs(accepter, requestId);
+    assert.equal(response.status, 200, label);
+
+    const [row] = await db.select().from(itemRequests).where(eq(itemRequests.id, requestId));
+    assert.equal(row.startDate?.toISOString().slice(0, 10), "2026-10-08", label);
+    assert.equal(row.endDate?.toISOString().slice(0, 10), "2026-10-25", `${label}: the end date is promoted too`);
+
+    const list = await requester.request("/api/requests");
+    assert.equal(list.status, 200);
+    const listed = ((await list.json()) as Record<string, any>[]).find((r) => r.id === requestId);
+    assert.ok(listed, `${label}: the request is listed`);
+    assert.equal(String(listed.startDate).slice(0, 10), "2026-10-08", label);
+    assert.equal(String(listed.endDate).slice(0, 10), "2026-10-25", label);
+  }
+});
+
 test("an owner's counter for an in-person deposit goes straight to the in-person step when the requester accepts", async () => {
   clock = OCT_4_EVENING_PDT;
   const requestId = await createPendingRequest("BORROW", "2026-10-10", { ...ownersCounter, counterProposedBy: userIds[0] });

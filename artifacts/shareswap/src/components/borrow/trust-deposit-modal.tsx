@@ -7,7 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { Lock, Loader2, MessageCircle, Coins } from "lucide-react";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
-import { usePricingBands } from "@/lib/pricing-bands";
+import { borrowDepositMode, borrowRuleDays, usePricingBands } from "@/lib/pricing-bands";
 import { format } from "date-fns";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { getStripePromise } from "@/lib/stripe-client";
@@ -111,6 +111,8 @@ export function TrustDepositModal({
   })();
 
   const depositAmount = depositCalc?.finalDeposit ?? 0;
+  // A borrow of 5 days or more (the accepted dates) takes its deposit as a refundable charge, not a hold: say so before the borrower taps.
+  const isCharge = !isRental && borrowDepositMode(bands, borrowRuleDays(request.startDate, request.endDate)) === "refundable_charge";
 
   const payDepositMutation = useMutation({
     mutationFn: async () => {
@@ -299,7 +301,7 @@ export function TrustDepositModal({
               <div className="flex justify-between items-start">
                 <div>
                   <p className="text-gray-700 font-medium">{isRental ? "Security deposit" : "Trust deposit"}</p>
-                  <p className="text-xs text-blue-500">{temporaryHoldLabel(depositAmount)} · not charged unless a claim is opened</p>
+                  <p className="text-xs text-blue-500">{isCharge ? `${formatMoney(depositAmount)} refundable charge · refunded after a safe return` : `${temporaryHoldLabel(depositAmount)} · not charged unless a claim is opened`}</p>
                 </div>
                 <span className="font-semibold text-gray-900">{depositReady ? `$${depositAmount.toFixed(2)}` : "—"}</span>
               </div>
@@ -312,9 +314,11 @@ export function TrustDepositModal({
             )}
 
             <div className="text-center text-xs text-blue-600 bg-blue-50 rounded-lg px-3 py-2 mb-3 space-y-1" data-testid="text-deposit-hold-explainer">
-              <p><span className="font-medium">{holdPendingNotice(depositAmount)}</span></p>
-              <p>{holdReleaseExplainer(depositAmount)}</p>
-              <p className="text-blue-500">{HOLD_COVERAGE_NOTE}</p>
+              {isCharge ? <p>{REFUNDABLE_CHARGE_NOTE}</p> : <>
+                <p><span className="font-medium">{holdPendingNotice(depositAmount)}</span></p>
+                <p>{holdReleaseExplainer(depositAmount)}</p>
+                <p className="text-blue-500">{HOLD_COVERAGE_NOTE}</p>
+              </>}
             </div>
 
             {!isRental && (
@@ -336,13 +340,13 @@ export function TrustDepositModal({
                   Processing…
                 </>
               ) : (
-                `Place ${formatMoney(depositAmount)} hold`
+                isCharge ? "Review refundable deposit" : `Place ${formatMoney(depositAmount)} hold`
               )}
             </Button>
 
             <p className="text-center text-xs text-gray-300 flex items-start justify-center gap-1 mb-2">
               <Lock className="h-3 w-3 flex-shrink-0 mt-px" />
-              {NOT_CHARGED_UNLESS_CLAIM}
+              {isCharge ? "You'll confirm the charge on the next step." : NOT_CHARGED_UNLESS_CLAIM}
             </p>
 
             <Button

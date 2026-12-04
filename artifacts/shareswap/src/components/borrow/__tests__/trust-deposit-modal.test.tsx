@@ -18,12 +18,12 @@ vi.mock("@stripe/react-stripe-js", () => ({
 import { TrustDepositModal } from "../trust-deposit-modal";
 
 const ok = (body: unknown) => ({ json: async () => body });
-const renderModal = () => render(
+const renderModal = (over: { replacementValue?: number | null; startDate?: string; endDate?: string } = {}) => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>
     <TrustDepositModal
       isOpen onClose={vi.fn()} requestType="BORROW" ownerId={1} trustScore={0} onSuccess={vi.fn()}
-      request={{ id: 42, itemId: 7, deliveryMethod: "pickup", depositMethod: "in_app", startDate: "2026-12-01", endDate: "2026-12-03" }}
-      item={{ name: "Camping stove", tier: 2, replacementValue: 200, shareCoinPrice: "7", photos: [] }}
+      request={{ id: 42, itemId: 7, deliveryMethod: "pickup", depositMethod: "in_app", startDate: over.startDate ?? "2026-12-01", endDate: over.endDate ?? "2026-12-03" }}
+      item={{ name: "Camping stove", tier: 2, replacementValue: "replacementValue" in over ? over.replacementValue : 200, shareCoinPrice: "7", photos: [] }}
     />
   </QueryClientProvider>,
 );
@@ -75,5 +75,27 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
     expect(await screen.findByTestId("screen-refundable-deposit-consent")).toBeInTheDocument();
     expect(screen.queryByTestId("breakdown-refundable-fee")).toBeNull();
     expect(screen.getByTestId("button-confirm-refundable-payment")).toHaveTextContent("Confirm refundable payment of $60.00");
+  });
+
+  it("quotes the deposit from the item's replacement value, not $0", () => {
+    renderModal({ replacementValue: 200 });
+    expect(screen.getAllByText(/\$60\.00/).length).toBeGreaterThan(0);
+    expect(screen.queryByText("$0.00")).toBeNull();
+    cleanup();
+    renderModal({ replacementValue: null });
+    expect((screen.getByTestId("button-authorize-deposit") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("a 5-day or longer borrow (Dec 3-8) shows a refundable charge, not a hold", () => {
+    renderModal({ startDate: "2026-12-03", endDate: "2026-12-08" });
+    expect(screen.getAllByText(/refundable charge/).length).toBeGreaterThan(0);
+    expect(screen.getByTestId("button-authorize-deposit").textContent).toBe("Review refundable deposit");
+    expect(screen.queryByText(/deposit hold, not a charge/)).toBeNull();
+  });
+
+  it("a borrow of up to 4 days still shows a hold", () => {
+    renderModal({ startDate: "2026-12-03", endDate: "2026-12-06" });
+    expect(screen.getByTestId("button-authorize-deposit").textContent).toMatch(/^Place .* hold$/);
+    expect(screen.getByText(/deposit hold, not a charge/)).toBeTruthy();
   });
 });

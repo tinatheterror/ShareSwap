@@ -26,9 +26,9 @@ import { Shield, Lock, Coins, CheckCircle } from "lucide-react-native";
 import { useColors } from "@/hooks/useColors";
 import { apiPost } from "@/lib/api";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
-import { usePricingBands } from "@/lib/pricing-bands";
+import { usePricingBands, borrowDepositMode, borrowRuleDays } from "@/lib/pricing-bands";
 import { paymentErrorMessage } from "@/lib/payment-error";
-import { holdTitle, holdPendingNote, holdReleaseExplainer, holdPlacedMessage, HOLD_COVERAGE_NOTE, DEPOSIT_HOLD_FAILURE_NOTE } from "@/lib/depositCopy";
+import { holdTitle, holdPendingNote, holdReleaseExplainer, holdPlacedMessage, HOLD_COVERAGE_NOTE, DEPOSIT_HOLD_FAILURE_NOTE, REFUNDABLE_CHARGE_NOTE } from "@/lib/depositCopy";
 
 const PRIMARY = "#0d9488";
 
@@ -75,6 +75,8 @@ export interface PayDepositSheetProps {
     name: string;
     tier: number | null;
     originalValue: string | null;
+    /** What the deposit is worked out from (the item's maximum charge). */
+    replacementValue: number | string | null;
     shareCoinPrice: number | null;
   };
   startDate: string | null;
@@ -122,6 +124,8 @@ export function PayDepositSheet({
   const depositCalc = quoted ?? { baseDeposit: 0, trustDiscount: 0, discountPercentage: 0, finalDeposit: 0, trustScore };
   const depositAmount = depositCalc.finalDeposit;
   const shareCoins = computeShareCoins(startDate, endDate, item.shareCoinPrice ?? 5);
+  // Five days or more (the accepted dates) takes the deposit as a refundable charge, not a hold: say so before the borrower taps, as the server will.
+  const isCharge = borrowDepositMode(bands, borrowRuleDays(startDate, endDate)) === "refundable_charge";
 
   // ── Pay handler ──────────────────────────────────────────────────────────────
 
@@ -355,7 +359,7 @@ export function PayDepositSheet({
                        Trust deposit
                     </Text>
                     <Text style={[s.breakdownNote, { color: "#2563eb", marginTop: 2 }]}>
-                      {holdTitle(depositAmount.toFixed(2))}. {holdPendingNote(depositAmount.toFixed(2))}
+                      {isCharge ? `$${depositAmount.toFixed(2)} refundable charge` : `${holdTitle(depositAmount.toFixed(2))}. ${holdPendingNote(depositAmount.toFixed(2))}`}
                     </Text>
                   </View>
                   <Text style={[s.breakdownValue, { color: colors.foreground }]}>
@@ -363,7 +367,7 @@ export function PayDepositSheet({
                   </Text>
                 </View>
                 <Text style={[s.breakdownNote, { color: colors.mutedForeground }]}>
-                  {holdReleaseExplainer(depositAmount.toFixed(2))} {HOLD_COVERAGE_NOTE}
+                  {isCharge ? REFUNDABLE_CHARGE_NOTE : `${holdReleaseExplainer(depositAmount.toFixed(2))} ${HOLD_COVERAGE_NOTE}`}
                 </Text>
               </View>
 
@@ -395,7 +399,7 @@ export function PayDepositSheet({
                   <>
                     <Lock size={16} color="#fff" strokeWidth={2} style={{ marginRight: 6 }} />
                     <Text style={s.primaryBtnText}>
-                      {`Place ${holdTitle(depositAmount.toFixed(2))}`}
+                      {isCharge ? "Review refundable deposit" : `Place ${holdTitle(depositAmount.toFixed(2))}`}
                     </Text>
                   </>
                 )}

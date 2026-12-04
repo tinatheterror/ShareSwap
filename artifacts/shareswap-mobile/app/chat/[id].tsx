@@ -2059,6 +2059,7 @@ export default function ChatScreen() {
             name: request.item?.name ?? "Item",
             tier: request.item?.tier ?? null,
             originalValue: request.item?.originalValue ?? null,
+            replacementValue: request.item?.replacementValue ?? null,
             shareCoinPrice: request.item?.shareCoinPrice ?? null,
           }}
           startDate={request.startDate}

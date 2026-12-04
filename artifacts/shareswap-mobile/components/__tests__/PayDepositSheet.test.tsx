@@ -26,14 +26,14 @@ jest.mock("lucide-react-native", () => {
 });
 
 const trees: renderer.ReactTestRenderer[] = [];
-function renderSheet() {
+function renderSheet(over: { replacementValue?: number | null; startDate?: string; endDate?: string } = {}) {
   let tree!: renderer.ReactTestRenderer;
   act(() => {
     tree = renderer.create(
       <PayDepositSheet
         visible onClose={jest.fn()} onSuccess={jest.fn()} requestId={42} trustScore={0}
-        item={{ name: "Camping stove", tier: 2, originalValue: "$50–$199", shareCoinPrice: 7, replacementValue: 200 } as never}
-        startDate="2026-12-01" endDate="2026-12-03"
+        item={{ name: "Camping stove", tier: 2, originalValue: "$50–$199", shareCoinPrice: 7, replacementValue: "replacementValue" in over ? over.replacementValue : 200 } as never}
+        startDate={over.startDate ?? "2026-12-01"} endDate={over.endDate ?? "2026-12-03"}
       />,
     );
   });
@@ -91,4 +91,31 @@ test("a borrower whose fee is waived sees the deposit alone", async () => {
   await press(tree, hasText("Place "));
   expect(tree.root.findAllByProps({ testID: "refundable-processing-fee" })).toHaveLength(0);
   expect(json(tree)).not.toContain("Charged now");
+});
+
+test("the deposit comes from the item's replacement value, not $0", () => {
+  const withValue = json(renderSheet({ replacementValue: 200 }));
+  // A $200 item is in the $60 deposit band at trust score 0 (the same $60 the consent fixture uses).
+  expect(withValue).toContain("$60");
+  expect(withValue).not.toContain("$0.00");
+  expect(withValue).not.toContain("$0 ");
+  // No replacement value: the sheet cannot quote, so it must not offer to place anything.
+  const tree = renderSheet({ replacementValue: null });
+  const cta = tree.root.findAll((n) => typeof n.props.onPress === "function" && n.props.disabled === true);
+  expect(cta.length).toBeGreaterThan(0);
+});
+
+test("a 5-day or longer borrow (accepted dates Dec 3-8) shows a refundable charge, not a hold", () => {
+  const text = json(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-08" }));
+  expect(text).toContain("refundable charge");
+  expect(text).toContain("Review refundable deposit");
+  expect(text).not.toContain("Place ");
+  expect(text).not.toContain("deposit hold, not a charge");
+});
+
+test("a borrow of up to 4 days still shows a hold", () => {
+  const text = json(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-06" }));
+  expect(text).toContain("Place ");
+  expect(text).toContain("deposit hold");
+  expect(text).not.toContain("Review refundable deposit");
 });

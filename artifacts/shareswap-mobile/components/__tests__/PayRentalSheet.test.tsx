@@ -69,14 +69,24 @@ test("with the deposit held, the fee is on the rental alone", async () => {
   expect(tree.root.findByProps({ testID: "rental-processing-fee" }).props.children).toEqual(["$", heldFee.toFixed(2)]);
 });
 
-test("a deposit that has to be charged shows the server's higher fee and the total charged now, then confirms", async () => {
+test("a deposit that has to be charged pays straight from the one sheet: consent wording on it, no second sheet", async () => {
   const chargedFee = processingFeeFor(BANDS, RENTAL + DEPOSIT) as number;
   jest.mocked(apiPost).mockRejectedValueOnce(consentError(chargedFee)).mockResolvedValueOnce({ selectionState: "confirmed" } as never);
   const tree = renderSheet();
+  const consent = textOf(tree.root.findByProps({ testID: "rental-refundable-consent" }));
+  expect(consent).toContain("your security deposit is charged now instead, in the same payment as your rental and the processing fee");
+  expect(consent).toContain("only the security deposit is refunded");
+  expect(consent).toContain("processing fee isn't refundable if you cancel");
   await press(tree, hasText("Pay $"));
-  expect(tree.root.findByProps({ testID: "refundable-rental" }).props.children).toEqual(["$", RENTAL.toFixed(2)]);
-  expect(tree.root.findByProps({ testID: "refundable-processing-fee" }).props.children).toEqual(["$", chargedFee.toFixed(2)]);
-  expect(tree.root.findByProps({ testID: "refundable-total" }).props.children).toEqual(["$", (DEPOSIT + RENTAL + chargedFee).toFixed(2)]);
-  await press(tree, hasText("Confirm refundable payment"));
   expect(jest.mocked(apiPost)).toHaveBeenLastCalledWith("/api/requests/42/confirm-refundable-deposit", {});
+  const after = JSON.stringify(tree.toJSON());
+  for (const gone of ["Confirm refundable deposit", "Payment Confirmation", "Confirm refundable payment"]) expect(after).not.toContain(gone);
+});
+
+test("a card that needs authentication keeps the renter on the one sheet with the error", async () => {
+  jest.mocked(apiPost).mockRejectedValueOnce(consentError(1)).mockResolvedValueOnce({ requiresAction: true } as never);
+  const tree = renderSheet();
+  await press(tree, hasText("Pay $"));
+  expect(JSON.stringify(tree.toJSON())).toContain("needs additional authentication");
+  expect(JSON.stringify(tree.toJSON())).not.toContain("Confirm refundable deposit");
 });

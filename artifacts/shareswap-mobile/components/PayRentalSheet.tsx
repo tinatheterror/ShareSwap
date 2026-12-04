@@ -15,7 +15,7 @@
  */
 
 import React, { useState, useCallback } from "react";
-import { holdTitle, holdPendingNote, holdReleaseExplainer, holdPlacedMessage, HOLD_COVERAGE_NOTE, PROCESSING_FEE_NOT_REFUNDABLE, NOT_CHARGED_UNLESS_CLAIM, DEPOSIT_HOLD_FAILURE_NOTE } from "@/lib/depositCopy";
+import { holdTitle, holdPendingNote, holdReleaseExplainer, holdPlacedMessage, HOLD_COVERAGE_NOTE, PROCESSING_FEE_NOT_REFUNDABLE, RENTAL_REFUNDABLE_CHARGE_CONSENT, NOT_CHARGED_UNLESS_CLAIM, DEPOSIT_HOLD_FAILURE_NOTE } from "@/lib/depositCopy";
 import {
   ActivityIndicator,
   Modal,
@@ -27,7 +27,6 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "expo-router";
 import { CreditCard, CheckCircle, Shield, Tag, Truck, AlertCircle } from "lucide-react-native";
 import { useColors } from "@/hooks/useColors";
 import { apiPost } from "@/lib/api";
@@ -101,19 +100,12 @@ export function PayRentalSheet({
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
-  const router = useRouter();
 
   const [processing, setProcessing] = useState(false);
   const [succeeded, setSucceeded] = useState(false);
   const [succeededRefundable, setSucceededRefundable] = useState(false);
   const [noSavedCard, setNoSavedCard] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [refundableConsent, setRefundableConsent] = useState<{
-    message: string;
-    endpoint: string;
-    amount: number;
-    processingFee: number;
-  } | null>(null);
 
   // ── Rental pricing ────────────────────────────────────────────────────────────
 
@@ -147,6 +139,32 @@ export function PayRentalSheet({
   const discountLabel = getDiscountLabel(bands, days);
 
   // ── Pay handler ──────────────────────────────────────────────────────────────
+
+  const confirmRefundablePayment = useCallback(async (endpoint: string) => {
+    setProcessing(true);
+    setError(null);
+    try {
+      const result = await apiPost<{ selectionState?: string; requiresAction?: boolean }>(endpoint, {});
+      if (result.selectionState === "payment_pending" || result.requiresAction) {
+        setError(result.requiresAction
+          ? "Your card needs additional authentication. Update or authenticate your card in Payment Settings, then try again."
+          : "Your refundable deposit payment is still pending. Check Payment Settings and try again once it is complete.");
+        return;
+      }
+      qc.invalidateQueries({ queryKey: ["/api/requests"] });
+      setSucceededRefundable(true);
+      setSucceeded(true);
+      onSuccess();
+    } catch (e: unknown) {
+      const paymentError = e as PaymentApiError;
+      setError(paymentError.requiresAction
+        ? "Your card needs additional authentication. Update or authenticate your card in Payment Settings, then try again."
+        : paymentErrorMessage(paymentError));
+    } finally {
+      setProcessing(false);
+    }
+  }, [qc, onSuccess]);
+
 
   const handlePay = useCallback(async () => {
     setProcessing(true);
@@ -189,12 +207,8 @@ export function PayRentalSheet({
     } catch (e: unknown) {
       const paymentError = e as PaymentApiError;
       if (paymentError.selectionState === "consent_required" && paymentError.consentRequired && paymentError.consentEndpoint) {
-        setRefundableConsent({
-          message: paymentError.consentMessage || "This deposit needs to be collected as a refundable payment.",
-          endpoint: paymentError.consentEndpoint,
-          amount: Number(paymentError.depositAmount ?? depositAmount),
-          processingFee: Number(paymentError.processingFee ?? 0),
-        });
+        // The sheet already carried the consent wording, so tapping pays: no second sheet.
+        await confirmRefundablePayment(paymentError.consentEndpoint);
       } else if (paymentError.selectionState === "payment_pending" || paymentError.requiresAction) {
         setError(paymentError.requiresAction
           ? "Your card needs additional authentication. Update or authenticate your card in Payment Settings, then try again."
@@ -207,34 +221,7 @@ export function PayRentalSheet({
     } finally {
       setProcessing(false);
     }
-  }, [requestId, depositAmount, rentalPrice, processingFee, qc, onSuccess]);
-
-  const handleConfirmRefundablePayment = useCallback(async () => {
-    if (!refundableConsent) return;
-    setProcessing(true);
-    setError(null);
-    try {
-      const result = await apiPost<{ selectionState?: string; requiresAction?: boolean }>(refundableConsent.endpoint, {});
-      if (result.selectionState === "payment_pending" || result.requiresAction) {
-        setError(result.requiresAction
-          ? "Your card needs additional authentication. Update or authenticate your card in Payment Settings, then try again."
-          : "Your refundable deposit payment is still pending. Check Payment Settings and try again once it is complete.");
-        return;
-      }
-      qc.invalidateQueries({ queryKey: ["/api/requests"] });
-      setRefundableConsent(null);
-      setSucceededRefundable(true);
-      setSucceeded(true);
-      onSuccess();
-    } catch (e: unknown) {
-      const paymentError = e as PaymentApiError;
-      setError(paymentError.requiresAction
-        ? "Your card needs additional authentication. Update or authenticate your card in Payment Settings, then try again."
-        : paymentErrorMessage(paymentError));
-    } finally {
-      setProcessing(false);
-    }
-  }, [refundableConsent, qc, onSuccess]);
+  }, [requestId, depositAmount, rentalPrice, processingFee, qc, onSuccess, confirmRefundablePayment]);
 
   // ── Reset on close ────────────────────────────────────────────────────────────
 
@@ -244,7 +231,6 @@ export function PayRentalSheet({
     setSucceededRefundable(false);
     setNoSavedCard(false);
     setError(null);
-    setRefundableConsent(null);
     onClose();
   }, [processing, onClose]);
 
@@ -283,44 +269,6 @@ export function PayRentalSheet({
               </Text>
               <Pressable style={[s.primaryBtn, { backgroundColor: PRIMARY_GREEN }]} onPress={handleClose}>
                 <Text style={s.primaryBtnText}>Done</Text>
-              </Pressable>
-            </View>
-
-          /* ── Explicit refundable-payment consent ───────────────────────── */
-          ) : refundableConsent ? (
-            <View style={s.centeredWrap}>
-              <Shield size={40} color={PRIMARY_GREEN} strokeWidth={1.5} />
-              <Text style={[s.nextStepText, { color: PRIMARY_GREEN, textAlign: "center", fontFamily: "Inter_500Medium" }]}>Payment Confirmation</Text>
-              <Text style={[s.successTitle, { color: colors.foreground }]}>Confirm refundable deposit</Text>
-              <Text style={[s.nextStepText, { color: colors.foreground, textAlign: "center", fontFamily: "Inter_700Bold" }]}>
-                Security Deposit Charge{"\n"}${refundableConsent.amount.toFixed(2)}
-              </Text>
-              <View style={{ alignSelf: "stretch", gap: 4 }}>
-                <View style={s.breakdownRow}>
-                  <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>Rental</Text>
-                  <Text testID="refundable-rental" style={[s.breakdownValue, { color: colors.foreground }]}>${rentalPrice.toFixed(2)}</Text>
-                </View>
-                <View style={s.breakdownRow}>
-                  <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>Processing fee</Text>
-                  <Text testID="refundable-processing-fee" style={[s.breakdownValue, { color: colors.foreground }]}>${refundableConsent.processingFee.toFixed(2)}</Text>
-                </View>
-                <View style={s.breakdownRow}>
-                  <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>Charged now</Text>
-                  <Text testID="refundable-total" style={[s.breakdownValue, { color: colors.foreground, fontFamily: "Inter_700Bold" }]}>${(refundableConsent.amount + rentalPrice + refundableConsent.processingFee).toFixed(2)}</Text>
-                </View>
-              </View>
-              <Text style={[s.nextStepText, { color: colors.mutedForeground, textAlign: "center" }]}>
-                {refundableConsent.message}
-              </Text>
-              {error && <View style={s.errorBox}><Text style={s.errorText}>{error}</Text></View>}
-              <Pressable style={[s.primaryBtn, { backgroundColor: PRIMARY_GREEN, opacity: processing ? 0.7 : 1 }]} onPress={handleConfirmRefundablePayment} disabled={processing}>
-                {processing ? <ActivityIndicator size="small" color="#fff" /> : <Text style={s.primaryBtnText}>Confirm refundable payment</Text>}
-              </Pressable>
-              {error && <Pressable style={[s.primaryBtn, { backgroundColor: colors.muted }]} onPress={() => router.push("/payment-methods" as never)} disabled={processing}>
-                <Text style={[s.primaryBtnText, { color: colors.foreground }]}>Open Payment Settings</Text>
-              </Pressable>}
-              <Pressable style={s.cancelBtn} onPress={handleClose} disabled={processing}>
-                <Text style={[s.cancelBtnText, { color: colors.mutedForeground }]}>Cancel</Text>
               </Pressable>
             </View>
 
@@ -419,6 +367,9 @@ export function PayRentalSheet({
                   </View>
                   <Text style={[s.breakdownNote, { color: colors.mutedForeground }]}>
                     {holdTitle(depositAmount.toFixed(2))} — not charged. {NOT_CHARGED_UNLESS_CLAIM}
+                  </Text>
+                  <Text testID="rental-refundable-consent" style={[s.breakdownNote, { color: colors.mutedForeground }]}>
+                    {RENTAL_REFUNDABLE_CHARGE_CONSENT}
                   </Text>
                 </View>
 

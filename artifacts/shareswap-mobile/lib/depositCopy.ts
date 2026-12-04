@@ -110,6 +110,9 @@ export const NOT_CHARGED_UNLESS_CLAIM = "Not charged unless a claim is opened.";
 /** The line shown wherever a processing fee is charged (borrow and rental checkout); the server's consent text ends with the same sentence. */
 export const PROCESSING_FEE_NOT_REFUNDABLE = "The processing fee isn't refundable if you cancel.";
 
+/** On a rental's confirm sheet: what happens if a deposit hold isn't available, so tapping the one button is the consent (matches the server's consent message). */
+export const RENTAL_REFUNDABLE_CHARGE_CONSENT = `If a deposit hold isn't available for this rental, your security deposit is charged now instead, in the same payment as your rental and the processing fee, and refunded after return; only the security deposit is refunded. ${PROCESSING_FEE_NOT_REFUNDABLE}`;
+
 /** The consent wording on a borrow's confirm sheet for a refundable charge, so tapping the one button is the consent (matches the server's consent message). */
 export function refundableChargeConsent(hasFee: boolean): string {
   return `Your trust deposit will be charged now and refunded after return.${hasFee ? ` The same payment includes a processing fee that covers the card fees on the charge and refund; only the trust deposit is refunded after return. ${PROCESSING_FEE_NOT_REFUNDABLE}` : ""}`;

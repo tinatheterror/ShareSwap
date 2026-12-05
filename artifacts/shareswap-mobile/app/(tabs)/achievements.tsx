@@ -335,7 +335,7 @@ export default function AchievementsScreen() {
           <View style={styles.trustCardTop}>
             <TrustRing score={displayScore} color={levelColor} />
             <View style={styles.trustInfo}>
-              <Text style={[styles.trustScoreLabel, { color: colors.mutedForeground }]}>Trust Score</Text>
+              <Text style={[styles.trustScoreLabel, { color: colors.foreground }]}>Trust Score</Text>
               <Text style={[styles.trustMsg, { color: colors.foreground }]}>{trustMsg}</Text>
               <Text style={[styles.trustSub, { color: colors.mutedForeground }]}>{trustSub}</Text>
             </View>
@@ -398,13 +398,6 @@ export default function AchievementsScreen() {
           <View style={styles.sectionTitleRow}>
             <Text style={styles.sectionIcon}>💬</Text>
             <Text style={[styles.sectionTitle, { color: colors.foreground }]}>What Neighbours Say</Text>
-            {(stats?.reviewsLeft || 0) > 0 && (
-              <View style={[styles.reviewsLeftPill, { backgroundColor: colors.muted }]}>
-                <Text style={[styles.reviewsLeftText, { color: colors.mutedForeground }]}>
-                  {stats!.reviewsLeft} review{stats!.reviewsLeft !== 1 ? "s" : ""} left for others
-                </Text>
-              </View>
-            )}
           </View>
           {reviews.length > 0 ? (
             reviews.slice(0, 3).map((review) => (
@@ -572,8 +565,8 @@ const styles = StyleSheet.create({
   ringScore: { fontSize: 28, fontFamily: "Inter_700Bold" },
   ringLabel: { fontSize: 12, fontFamily: "Inter_400Regular" },
   trustInfo: { flex: 1, gap: 4 },
-  trustScoreLabel: { fontSize: 11, fontFamily: "Inter_500Medium", textTransform: "uppercase", letterSpacing: 0.5 },
-  trustMsg: { fontSize: 14, fontFamily: "Inter_600SemiBold", lineHeight: 19 },
+  trustScoreLabel: { fontSize: 18, fontFamily: "Inter_700Bold", lineHeight: 24 },
+  trustMsg: { fontSize: 14, fontFamily: "Inter_400Regular", lineHeight: 19 },
   trustSub: { fontSize: 12, fontFamily: "Inter_400Regular", lineHeight: 17 },
 
   // Level card
@@ -598,8 +591,6 @@ const styles = StyleSheet.create({
   sectionTitleRow: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
   sectionIcon: { fontSize: 16 },
   sectionTitle: { fontSize: 15, fontFamily: "Inter_600SemiBold" },
-  reviewsLeftPill: { marginLeft: "auto", borderRadius: 12, paddingHorizontal: 8, paddingVertical: 2 },
-  reviewsLeftText: { fontSize: 11, fontFamily: "Inter_400Regular" },
   reviewCard: { borderRadius: 12, borderWidth: 1, padding: 12, gap: 8 },
   reviewHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
   reviewAvatar: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },

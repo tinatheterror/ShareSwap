@@ -250,8 +250,8 @@ export default function AchievementsPage() {
             </div>
             <div className="flex-1">
               <span className="text-3xl font-bold text-slate-800 tabular-nums leading-none">{displayScore}</span>
-              <p className="text-xs text-slate-500 mt-0.5">Trust Score</p>
-              <p className="text-sm font-medium text-slate-700 mt-1">
+              <p className="text-lg font-bold text-slate-800 mt-1">Trust Score</p>
+              <p className="text-sm text-slate-600 mt-0.5">
                 {trustPercentage >= 80 ? "You're a trusted neighbour!" : trustPercentage >= 50 ? "You're doing great!" : trustPercentage >= 25 ? "You're on your way!" : "You're new here!"}
               </p>
               <p className="text-xs text-slate-500">
@@ -324,11 +324,6 @@ export default function AchievementsPage() {
         <h2 className="text-base font-semibold text-slate-800 flex items-center gap-2">
           <MessageSquare className="h-4 w-4 text-teal-500" />What Neighbours Say
         </h2>
-        {(stats?.reviewsLeft || 0) > 0 && (
-          <span className="text-xs text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
-            {stats!.reviewsLeft} review{stats!.reviewsLeft !== 1 ? "s" : ""} left for others
-          </span>
-        )}
       </div>
       {reviews && reviews.length > 0 ? (
         <div className="space-y-2">

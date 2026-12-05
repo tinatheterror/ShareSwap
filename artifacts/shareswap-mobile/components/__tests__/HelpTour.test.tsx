@@ -77,3 +77,14 @@ test("opened with open=deposits (the confirm sheets' Learn more), the deposit an
   // The page re-scrolls to the answer a few times while it settles; leaving the screen cancels that.
   act(() => tree.unmount());
 });
+
+test("opened with open=fee (the charge case's Learn more), the processing fee answer is already open", async () => {
+  mockParams = { open: "fee" };
+  const tree = await mount();
+  const opened = JSON.stringify(tree.toJSON());
+  expect(opened).toContain("The processing fee covers card processing and payment handling.");
+  expect(opened).toContain("Borrows of 4 days or fewer use a hold, so they have no processing fee.");
+  expect(opened).toContain("If you cancel, the processing fee isn't refunded");
+  expect(opened).not.toContain("The hold covers your scheduled return date plus one extra day");
+  act(() => tree.unmount());
+});

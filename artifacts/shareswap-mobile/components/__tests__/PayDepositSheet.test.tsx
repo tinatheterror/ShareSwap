@@ -7,7 +7,8 @@ import { BANDS } from "@/lib/testing/pricingBandsFixture";
 
 jest.setTimeout(30000);
 
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+const mockPush = jest.fn();
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("@/hooks/useColors", () => ({
   useColors: () => ({ card: "#fff", foreground: "#111", mutedForeground: "#666", muted: "#f5f5f5", border: "#ddd", background: "#fff", primary: "#0d9488" }),
 }));
@@ -149,6 +150,14 @@ test("a hold shows one short line with a Learn more link to the FAQ deposit answ
   expect(text).toContain("Not a charge. Released after return unless there's a claim. ");
   expect(text).not.toMatch(/one extra day|pending or temporarily/);
   expect(tree.root.findAllByProps({ testID: "deposit-hold-learn-more" }).length).toBeGreaterThan(0);
+});
+
+test("Learn more opens the deposit answer for a hold and the processing fee answer for a charge", async () => {
+  mockPush.mockClear();
+  await press(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-06" }), (n) => n.props.testID === "deposit-hold-learn-more");
+  expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/help", params: { open: "deposits" } });
+  await press(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-08" }), (n) => n.props.testID === "deposit-hold-learn-more");
+  expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/help", params: { open: "fee" } });
 });
 
 test("a charge always carries the processing fee in its button, a hold never does: nothing is waived", () => {

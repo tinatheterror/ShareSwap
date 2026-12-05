@@ -383,7 +383,7 @@ export function PayDepositSheet({
                     testID="deposit-hold-learn-more"
                     accessibilityRole="link"
                     style={{ color: PRIMARY, textDecorationLine: "underline" }}
-                    onPress={() => { onClose(); router.push({ pathname: "/help", params: { open: "deposits" } }); }}
+                    onPress={() => { onClose(); router.push({ pathname: "/help", params: { open: isCharge ? "fee" : "deposits" } }); }}
                   >
                     Learn more
                   </Text>

@@ -88,7 +88,7 @@ describe("RentalDepositModal: the processing fee is on what is actually charged"
     expect(screen.getByTestId("text-rental-refundable-consent")).toHaveTextContent("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable. Learn more");
     expect(screen.getByTestId("text-rental-processing-fee")).toHaveTextContent(`$${chargedFee.toFixed(2)}`);
     expect(screen.getByTestId("text-processing-fee-not-refundable")).toHaveTextContent("isn't refundable if you cancel");
-    expect(screen.getByTestId("link-charge-learn-more")).toHaveAttribute("href", "/faq#deposits-coverage");
+    expect(screen.getByTestId("link-charge-learn-more")).toHaveAttribute("href", "/faq#processing-fee");
     expect(screen.getByTestId("text-rental-refundable-consent")).not.toHaveTextContent("in the same payment as your rental");
     expect(screen.queryByText("Authorized hold, not charged")).toBeNull();
     const pay = screen.getByTestId("button-pay-rental-charge");

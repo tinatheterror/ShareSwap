@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { REPLAY_LABEL } from "@workspace/onboarding-content";
@@ -76,6 +76,8 @@ export default function FAQPage() {
 
   // A link like /faq#deposits-coverage lands on its section. The page keeps growing for a moment after it mounts (the account loads,
   // fonts and the navbar settle), so a single early scroll ends up short; repeat it a few times, jumping rather than animating.
+  // The accordion is controlled so a link to #processing-fee lands with that answer already open.
+  const [openFaq, setOpenFaq] = useState<string>(() => (window.location.hash === "#processing-fee" ? "deposit-fee" : ""));
   useEffect(() => {
     const id = decodeURIComponent(window.location.hash.substring(1));
     if (!id) return;
@@ -944,7 +946,7 @@ export default function FAQPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-0">
-            <Accordion type="single" collapsible className="w-full">
+            <Accordion type="single" collapsible className="w-full" value={openFaq} onValueChange={setOpenFaq}>
               {/* Reporting Issues */}
               <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mt-2 mb-2">
                 Reporting issues
@@ -1248,6 +1250,23 @@ export default function FAQPage() {
                     regardless of how long an item is borrowed or rented. For
                     that reason, deposits are based on the item's value, not the
                     borrow duration.
+                  </p>
+                </AccordionContent>
+              </AccordionItem>
+              <AccordionItem value="deposit-fee" id="processing-fee" className="scroll-mt-24" data-testid="faq-processing-fee">
+                <AccordionTrigger className="text-sm">
+                  What is the processing fee?
+                </AccordionTrigger>
+                <AccordionContent className="text-gray-600 space-y-3">
+                  <p>The processing fee covers card processing and payment handling.</p>
+                  <p>
+                    It applies to rentals, and to borrows of 5 days or more, where the deposit is charged to your card and refunded after the
+                    return. Borrows of 4 days or fewer use a hold, so they have no processing fee.
+                  </p>
+                  <p>It is based on the total charged, and you always see the exact amount before you pay.</p>
+                  <p>
+                    If you cancel, the processing fee isn't refunded (if the owner cancels, you get it back). After a normal return your deposit
+                    is still refunded in full; the fee is not part of it.
                   </p>
                 </AccordionContent>
               </AccordionItem>

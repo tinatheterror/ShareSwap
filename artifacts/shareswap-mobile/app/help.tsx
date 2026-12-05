@@ -179,6 +179,8 @@ const TRUST: { icon: IconName; title: string; body: string }[] = [
 
 /** The deposit answer that the confirm sheets' "Learn more" opens (help?open=deposits). */
 const DEPOSIT_FAQ_QUESTION = "What is a trust deposit for borrowing?";
+/** The processing fee answer that the charge case's "Learn more" opens (help?open=fee). */
+const FEE_FAQ_QUESTION = "What is the processing fee?";
 
 const FAQS: { section: string; items: Faq[] }[] = [
   {
@@ -232,6 +234,12 @@ const FAQS: { section: string; items: Faq[] }[] = [
         { t: "p", text: "The same 5-day rule applies to borrows and rentals: for 4 days or fewer the deposit is a hold, not a charge; for 5 days or more it is a refundable charge, taken in the same payment as the rental and the processing fee for a rental, and refunded after a safe return unless a claim is opened. You see which one applies, with the amounts, before you pay." },
       ] },
       { q: "Deposits don't increase for longer durations", blocks: [{ t: "p", text: "Deposits protect against loss or damage — risks that exist regardless of how long an item is borrowed or rented. For that reason, deposits are based on the item's value, not the borrow duration." }] },
+      { q: FEE_FAQ_QUESTION, blocks: [
+        { t: "p", text: "The processing fee covers card processing and payment handling." },
+        { t: "p", text: "It applies to rentals, and to borrows of 5 days or more, where the deposit is charged to your card and refunded after the return. Borrows of 4 days or fewer use a hold, so they have no processing fee." },
+        { t: "p", text: "It is based on the total charged, and you always see the exact amount before you pay." },
+        { t: "p", text: "If you cancel, the processing fee isn't refunded (if the owner cancels, you get it back). After a normal return your deposit is still refunded in full; the fee is not part of it." },
+      ] },
       { q: "Borrowing vs. Renting", blocks: [
         { t: "box", tone: "gray", title: "Borrowing (ShareCoins)", items: ["Community-based", "Pay in ShareCoins", "Lower cash trust-based deposit", "Good for helping neighbours", "No cash earnings"] },
         { t: "box", tone: "gray", title: "Renting (Cash)", items: ["Peer-to-peer income", "Pay in cash", "Security deposit", "Ideal for side hustle vibes"] },
@@ -712,7 +720,7 @@ export default function HelpScreen() {
           <View key={sec.section} style={{ marginBottom: 14 }}>
             <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>{sec.section.toUpperCase()}</Text>
             {sec.items.map((it) => (
-              <FaqItem key={it.q} {...it} focus={open === "deposits" && it.q === DEPOSIT_FAQ_QUESTION} scrollRef={scrollRef} />
+              <FaqItem key={it.q} {...it} focus={(open === "deposits" && it.q === DEPOSIT_FAQ_QUESTION) || (open === "fee" && it.q === FEE_FAQ_QUESTION)} scrollRef={scrollRef} />
             ))}
           </View>
         ))}

@@ -8,7 +8,8 @@ import { processingFeeFor } from "@/lib/pricing-bands-core";
 
 jest.setTimeout(30000);
 
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+const mockPush = jest.fn();
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("@/hooks/useColors", () => ({
   useColors: () => ({ card: "#fff", foreground: "#111", mutedForeground: "#666", muted: "#f5f5f5", border: "#ddd", background: "#fff", primary: "#0d9488" }),
 }));
@@ -98,6 +99,9 @@ test("a 5-day rental: definite wording, the fee on rental + deposit, and one Pay
   const consent = textOf(tree.root.findByProps({ testID: "rental-refundable-consent" }));
   expect(consent).toContain("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.");
   expect(consent).toContain("Learn more");
+  mockPush.mockClear();
+  await press(tree, (n) => n.props.testID === "rental-charge-learn-more");
+  expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/help", params: { open: "fee" } });
   expect(consent).not.toContain("in the same payment as your rental");
   await press(tree, hasText(`Pay $${(RENTAL_5 + DEPOSIT + chargedFee).toFixed(2)}`));
   expect(jest.mocked(apiPost).mock.calls.map(([path]) => path)).toEqual(["/api/rentals/create-payment-hold", "/api/requests/42/confirm-refundable-deposit"]);

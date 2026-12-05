@@ -61,7 +61,8 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
     expect(note).not.toHaveTextContent("real, refundable charge");
     const consentText = screen.getByTestId("text-refundable-consent");
     expect(consentText).toHaveTextContent("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable. Learn more");
-    expect(screen.getByTestId("link-hold-learn-more")).toHaveAttribute("href", "/faq#deposits-coverage");
+    // The charge case's Learn more opens the processing fee answer; the hold case's opens the deposit answer.
+    expect(screen.getByTestId("link-hold-learn-more")).toHaveAttribute("href", "/faq#processing-fee");
     expect(screen.getByTestId("text-deposit-subline")).toHaveTextContent("Refundable charge");
     expect(screen.queryByText(/will be charged now and refunded after return/)).toBeNull();
     fireEvent.click(screen.getByTestId("button-authorize-deposit"));

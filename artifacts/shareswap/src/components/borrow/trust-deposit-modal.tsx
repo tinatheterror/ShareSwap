@@ -333,7 +333,7 @@ export function TrustDepositModal({
 
             <div className="text-center text-xs text-blue-600 bg-blue-50 rounded-lg px-3 py-2 mb-3 space-y-1" data-testid="text-deposit-hold-explainer">
               {isCharge
-                ? <p data-testid="text-refundable-consent">{CHARGE_CONFIRM_LINE} <a href="/faq#deposits-coverage" target="_blank" rel="noopener noreferrer" className="underline" data-testid="link-hold-learn-more">Learn more</a></p>
+                ? <p data-testid="text-refundable-consent">{CHARGE_CONFIRM_LINE} <a href="/faq#processing-fee" target="_blank" rel="noopener noreferrer" className="underline" data-testid="link-hold-learn-more">Learn more</a></p>
                 : <p data-testid="text-hold-confirm-line">{HOLD_CONFIRM_LINE} <a href="/faq#deposits-coverage" target="_blank" rel="noopener noreferrer" className="underline" data-testid="link-hold-learn-more">Learn more</a></p>}
             </div>
 

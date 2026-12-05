@@ -428,7 +428,7 @@ export function PayRentalSheet({
                         testID="rental-charge-learn-more"
                         accessibilityRole="link"
                         style={{ color: "#2563eb", textDecorationLine: "underline" }}
-                        onPress={() => { onClose(); router.push({ pathname: "/help", params: { open: "deposits" } }); }}
+                        onPress={() => { onClose(); router.push({ pathname: "/help", params: { open: "fee" } }); }}
                       >
                         Learn more
                       </Text>

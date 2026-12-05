@@ -226,7 +226,7 @@ function ChargeConfirmForm({ onPay, onCancel, isPending, rentalPrice, rentalSubt
       <BreakdownRows rentalPrice={rentalPrice} rentalSubtotal={rentalSubtotal} discountPct={discountPct} discountAmount={discountAmount} depositAmount={depositAmount} processingFee={processingFee} deliveryFee={deliveryFee} days={days} isCharge />
       <div className="flex items-center gap-2 rounded-md bg-blue-50 border border-blue-100 px-3 py-2.5 text-xs text-blue-700">
         <Info className="h-3.5 w-3.5 shrink-0 text-blue-500" />
-        <span data-testid="text-rental-refundable-consent">{CHARGE_CONFIRM_LINE} <a href="/faq#deposits-coverage" target="_blank" rel="noopener noreferrer" className="underline" data-testid="link-charge-learn-more">Learn more</a></span>
+        <span data-testid="text-rental-refundable-consent">{CHARGE_CONFIRM_LINE} <a href="/faq#processing-fee" target="_blank" rel="noopener noreferrer" className="underline" data-testid="link-charge-learn-more">Learn more</a></span>
       </div>
       <div className="flex gap-2 pt-1">
         <Button type="button" variant="outline" onClick={onCancel} disabled={isPending} className="flex-1" data-testid="button-cancel-rental-payment">Cancel</Button>

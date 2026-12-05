@@ -80,6 +80,27 @@ const lastSheet = () => mockSheetProps[mockSheetProps.length - 1];
 beforeEach(() => { mockSheetProps.length = 0; });
 
 describe("what the chat screen gives the borrow deposit sheet", () => {
+  it("renders the ice plant pending request as Dec 3–4, not Dec 2–4", () => {
+    mockRequests = [{
+      ...pending(),
+      startDate: "2026-12-03T00:00:00.000Z",
+      endDate: "2026-12-04T00:00:00.000Z",
+      item: { ...base.item, name: "Ice plant" },
+    }];
+    const tree = mount();
+    try {
+      const textContent = (node: renderer.ReactTestRendererJSON | renderer.ReactTestRendererJSON[] | string | null): string =>
+        typeof node === "string" ? node
+          : Array.isArray(node) ? node.map(textContent).join("")
+          : node ? (node.children ?? []).map(textContent).join("") : "";
+      const rendered = textContent(tree.toJSON());
+      expect(rendered).toContain("Dec 3–4");
+      expect(rendered).not.toContain("Dec 2–4");
+    } finally {
+      act(() => tree.unmount());
+    }
+  });
+
   it("passes the item's replacement value, so the deposit is not $0", () => {
     mockRequests = [{ ...base, id: 42, status: "ACCEPTED" }];
     const tree = mount();

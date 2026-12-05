@@ -22,9 +22,12 @@ export function fmtCalendarDate(
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(d);
   if (!match) return "–";
   const [, year, month, day] = match;
-  const parsed = new Date(Number(year), Number(month) - 1, Number(day));
+  // Calendar dates are not instants. Keep construction and formatting in the
+  // same explicit zone, including on native runtimes whose Date and Intl
+  // default timezone settings can differ.
+  const parsed = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
   if (isNaN(parsed.getTime())) return "–";
-  return parsed.toLocaleDateString("en-US", options);
+  return parsed.toLocaleDateString("en-US", { ...options, timeZone: "UTC" });
 }
 
 /**

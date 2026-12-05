@@ -1,4 +1,4 @@
-import { safeDate, fmtCalendarDate, fmtDate, fmtScoreHistoryDate, formatTime } from "../dateUtils";
+import { safeDate, fmtCalendarDate, fmtCalendarRange, fmtDate, fmtScoreHistoryDate, formatTime } from "../dateUtils";
 
 describe("safeDate", () => {
   it("parses a bare YYYY-MM-DD string without returning Invalid Date", () => {
@@ -69,12 +69,41 @@ describe("fmtDate", () => {
 });
 
 describe("fmtCalendarDate", () => {
+  it("formats calendar dates in an explicit zone rather than the native Intl default", () => {
+    const formatSpy = jest.spyOn(Date.prototype, "toLocaleDateString");
+    try {
+      expect(fmtCalendarDate("2026-12-03T00:00:00.000Z")).toBe("Dec 3");
+      expect(formatSpy).toHaveBeenLastCalledWith("en-US", {
+        month: "short", day: "numeric", timeZone: "UTC",
+      });
+    } finally {
+      formatSpy.mockRestore();
+    }
+  });
+
   it("preserves the selected calendar day from a midnight UTC booking timestamp", () => {
     expect(fmtCalendarDate("2025-06-15T00:00:00.000Z")).toBe("Jun 15");
   });
 
   it("returns '–' for malformed date-only input", () => {
     expect(fmtCalendarDate("garbage-input")).toBe("–");
+  });
+});
+
+describe("fmtCalendarRange", () => {
+  it("displays the ice plant request as December 3–4", () => {
+    expect(fmtCalendarRange("2026-12-03T00:00:00.000Z", "2026-12-04T00:00:00.000Z")).toBe("Dec 3–4");
+  });
+  it("displays the requested December 3–6 booking without shifting the start to December 2", () => {
+    expect(fmtCalendarRange("2026-12-03T00:00:00.000Z", "2026-12-06T00:00:00.000Z")).toBe("Dec 3–6");
+  });
+
+  it("preserves date-only request values", () => {
+    expect(fmtCalendarRange("2026-12-03", "2026-12-06")).toBe("Dec 3–6");
+  });
+
+  it("includes both months for a booking crossing a month boundary", () => {
+    expect(fmtCalendarRange("2026-11-30T00:00:00.000Z", "2026-12-03T00:00:00.000Z")).toBe("Nov 30 – Dec 3");
   });
 });
 

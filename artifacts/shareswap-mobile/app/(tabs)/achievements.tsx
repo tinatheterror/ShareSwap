@@ -77,11 +77,11 @@ interface BadgeItem {
 // ── Level definitions (mirrors web LEVELS array) ─────────────────────────────
 
 const LEVELS = [
-  { name: "Newcomer",           minScore: 0,   perks: ["Access to community ShareChest", "Browse and request items"] },
-  { name: "Neighbour",          minScore: 50,  perks: ["10% off trust deposits", "Priority in item requests"] },
-  { name: "Trusted Member",     minScore: 150, perks: ["20% off trust deposits", "Access to premium items"] },
+  { name: "Newcomer",           minScore: 0,   perks: [] },
+  { name: "Neighbour",          minScore: 50,  perks: ["10% off trust deposits"] },
+  { name: "Trusted Member",     minScore: 150, perks: ["20% off trust deposits"] },
   { name: "Community Pillar",   minScore: 300, perks: ["40% off trust deposits"] },
-  { name: "ShareSwap Champion", minScore: 500, perks: ["60% off trust deposits", "Verified badge", "Community ambassador status"] },
+  { name: "ShareSwap Champion", minScore: 500, perks: ["60% off trust deposits"] },
 ];
 
 const LEVEL_COLORS: Record<string, string> = {
@@ -360,14 +360,16 @@ export default function AchievementsScreen() {
           </View>
 
           {/* Perks */}
-          <View style={styles.perksList}>
-            {currentLevel.perks.map((perk, i) => (
-              <View key={i} style={styles.perkRow}>
-                <Text style={{ color: colors.primary, fontSize: 13 }}>✓</Text>
-                <Text style={[styles.perkText, { color: colors.mutedForeground }]}>{perk}</Text>
-              </View>
-            ))}
-          </View>
+          {currentLevel.perks.length > 0 && (
+            <View style={styles.perksList}>
+              {currentLevel.perks.map((perk, i) => (
+                <View key={i} style={styles.perkRow}>
+                  <Text style={{ color: colors.primary, fontSize: 13 }}>✓</Text>
+                  <Text style={[styles.perkText, { color: colors.mutedForeground }]}>{perk}</Text>
+                </View>
+              ))}
+            </View>
+          )}
 
           {/* Progress to next level */}
           {nextLevel && (

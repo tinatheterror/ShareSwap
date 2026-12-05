@@ -80,11 +80,11 @@ interface Review {
 }
 
 const LEVELS = [
-  { name: "Newcomer", minScore: 0, perks: ["Access to community ShareChest", "Browse and request items"], color: "from-slate-400 to-slate-500" },
-  { name: "Neighbour", minScore: 50, perks: ["10% off trust deposits", "Priority in item requests"], color: "from-teal-400 to-teal-500" },
-  { name: "Trusted Member", minScore: 150, perks: ["20% off trust deposits", "Access to premium items"], color: "from-teal-500 to-emerald-500" },
+  { name: "Newcomer", minScore: 0, perks: [], color: "from-slate-400 to-slate-500" },
+  { name: "Neighbour", minScore: 50, perks: ["10% off trust deposits"], color: "from-teal-400 to-teal-500" },
+  { name: "Trusted Member", minScore: 150, perks: ["20% off trust deposits"], color: "from-teal-500 to-emerald-500" },
   { name: "Community Pillar", minScore: 300, perks: ["40% off trust deposits"], color: "from-emerald-500 to-green-500" },
-  { name: "ShareSwap Champion", minScore: 500, perks: ["60% off trust deposits", "Verified badge", "Community ambassador status"], color: "from-amber-400 to-yellow-500" },
+  { name: "ShareSwap Champion", minScore: 500, perks: ["60% off trust deposits"], color: "from-amber-400 to-yellow-500" },
 ];
 
 type BadgeItem = { id: string; name: string; icon: React.ReactNode; earned: boolean; color: string; description: string; requirement: string };
@@ -288,11 +288,13 @@ export default function AchievementsPage() {
         </div>
 
         {/* Perks */}
-        <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-slate-600 mb-3">
-          {currentLevel.perks.map((perk, i) => (
-            <span key={i} className="flex items-center gap-1"><CheckCircle className="h-3 w-3 text-teal-500 shrink-0" />{perk}</span>
-          ))}
-        </div>
+        {currentLevel.perks.length > 0 && (
+          <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-slate-600 mb-3">
+            {currentLevel.perks.map((perk, i) => (
+              <span key={i} className="flex items-center gap-1"><CheckCircle className="h-3 w-3 text-teal-500 shrink-0" />{perk}</span>
+            ))}
+          </div>
+        )}
 
         {/* Progress bar */}
         {nextLevel && (

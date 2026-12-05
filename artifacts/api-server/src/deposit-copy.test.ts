@@ -153,3 +153,18 @@ test("claim notifications say \"awarded to owner\", only for money that moved, a
     assert.doesNotMatch(`${n.title} ${n.message}`, /retained|\bkept\b|paid to owner|\$0 (retained|awarded)/i, n.message);
   }
 });
+
+test("deposit notices name a borrow's deposit a trust deposit and a rental's a security deposit", () => {
+  assert.equal(copy.depositKindOf("BORROW"), "borrow");
+  assert.equal(copy.depositKindOf("RENT"), "rental");
+  const amounts = { charged: 60, refunded: 60, retained: 0 };
+  assert.equal(copy.resolutionBorrower(amounts, "4242", "borrow").title, "Trust deposit refunded");
+  assert.equal(copy.resolutionBorrower(amounts, "4242", "rental").title, "Security deposit refunded");
+  assert.equal(copy.resolutionBorrower(amounts, "4242").title, "Security deposit refunded");
+  assert.match(copy.depositChargedBorrower(60, "Mop", true, "borrow").message, /trust deposit is held/);
+  assert.match(copy.claimOpenedOwner(60, "Mop", false, "borrow").message, /borrower's \$60 trust deposit/);
+  assert.match(copy.claimOpenedPendingCharge("Mop", "borrow").message, /The trust deposit is not charged yet/);
+  assert.equal(copy.refundableDepositRefunded(60, "borrow").title, "Trust deposit refunded");
+  assert.equal(copy.returnConfirmedNotice("Mop", true, true, "borrow"), '"Mop" returned to owner. Trust deposit refunded.');
+  assert.equal(copy.returnConfirmedNotice("Mop", true, true, "rental"), '"Mop" returned to owner. Security deposit refunded.');
+});

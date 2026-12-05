@@ -17,7 +17,7 @@ import { calculateRentalDeposit, calculateRentalRate, calculateRentalPrice, getD
 import { borrowDepositMode, borrowRuleDays, processingFeeFor, usePricingBands } from "@/lib/pricing-bands";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import { getStripePromise } from "@/lib/stripe-client";
-import { HOLD_CONFIRM_LINE, NOT_CHARGED_UNLESS_CLAIM, PROCESSING_FEE_NOT_REFUNDABLE, REFUNDABLE_CHARGE_NOTE, RENTAL_REFUNDABLE_CHARGE_CONSENT, formatMoney, holdPendingNotice, holdReleaseExplainer, temporaryHoldLabel } from "@/lib/deposit-copy";
+import { HOLD_CONFIRM_LINE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, PROCESSING_FEE_NOT_REFUNDABLE, formatMoney } from "@/lib/deposit-copy";
 
 const stripePromise = getStripePromise();
 // processingFee is the server's fee for the refundable-charge case: on the rental plus the deposit, charged in ONE payment of deposit + rental + fee.
@@ -199,13 +199,11 @@ function BreakdownRows({ rentalPrice, rentalSubtotal, discountPct, discountAmoun
         <div className="flex justify-between">
           <span className="text-gray-600 flex items-center gap-1">
             <Shield className="h-3 w-3" />
-            {isCharge ? "Refundable deposit" : "Deposit hold"}
+            Security deposit
           </span>
           <span className="font-medium" data-testid="text-rental-deposit-amount">${depositAmount.toFixed(2)}</span>
         </div>
-        {isCharge
-          ? <p className="text-[10px] text-blue-500 mt-0.5" data-testid="text-rental-deposit-charge-note">{formatMoney(depositAmount)} refundable charge · {REFUNDABLE_CHARGE_NOTE}</p>
-          : <p className="text-[10px] text-gray-400 mt-0.5">Deposit hold only — {NOT_CHARGED_UNLESS_CLAIM}</p>}
+        <p className="text-[10px] text-blue-500 mt-0.5" data-testid="text-rental-deposit-charge-note">{isCharge ? DEPOSIT_SUBLINE_CHARGE : DEPOSIT_SUBLINE_HOLD}</p>
       </div>
 
       {/* Total */}
@@ -228,7 +226,7 @@ function ChargeConfirmForm({ onPay, onCancel, isPending, rentalPrice, rentalSubt
       <BreakdownRows rentalPrice={rentalPrice} rentalSubtotal={rentalSubtotal} discountPct={discountPct} discountAmount={discountAmount} depositAmount={depositAmount} processingFee={processingFee} deliveryFee={deliveryFee} days={days} isCharge />
       <div className="flex items-center gap-2 rounded-md bg-blue-50 border border-blue-100 px-3 py-2.5 text-xs text-blue-700">
         <Info className="h-3.5 w-3.5 shrink-0 text-blue-500" />
-        <span data-testid="text-rental-refundable-consent">{RENTAL_REFUNDABLE_CHARGE_CONSENT}</span>
+        <span data-testid="text-rental-refundable-consent">{CHARGE_CONFIRM_LINE} <a href="/faq#deposits-coverage" target="_blank" rel="noopener noreferrer" className="underline" data-testid="link-charge-learn-more">Learn more</a></span>
       </div>
       <div className="flex gap-2 pt-1">
         <Button type="button" variant="outline" onClick={onCancel} disabled={isPending} className="flex-1" data-testid="button-cancel-rental-payment">Cancel</Button>
@@ -397,7 +395,7 @@ export function RentalDepositModal({
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["/api/requests"] });
-      toast({ title: "Booking confirmed!", description: "Your rental is confirmed and your refundable deposit was charged. It is refunded after a safe return unless a claim is opened." });
+      toast({ title: "Booking confirmed!", description: CHARGE_CONFIRM_LINE });
       onSuccess(data.nextStep || "await_handoff");
     },
     onError: (error: any) => {
@@ -423,7 +421,7 @@ export function RentalDepositModal({
     onSuccess: (data) => {
       toast({
         title: "Booking confirmed!",
-        description: `Your rental payment is confirmed and a ${temporaryHoldLabel(depositAmount)} was placed. You were not charged for the deposit.`,
+        description: HOLD_CONFIRM_LINE,
       });
       queryClient.invalidateQueries({ queryKey: ["/api/requests"] });
       onSuccess(data.nextStep || "await_handoff");
@@ -492,12 +490,11 @@ export function RentalDepositModal({
               <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900 mb-4" data-testid="text-rental-refundable-consent-message">{consent.consentMessage}</div>
               <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 mb-3 space-y-1.5 text-sm" data-testid="rental-refundable-consent-breakdown">
                 <div className="flex justify-between"><span className="text-gray-600">Rental</span><span className="font-semibold" data-testid="text-rental-refundable-rental">${rentalPrice.toFixed(2)}</span></div>
-                <div className="flex justify-between"><span className="text-gray-600">Refundable deposit</span><span className="font-semibold">${consent.depositAmount.toFixed(2)}</span></div>
+                <div className="flex justify-between"><span className="text-gray-600">Security deposit</span><span className="font-semibold">${consent.depositAmount.toFixed(2)}</span></div>
                 <div className="flex justify-between"><span className="text-gray-600">Processing fee</span><span className="font-semibold" data-testid="text-rental-refundable-processing-fee">${consent.processingFee.toFixed(2)}</span></div>
                 <div className="flex justify-between border-t border-gray-200 pt-1.5"><span className="text-gray-800 font-medium">Charged now</span><span className="font-semibold" data-testid="text-rental-refundable-total">${(consent.depositAmount + rentalPrice + consent.processingFee).toFixed(2)}</span></div>
                 <p className="text-xs text-gray-500" data-testid="text-processing-fee-not-refundable-consent">{PROCESSING_FEE_NOT_REFUNDABLE}</p>
               </div>
-              <p className="text-xs text-gray-500 mb-4">This is one payment of the deposit, the rental and the processing fee — not a deposit hold. Only the deposit is refunded after a safe return, unless a claim is opened.</p>
               <div className="flex gap-2">
                 <Button variant="outline" className="flex-1" onClick={handleClose} disabled={confirmRefundableMutation.isPending} data-testid="button-cancel-rental-refundable-payment">Cancel</Button>
                 <Button className="flex-1 bg-green-600 hover:bg-green-700" onClick={() => confirmRefundableMutation.mutate(consent.consentEndpoint)} disabled={confirmRefundableMutation.isPending} data-testid="button-confirm-rental-refundable-payment">

@@ -52,7 +52,7 @@ const hasText = (needle: string) => (node: renderer.ReactTestInstance) => textOf
 const json = (tree: renderer.ReactTestRenderer) => JSON.stringify(tree.toJSON());
 const consentError = (processingFee: number) => Object.assign(new Error("consent"), {
   selectionState: "consent_required", consentRequired: true, consentEndpoint: "/api/requests/42/confirm-refundable-deposit",
-  consentMessage: "Borrows of 5 days or more use a refundable charge instead of a deposit hold.", depositAmount: 60, processingFee,
+  consentMessage: "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.", depositAmount: 60, processingFee,
 });
 
 afterEach(() => { act(() => { for (const t of trees.splice(0)) t.unmount(); }); jest.mocked(apiPost).mockReset(); });
@@ -79,13 +79,14 @@ test("a refundable charge pays straight from the one sheet: the consent wording 
   const before = json(tree);
   expect(before).toContain("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.");
   expect(before).not.toContain("real, refundable charge");
-  expect(before).toContain("Your trust deposit will be charged now and refunded after return.");
-  expect(before).toContain("only the trust deposit is refunded after return");
-  expect(before).toContain("processing fee isn't refundable if you cancel");
+  expect(before).toContain("Learn more");
+  expect(before).not.toContain("will be charged now and refunded after return");
+  expect(before).not.toContain("processing fee isn't refundable if you cancel");
   await press(tree, hasText("fee + Place"));
   expect(jest.mocked(apiPost)).toHaveBeenLastCalledWith("/api/requests/42/confirm-refundable-deposit", {});
   const after = json(tree);
-  for (const gone of ["Confirm refundable deposit", "Payment Confirmation", "Confirm refundable payment", "Charged now"]) expect(after).not.toContain(gone);
+  for (const gone of ["Confirm refundable deposit", "Payment Confirmation", "Confirm refundable payment"]) expect(after).not.toContain(gone);
+  expect(tree.root.findAllByProps({ testID: "refundable-total" })).toHaveLength(0);
   expect(after).toContain("Processing fee");
 });
 
@@ -126,7 +127,8 @@ test("the deposit comes from the item's replacement value, not $0", () => {
 
 test("a 5-day or longer borrow (accepted dates Dec 3-8) shows a refundable charge, not a hold", () => {
   const text = json(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-08" }));
-  expect(text).toContain("refundable charge");
+  expect(text).toContain("Refundable charge");
+  expect(text).toContain("Trust deposit");
   expect(text).toMatch(/Pay \$\d+(\.\d\d)? fee \+ Place \$60 deposit/);
   expect(text).not.toContain("Authorize ");
   expect(text).not.toContain("deposit hold, not a charge");
@@ -138,11 +140,12 @@ test("a borrow of up to 4 days still shows a hold", () => {
   expect(text).not.toMatch(/fee \+ Place/);
 });
 
-test("a hold shows one short line with a Learn more link to the FAQ deposit answer, and the row is called Deposit hold", () => {
+test("a hold shows one short line with a Learn more link to the FAQ deposit answer, and the row is Trust deposit with an authorized-hold sub-line", () => {
   const tree = renderSheet({ startDate: "2026-12-03", endDate: "2026-12-06" });
   const text = json(tree);
-  expect(text).toContain("Deposit hold");
-  expect(text).not.toContain("Trust deposit");
+  expect(text).toContain("Trust deposit");
+  expect(text).toContain("Authorized hold, not charged");
+  expect(text).not.toContain("Deposit hold");
   expect(text).toContain("Not a charge. Released after return unless there's a claim. ");
   expect(text).not.toMatch(/one extra day|pending or temporarily/);
   expect(tree.root.findAllByProps({ testID: "deposit-hold-learn-more" }).length).toBeGreaterThan(0);

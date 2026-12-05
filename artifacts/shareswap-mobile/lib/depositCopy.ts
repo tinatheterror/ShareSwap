@@ -141,13 +141,14 @@ export const NOT_CHARGED_UNLESS_CLAIM = "Not charged unless a claim is opened.";
 /** The line shown wherever a processing fee is charged (borrow and rental checkout); the server's consent text ends with the same sentence. */
 export const PROCESSING_FEE_NOT_REFUNDABLE = "The processing fee isn't refundable if you cancel.";
 
-/** On a rental's confirm sheet when its deposit is a refundable charge (5+ days): the consent wording, so tapping the one button is the consent (matches the server's consent message). */
-export const RENTAL_REFUNDABLE_CHARGE_CONSENT = `Your security deposit is charged now, in the same payment as your rental and the processing fee, and refunded after return; only the security deposit is refunded. ${PROCESSING_FEE_NOT_REFUNDABLE}`;
-
-/** The consent wording on a borrow's confirm sheet for a refundable charge, so tapping the one button is the consent (matches the server's consent message). */
-export function refundableChargeConsent(hasFee: boolean): string {
-  return `Your trust deposit will be charged now and refunded after return.${hasFee ? ` The same payment includes a processing fee that covers the card fees on the charge and refund; only the trust deposit is refunded after return. ${PROCESSING_FEE_NOT_REFUNDABLE}` : ""}`;
-}
+/**
+ * The one line on the borrow and rent confirm sheets (and their success views) when the deposit is a refundable charge (5+ days).
+ * Tapping the one button is the consent; the server's consent message is the same words. "Learn more" opens the FAQ deposit section.
+ */
+export const CHARGE_CONFIRM_LINE = "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.";
+/** The sub-line under the deposit row: a hold (under 5 days) or a charge (5+ days). */
+export const DEPOSIT_SUBLINE_HOLD = "Authorized hold, not charged";
+export const DEPOSIT_SUBLINE_CHARGE = "Refundable charge";
 export const HOLD_COVERAGE_NOTE = "The hold covers your return date plus one extra day for return processing.";
 
 export function holdTitle(amount: number | string | null | undefined, currency?: string | null): string {
@@ -309,8 +310,7 @@ export function depositNotificationKind(type: string): DepositNotifKind {
 
 export const DEPOSIT_HOLD_FAILURE_NOTE = "No deposit hold was placed and your security deposit was not charged.";
 /** The line on the confirm-your-borrow sheet for a refundable charge. */
-export const BORROW_CHARGE_CONFIRM_NOTE =
-  "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.";
+export const BORROW_CHARGE_CONFIRM_NOTE = CHARGE_CONFIRM_LINE;
 
 export const REFUNDABLE_CHARGE_NOTE =
   "This is a real, refundable charge (not a deposit hold). It is refunded after the item is returned in good condition.";

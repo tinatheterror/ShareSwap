@@ -92,7 +92,7 @@ function rewriteBody(message: string, isBadge = false): string {
       '"$1" returned. Hold released.',
     )
     .replace(
-      /^"([^"]+)" returned to owner\. Refundable deposit refunded\.$/,
+      /^"([^"]+)" returned to owner\. (?:Trust deposit|Security deposit|Refundable deposit) refunded\.$/,
       '"$1" returned. Deposit refunded.',
     )
     .replace(

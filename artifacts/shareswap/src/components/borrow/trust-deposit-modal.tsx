@@ -12,7 +12,7 @@ import { format } from "date-fns";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { getStripePromise } from "@/lib/stripe-client";
 import { paymentErrorMessage } from "@/lib/payment-error";
-import { HOLD_CONFIRM_LINE, NOT_CHARGED_UNLESS_CLAIM, BORROW_CHARGE_CONFIRM_NOTE, REFUNDABLE_CHARGE_NOTE, formatMoney, refundableChargeConsent, holdPendingNotice, holdReleaseExplainer, temporaryHoldLabel } from "@/lib/deposit-copy";
+import { HOLD_CONFIRM_LINE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, NOT_CHARGED_UNLESS_CLAIM, formatMoney } from "@/lib/deposit-copy";
 
 const stripePromise = getStripePromise();
 
@@ -233,10 +233,10 @@ export function TrustDepositModal({
                 </div>
               )}
               <div className="flex justify-between text-sm text-gray-500">
-                <span>{isRental ? "Security deposit" : "Trust deposit"}</span>
-                <span className="font-medium text-gray-800">${depositAmount.toFixed(2)} <span className="text-xs font-normal text-blue-500">{consent ? "refundable charge" : "temporary hold"}</span></span>
+                <span>{isRental ? "Security deposit" : "Trust deposit"}<span className="block text-xs text-blue-500" data-testid="text-deposit-success-subline">{consent ? DEPOSIT_SUBLINE_CHARGE : DEPOSIT_SUBLINE_HOLD}</span></span>
+                <span className="font-medium text-gray-800">${depositAmount.toFixed(2)} </span>
               </div>
-              <p className="text-xs text-gray-400 italic pt-1 border-t border-gray-200" data-testid="text-deposit-success-explainer">{consent ? REFUNDABLE_CHARGE_NOTE : `${holdPendingNotice(depositAmount)} ${holdReleaseExplainer(depositAmount)}`}</p>
+              <p className="text-xs text-gray-400 italic pt-1 border-t border-gray-200" data-testid="text-deposit-success-explainer">{consent ? CHARGE_CONFIRM_LINE : HOLD_CONFIRM_LINE}</p>
             </div>
 
             <div className="text-left mb-6">
@@ -285,7 +285,7 @@ export function TrustDepositModal({
             </div>
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-900 mb-4" data-testid="text-refundable-consent-message">{consent.consentMessage}</div>
             <div className="bg-gray-50 rounded-xl p-4 mb-4 flex justify-between text-sm">
-              <span className="text-gray-600">Trust Deposit Charge</span><span className="font-semibold">${consent.depositAmount.toFixed(2)}</span>
+              <span className="text-gray-600">Trust deposit</span><span className="font-semibold">${consent.depositAmount.toFixed(2)}</span>
             </div>
             {consent.processingFee > 0 && (
               <div className="bg-gray-50 rounded-xl p-4 mb-4 space-y-2 text-sm" data-testid="breakdown-refundable-fee">
@@ -312,8 +312,8 @@ export function TrustDepositModal({
             <div className="bg-gray-50 rounded-xl p-3 mb-4 space-y-2 text-sm">
               <div className="flex justify-between items-start">
                 <div>
-                  <p className="text-gray-700 font-medium">{isCharge ? (isRental ? "Security deposit" : "Trust deposit") : "Deposit hold"}</p>
-                  <p className="text-xs text-blue-500">{isCharge ? `${formatMoney(depositAmount)} refundable charge · refunded after a safe return` : `${temporaryHoldLabel(depositAmount)} · not charged unless a claim is opened`}</p>
+                  <p className="text-gray-700 font-medium">{isRental ? "Security deposit" : "Trust deposit"}</p>
+                  <p className="text-xs text-blue-500" data-testid="text-deposit-subline">{isCharge ? DEPOSIT_SUBLINE_CHARGE : DEPOSIT_SUBLINE_HOLD}</p>
                 </div>
                 <span className="font-semibold text-gray-900">{depositReady ? `$${depositAmount.toFixed(2)}` : "—"}</span>
               </div>
@@ -332,9 +332,9 @@ export function TrustDepositModal({
             )}
 
             <div className="text-center text-xs text-blue-600 bg-blue-50 rounded-lg px-3 py-2 mb-3 space-y-1" data-testid="text-deposit-hold-explainer">
-              {isCharge ? <><p>{BORROW_CHARGE_CONFIRM_NOTE}</p><p data-testid="text-refundable-consent">{refundableChargeConsent(!!processingFee)}</p></> : <>
-                <p data-testid="text-hold-confirm-line">{HOLD_CONFIRM_LINE} <a href="/faq#deposits-coverage" target="_blank" rel="noopener noreferrer" className="underline" data-testid="link-hold-learn-more">Learn more</a></p>
-              </>}
+              {isCharge
+                ? <p data-testid="text-refundable-consent">{CHARGE_CONFIRM_LINE} <a href="/faq#deposits-coverage" target="_blank" rel="noopener noreferrer" className="underline" data-testid="link-hold-learn-more">Learn more</a></p>
+                : <p data-testid="text-hold-confirm-line">{HOLD_CONFIRM_LINE} <a href="/faq#deposits-coverage" target="_blank" rel="noopener noreferrer" className="underline" data-testid="link-hold-learn-more">Learn more</a></p>}
             </div>
 
             {!isRental && (

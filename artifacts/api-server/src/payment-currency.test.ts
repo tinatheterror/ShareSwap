@@ -443,8 +443,7 @@ test("borrows of 1-4 days are held, 5 days or more are charged (consent first, w
       assert.equal(body.selectionReason, "borrow_exceeds_hold_length");
       assert.equal(body.processingFee, depositProcessingFee(body.depositAmount, "refundable_charge"), "the fee is the server's, for this deposit");
       assert.ok(body.processingFee > 0 && body.processingFeeWaived === false);
-      assert.match(body.consentMessage, /Borrows of 5 days or more use a refundable charge instead of a deposit hold/);
-      assert.match(body.consentMessage, new RegExp(`processing fee of \\$${String(body.processingFee).replace(".", "\\.")}`));
+      assert.equal(body.consentMessage, "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.");
       assert.equal(routeStripe.calls.create.length, before, `${n} days: nothing is charged before consent`);
       assert.equal((await load(long.id)).depositMode, "refundable_charge");
       assert.equal((await load(long.id)).depositSelectionState, "consent_required");

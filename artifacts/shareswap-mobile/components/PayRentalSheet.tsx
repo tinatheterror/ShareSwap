@@ -15,7 +15,7 @@
  */
 
 import React, { useState, useCallback } from "react";
-import { holdTitle, holdReleaseExplainer, holdPlacedMessage, HOLD_CONFIRM_LINE, PROCESSING_FEE_NOT_REFUNDABLE, RENTAL_REFUNDABLE_CHARGE_CONSENT, REFUNDABLE_CHARGE_NOTE, NOT_CHARGED_UNLESS_CLAIM, DEPOSIT_HOLD_FAILURE_NOTE, formatMoney } from "@/lib/depositCopy";
+import { HOLD_CONFIRM_LINE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, PROCESSING_FEE_NOT_REFUNDABLE, DEPOSIT_HOLD_FAILURE_NOTE, formatMoney } from "@/lib/depositCopy";
 import {
   ActivityIndicator,
   Modal,
@@ -279,9 +279,7 @@ export function PayRentalSheet({
                 {" "}is booked.
               </Text>
               <Text style={[s.nextStepText, { color: colors.foreground, fontFamily: "Inter_500Medium" }]}>
-                {succeededRefundable
-                  ? `Your ${depositAmount.toFixed(2)} refundable deposit was charged to your card. It is refunded after the item is returned in good condition.`
-                  : `${holdPlacedMessage(depositAmount.toFixed(2))} ${holdReleaseExplainer(depositAmount.toFixed(2))}`}
+                {succeededRefundable ? CHARGE_CONFIRM_LINE : HOLD_CONFIRM_LINE}
               </Text>
               <Text style={[s.nextStepText, { color: colors.mutedForeground }]}>
                 Coordinate pickup with the owner. Return here on the rental start date to confirm handoff.
@@ -302,7 +300,7 @@ export function PayRentalSheet({
                   <Text testID="refundable-rental" style={[s.breakdownValue, { color: colors.foreground }]}>${rentalPrice.toFixed(2)}</Text>
                 </View>
                 <View style={s.breakdownRow}>
-                  <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>Refundable deposit</Text>
+                  <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>Security deposit</Text>
                   <Text style={[s.breakdownValue, { color: colors.foreground }]}>${refundableConsent.amount.toFixed(2)}</Text>
                 </View>
                 <View style={s.breakdownRow}>
@@ -413,27 +411,29 @@ export function PayRentalSheet({
                     <View style={s.discountLabelRow}>
                       <Shield size={11} color={colors.mutedForeground} strokeWidth={2} />
                       <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>
-                        {isCharge ? "Refundable deposit" : "Deposit hold"}
+                        Security deposit
                       </Text>
                     </View>
                     <Text style={[s.breakdownValue, { color: colors.foreground }]}>
                       ${depositAmount.toFixed(2)}
                     </Text>
                   </View>
+                  <Text testID="rental-deposit-charge-note" style={[s.breakdownNote, { color: "#2563eb" }]}>
+                    {isCharge ? DEPOSIT_SUBLINE_CHARGE : DEPOSIT_SUBLINE_HOLD}
+                  </Text>
                   {isCharge ? (
-                    <>
-                      <Text testID="rental-deposit-charge-note" style={[s.breakdownNote, { color: "#2563eb" }]}>
-                        {formatMoney(depositAmount)} refundable charge · {REFUNDABLE_CHARGE_NOTE}
+                    <Text testID="rental-refundable-consent" style={[s.breakdownNote, { color: colors.mutedForeground }]}>
+                      {CHARGE_CONFIRM_LINE}{" "}
+                      <Text
+                        testID="rental-charge-learn-more"
+                        accessibilityRole="link"
+                        style={{ color: "#2563eb", textDecorationLine: "underline" }}
+                        onPress={() => { onClose(); router.push({ pathname: "/help", params: { open: "deposits" } }); }}
+                      >
+                        Learn more
                       </Text>
-                      <Text testID="rental-refundable-consent" style={[s.breakdownNote, { color: colors.mutedForeground }]}>
-                        {RENTAL_REFUNDABLE_CHARGE_CONSENT}
-                      </Text>
-                    </>
-                  ) : (
-                    <Text style={[s.breakdownNote, { color: colors.mutedForeground }]}>
-                      {holdTitle(depositAmount.toFixed(2))} — not charged. {NOT_CHARGED_UNLESS_CLAIM}
                     </Text>
-                  )}
+                  ) : null}
                 </View>
 
                 {/* Total */}

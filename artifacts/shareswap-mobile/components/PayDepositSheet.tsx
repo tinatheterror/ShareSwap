@@ -28,7 +28,7 @@ import { apiPost } from "@/lib/api";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
 import { usePricingBands, borrowDepositFee, borrowDepositMode, borrowRuleDays } from "@/lib/pricing-bands";
 import { paymentErrorMessage } from "@/lib/payment-error";
-import { HOLD_CONFIRM_LINE, holdReleaseExplainer, holdPlacedMessage, DEPOSIT_HOLD_FAILURE_NOTE, BORROW_CHARGE_CONFIRM_NOTE, refundableChargeConsent, formatMoney } from "@/lib/depositCopy";
+import { HOLD_CONFIRM_LINE, DEPOSIT_HOLD_FAILURE_NOTE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, formatMoney } from "@/lib/depositCopy";
 
 const PRIMARY = "#0d9488";
 
@@ -267,10 +267,7 @@ export function PayDepositSheet({
               <Text style={[s.successSub, { color: colors.mutedForeground }]}>
                 Your borrow of{" "}
                 <Text style={{ fontFamily: "Inter_600SemiBold" }}>{item.name}</Text>
-                {" "}is confirmed.{" "}
-                {succeededRefundable
-                  ? `Your ${"$" + depositAmount.toFixed(2)} refundable deposit${succeededFee > 0 ? ` and ${"$" + succeededFee.toFixed(2)} processing fee were` : " was"} charged to your card.`
-                  : holdPlacedMessage(depositAmount.toFixed(2))}
+                {" "}is confirmed.
               </Text>
 
               <View style={[s.breakdownBox, { backgroundColor: colors.muted, borderColor: colors.border }]}>
@@ -284,11 +281,14 @@ export function PayDepositSheet({
                   </>
                 )}
                 <View style={s.breakdownRow}>
-                   <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>{succeededRefundable ? "Refundable deposit" : "Trust deposit"}</Text>
-                  <Text style={[s.breakdownValue, { color: "#2563eb" }]}>{succeededRefundable ? `${depositAmount.toFixed(2)} charged` : `${depositAmount.toFixed(2)} temporary hold`}</Text>
+                   <View style={{ flex: 1 }}>
+                    <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>Trust deposit</Text>
+                    <Text style={[s.breakdownNote, { color: "#2563eb", marginTop: 2 }]}>{succeededRefundable ? DEPOSIT_SUBLINE_CHARGE : DEPOSIT_SUBLINE_HOLD}</Text>
+                  </View>
+                  <Text style={[s.breakdownValue, { color: colors.foreground }]}>${depositAmount.toFixed(2)}</Text>
                 </View>
-                <Text style={[s.breakdownNote, { color: colors.mutedForeground }]}>
-                  {succeededRefundable ? "Refunded after the item is returned in good condition." : holdReleaseExplainer(depositAmount.toFixed(2))}
+                <Text testID="deposit-success-note" style={[s.breakdownNote, { color: colors.mutedForeground }]}>
+                  {succeededRefundable ? CHARGE_CONFIRM_LINE : HOLD_CONFIRM_LINE}
                 </Text>
               </View>
 
@@ -310,7 +310,7 @@ export function PayDepositSheet({
               <View style={[s.breakdownBox, { backgroundColor: colors.muted, borderColor: colors.border }]}>
                 <View style={s.breakdownRow}>
                   <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_500Medium" }]}>
-                    Trust Deposit Charge
+                    Trust deposit
                   </Text>
                   <Text style={[s.breakdownValue, { color: colors.foreground }]}>
                     ${refundableConsent.amount.toFixed(2)}
@@ -361,13 +361,11 @@ export function PayDepositSheet({
                 <View style={s.breakdownRow}>
                   <View style={{ flex: 1 }}>
                     <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_500Medium" }]}>
-                       {isCharge ? "Trust deposit" : "Deposit hold"}
+                       Trust deposit
                     </Text>
-                    {isCharge ? (
-                      <Text style={[s.breakdownNote, { color: "#2563eb", marginTop: 2 }]}>
-                        {`$${depositAmount.toFixed(2)} refundable charge`}
-                      </Text>
-                    ) : null}
+                    <Text testID="deposit-subline" style={[s.breakdownNote, { color: "#2563eb", marginTop: 2 }]}>
+                      {isCharge ? DEPOSIT_SUBLINE_CHARGE : DEPOSIT_SUBLINE_HOLD}
+                    </Text>
                   </View>
                   <Text style={[s.breakdownValue, { color: colors.foreground }]}>
                     ${depositAmount.toFixed(2)}
@@ -380,17 +378,15 @@ export function PayDepositSheet({
                   </View>
                 ) : null}
                 <Text style={[s.breakdownNote, { color: colors.mutedForeground }]}>
-                  {isCharge ? `${BORROW_CHARGE_CONFIRM_NOTE} ${refundableChargeConsent(!!processingFee)}` : `${HOLD_CONFIRM_LINE} `}
-                  {isCharge ? null : (
-                    <Text
-                      testID="deposit-hold-learn-more"
-                      accessibilityRole="link"
-                      style={{ color: PRIMARY, textDecorationLine: "underline" }}
-                      onPress={() => { onClose(); router.push({ pathname: "/help", params: { open: "deposits" } }); }}
-                    >
-                      Learn more
-                    </Text>
-                  )}
+                  {`${isCharge ? CHARGE_CONFIRM_LINE : HOLD_CONFIRM_LINE} `}
+                  <Text
+                    testID="deposit-hold-learn-more"
+                    accessibilityRole="link"
+                    style={{ color: PRIMARY, textDecorationLine: "underline" }}
+                    onPress={() => { onClose(); router.push({ pathname: "/help", params: { open: "deposits" } }); }}
+                  >
+                    Learn more
+                  </Text>
                 </Text>
               </View>
 

@@ -35,7 +35,7 @@ const renderModal = (dates: { startDate: string; endDate: string } = { startDate
 );
 const consentError = (processingFee: number) => Object.assign(new Error("consent"), {
   status: 409, consentRequired: true, consentEndpoint: "/api/requests/42/confirm-refundable-deposit",
-  consentMessage: "A deposit hold isn't available for this rental.", depositAmount: DEPOSIT, processingFee,
+  consentMessage: "A deposit hold isn't available for this rental. Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.", depositAmount: DEPOSIT, processingFee,
 });
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -82,15 +82,15 @@ describe("RentalDepositModal: the processing fee is on what is actually charged"
     const chargedFee = processingFeeFor(TEST_BANDS, RENTAL_5 + DEPOSIT) as number;
     mocks.apiRequest.mockRejectedValueOnce(consentError(chargedFee)).mockResolvedValueOnce(ok({ selectionState: "confirmed", nextStep: "await_handoff" }));
     renderModal({ startDate: "2026-12-01", endDate: "2026-12-05" });
-    expect(await screen.findByText("Refundable deposit")).toBeInTheDocument();
+    expect(await screen.findByText("Security deposit")).toBeInTheDocument();
     expect(screen.getByTestId("text-rental-deposit-amount")).toHaveTextContent(`$${DEPOSIT.toFixed(2)}`);
-    expect(screen.getByTestId("text-rental-deposit-charge-note")).toHaveTextContent("refundable charge");
+    expect(screen.getByTestId("text-rental-deposit-charge-note")).toHaveTextContent("Refundable charge");
+    expect(screen.getByTestId("text-rental-refundable-consent")).toHaveTextContent("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable. Learn more");
     expect(screen.getByTestId("text-rental-processing-fee")).toHaveTextContent(`$${chargedFee.toFixed(2)}`);
     expect(screen.getByTestId("text-processing-fee-not-refundable")).toHaveTextContent("isn't refundable if you cancel");
-    const consent = screen.getByTestId("text-rental-refundable-consent");
-    expect(consent).toHaveTextContent("Your security deposit is charged now, in the same payment as your rental and the processing fee");
-    expect(consent).toHaveTextContent("only the security deposit is refunded");
-    expect(screen.queryByText(/Deposit hold only/)).toBeNull();
+    expect(screen.getByTestId("link-charge-learn-more")).toHaveAttribute("href", "/faq#deposits-coverage");
+    expect(screen.getByTestId("text-rental-refundable-consent")).not.toHaveTextContent("in the same payment as your rental");
+    expect(screen.queryByText("Authorized hold, not charged")).toBeNull();
     const pay = screen.getByTestId("button-pay-rental-charge");
     expect(pay).toHaveTextContent(`Pay $${(RENTAL_5 + chargedFee + DEPOSIT).toFixed(2)}`);
     fireEvent.click(pay);
@@ -102,10 +102,11 @@ describe("RentalDepositModal: the processing fee is on what is actually charged"
   it("a short rental shows the hold wording, not the charge", async () => {
     mocks.apiRequest.mockResolvedValueOnce(ok({ clientSecret: "cs", hasSavedCard: true, paymentIntentId: "pi_1" }));
     renderModal();
-    expect(await screen.findByText(/Deposit hold only/)).toBeInTheDocument();
+    expect(await screen.findByText("Authorized hold, not charged")).toBeInTheDocument();
     expect(screen.getByTestId("text-hold-confirm-line")).toHaveTextContent("Not a charge. Released after return unless there's a claim. Learn more");
     expect(screen.getByTestId("link-hold-learn-more")).toHaveAttribute("href", "/faq#deposits-coverage");
     expect(screen.queryByText(/one extra day|pending or temporarily/)).toBeNull();
     expect(screen.queryByText("Refundable deposit")).toBeNull();
+    expect(screen.getByText("Security deposit")).toBeInTheDocument();
   });
 });

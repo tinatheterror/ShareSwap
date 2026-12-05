@@ -29,7 +29,7 @@ const renderModal = (over: { replacementValue?: number | null; startDate?: strin
 );
 const consentError = (processingFee: number) => Object.assign(new Error("consent"), {
   status: 409, consentRequired: true, consentEndpoint: "/api/requests/42/confirm-refundable-deposit",
-  consentMessage: "Borrows of 5 days or more use a refundable charge instead of a deposit hold.", depositAmount: 60, processingFee,
+  consentMessage: "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.", depositAmount: 60, processingFee,
 });
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -60,9 +60,10 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
     expect(note).toHaveTextContent("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.");
     expect(note).not.toHaveTextContent("real, refundable charge");
     const consentText = screen.getByTestId("text-refundable-consent");
-    expect(consentText).toHaveTextContent("Your trust deposit will be charged now and refunded after return.");
-    expect(consentText).toHaveTextContent("only the trust deposit is refunded after return");
-    expect(consentText).toHaveTextContent("processing fee isn't refundable if you cancel");
+    expect(consentText).toHaveTextContent("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable. Learn more");
+    expect(screen.getByTestId("link-hold-learn-more")).toHaveAttribute("href", "/faq#deposits-coverage");
+    expect(screen.getByTestId("text-deposit-subline")).toHaveTextContent("Refundable charge");
+    expect(screen.queryByText(/will be charged now and refunded after return/)).toBeNull();
     fireEvent.click(screen.getByTestId("button-authorize-deposit"));
     await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledWith("POST", "/api/requests/42/confirm-refundable-deposit", {}));
     expect(await screen.findByTestId("row-processing-fee-charged")).toHaveTextContent("$2.75");
@@ -113,7 +114,7 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
 
   it("a 5-day or longer borrow (Dec 3-8) shows a refundable charge, not a hold", () => {
     renderModal({ startDate: "2026-12-03", endDate: "2026-12-08" });
-    expect(screen.getAllByText(/refundable charge/).length).toBeGreaterThan(0);
+    expect(screen.getByText("Refundable charge")).toBeTruthy();
     expect(screen.getByTestId("button-authorize-deposit").textContent).toMatch(/^Pay \$\d+(\.\d\d)? fee \+ Place \$60 deposit$/);
     expect(screen.queryByTestId("text-hold-confirm-line")).toBeNull();
     expect(screen.getByText("Trust deposit")).toBeTruthy();
@@ -125,8 +126,9 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
     const line = screen.getByTestId("text-hold-confirm-line");
     expect(line).toHaveTextContent("Not a charge. Released after return unless there's a claim. Learn more");
     expect(screen.getByTestId("link-hold-learn-more")).toHaveAttribute("href", "/faq#deposits-coverage");
-    expect(screen.getByText("Deposit hold")).toBeTruthy();
-    expect(screen.queryByText("Trust deposit")).toBeNull();
+    expect(screen.getByText("Trust deposit")).toBeTruthy();
+    expect(screen.getByText("Authorized hold, not charged")).toBeTruthy();
+    expect(screen.queryByText("Deposit hold")).toBeNull();
     expect(screen.queryByText(/one extra day|pending or temporarily/)).toBeNull();
   });
 

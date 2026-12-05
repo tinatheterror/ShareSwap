@@ -898,7 +898,7 @@ async function finalizeReturn(
     const refundableDeposit = row.request.depositMode === "refundable_charge";
     // An in-person deposit has no platform payment; the return stamp tells the lender it can be handed back.
     const hasDeposit = !isInPerson || Number(row.request.trustDepositAmount ?? 0) > 0;
-    const finalNoticeMessage = depositCopy.returnConfirmedNotice(itemName, !isInPerson, refundableDeposit);
+    const finalNoticeMessage = depositCopy.returnConfirmedNotice(itemName, !isInPerson, refundableDeposit, depositCopy.depositKindOf(row.request.requestType));
     const [existingNotice] = await tx.select({ id: notifications.id })
       .from(notifications)
       .where(and(
@@ -938,7 +938,7 @@ async function finalizeReturn(
     // merged return stamp above, so only the durable notice is added here.
     if (!isInPerson && (row.request.depositPaymentIntentId || row.request.depositPreviousPaymentIntentId)) {
       const releasedAmount = Number(row.request.trustDepositAmount ?? 0);
-      const releaseNotice = refundableDeposit ? depositCopy.refundableDepositRefunded(releasedAmount) : depositCopy.depositHoldReleased(releasedAmount);
+      const releaseNotice = refundableDeposit ? depositCopy.refundableDepositRefunded(releasedAmount, depositCopy.depositKindOf(row.request.requestType)) : depositCopy.depositHoldReleased(releasedAmount);
       const [existingRelease] = await tx.select({ id: notifications.id }).from(notifications).where(and(
         eq(notifications.requestId, requestId), eq(notifications.userId, row.request.requesterId!), eq(notifications.type, releaseNotice.type),
       )).limit(1);

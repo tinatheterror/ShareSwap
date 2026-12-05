@@ -3,7 +3,7 @@ import { test } from "node:test";
 import {
   DEPOSIT_FEE_MARKUP, MAX_HELD_BORROW_DAYS, STRIPE_FEE_FIXED, STRIPE_FEE_PERCENT, borrowDays, borrowDepositMode, depositProcessingFee, pricingBandsPayload, processingFeeFor,
 } from "./deposit-bands.js";
-import { PROCESSING_FEE_NOT_REFUNDABLE, refundableConsentMessage } from "./deposit-copy.js";
+import { CHARGE_CONFIRM_LINE, PROCESSING_FEE_NOT_REFUNDABLE, refundableConsentMessage } from "./deposit-copy.js";
 import { computeAuthoritativeRentalPricing } from "./rental-pricing.js";
 import { depositRefundAmount, refundableDepositCents } from "./deposit-charge.js";
 
@@ -53,17 +53,13 @@ test("the apps are given the rule and the rates, so what they show is what the s
   assert.deepEqual(pricingBandsPayload().borrowDeposit, { maxHeldDays: 4, stripePercent: 0.029, stripeFixed: 0.3, markup: 1.25, roundUpTo: 0.05 });
 });
 
-test("the consent message says why the deposit is charged and what the fee is, only when there is one", () => {
-  const long = refundableConsentMessage(63, "borrow", { processingFee: 3.15, longBorrow: true });
-  assert.match(long, /Borrows of 5 days or more use a refundable charge instead of a deposit hold/);
-  assert.match(long, /trust deposit will be charged now and refunded after return/);
-  assert.match(long, /same payment includes a processing fee of \$3\.15 that covers the card fees on the charge and refund/);
-  assert.match(long, /only the trust deposit is refunded after return/);
-  assert.ok(long.endsWith("The processing fee isn't refundable if you cancel."), "the consent ends with the cancel line");
-  const noFee = refundableConsentMessage(63, "borrow", { processingFee: 0, longBorrow: false });
-  assert.match(noFee, /deposit hold isn’t available for this borrow/);
-  assert.doesNotMatch(noFee, /processing fee/, "a waived borrower has no fee to warn about");
-  assert.equal(refundableConsentMessage(105, "rental"), "A deposit hold isn’t available for this rental. Your security deposit will be charged now and refunded after return. The processing fee isn't refundable if you cancel.");
+test("the consent message is the one short line; when a hold was expected and could not be placed it says so first", () => {
+  const LINE = "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.";
+  assert.equal(CHARGE_CONFIRM_LINE, LINE);
+  assert.equal(refundableConsentMessage(63, "borrow", { processingFee: 3.15, longBorrow: true }), LINE);
+  assert.equal(refundableConsentMessage(63, "rental", { processingFee: 3.15, longBorrow: true }), LINE);
+  assert.equal(refundableConsentMessage(63, "borrow", { processingFee: 0, longBorrow: false }), `A deposit hold isn’t available for this borrow. ${LINE}`);
+  assert.equal(refundableConsentMessage(105, "rental"), `A deposit hold isn’t available for this rental. ${LINE}`);
 });
 
 test("a refundable charge refunds the deposit only: the fee in the same payment stays", () => {
@@ -110,18 +106,15 @@ test("a rental's processing fee is on what is actually charged: the rental alone
   assert.notEqual(pricing.processingFee, 0.6, "not 3%");
 });
 
-test("a rental's refundable consent names the fee and says it is charged in the same payment as the rental; a borrow's is in the same payment as its deposit", () => {
-  const rental = refundableConsentMessage(50, "rental", { processingFee: 3 });
-  assert.match(rental, /Your rental payment and a processing fee of \$3 are charged in the same payment, which covers the card fees on the charge and refund; only the security deposit is refunded after return\./);
-  assert.ok(rental.endsWith(PROCESSING_FEE_NOT_REFUNDABLE));
-  assert.match(refundableConsentMessage(63, "borrow", { processingFee: 3.15, longBorrow: true }), /same payment includes a processing fee of \$3\.15/);
+test("a rental's and a borrow's refundable consent say the same short thing", () => {
+  assert.equal(refundableConsentMessage(50, "rental", { processingFee: 3, longBorrow: true }), refundableConsentMessage(63, "borrow", { processingFee: 3.15, longBorrow: true }));
 });
 
 test("no separate rental fee rate is published, and the consent line is the same sentence everywhere", () => {
   assert.equal("processingFeeRate" in pricingBandsPayload(), false);
   assert.equal(PROCESSING_FEE_NOT_REFUNDABLE, "The processing fee isn't refundable if you cancel.");
-  assert.ok(refundableConsentMessage(100, "rental").endsWith(PROCESSING_FEE_NOT_REFUNDABLE));
-  assert.ok(refundableConsentMessage(100, "borrow", { processingFee: 4.35, longBorrow: true }).endsWith(PROCESSING_FEE_NOT_REFUNDABLE));
+  assert.ok(refundableConsentMessage(100, "rental").endsWith("Fee isn't refundable."));
+  assert.ok(refundableConsentMessage(100, "borrow", { processingFee: 4.35, longBorrow: true }).endsWith("Fee isn't refundable."));
 });
 
 test("one payment, one Stripe fixed fee: a charged-deposit rental's fee covers the cost of ONE charge of rental + deposit + fee", () => {

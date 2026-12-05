@@ -316,6 +316,21 @@ test("a borrow's refundable deposit is charged WITH its processing fee as one pa
   assert.equal(saved.depositPaymentIntentId, stripe.calls.create.length ? Array.from(stripe.store.keys())[0] : null);
 });
 
+test("a borrow whose deposit is charged gets its chat stamp, once, like a hold does", async () => {
+  const borrower = await newBorrower("charge-stamp");
+  const request = await newRequest(borrower.id, { requestType: "BORROW", depositMode: "refundable_charge", depositSelectionState: "consent_required" });
+  const stripe = fakeStripe();
+  const first = await confirmRefundableDeposit({ requestId: request.id, userId: borrower.id, stripeClient: stripe as any });
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  const retry = await confirmRefundableDeposit({ requestId: request.id, userId: borrower.id, stripeClient: stripe as any });
+  assert.notEqual(retry.status, 200, "a second confirmation does nothing");
+  const stamps = (await db.select().from(messages).where(eq(messages.requestId, request.id))).filter((m) => (m.metadata as any)?.eventType === "deposit_confirmed");
+  assert.equal(stamps.length, 1);
+  assert.equal((stamps[0].metadata as any).mode, "refundable_charge");
+  assert.equal(Number((stamps[0].metadata as any).amount), Number(first.body.depositAmount));
+  assert.equal(stamps[0].messageType, "event");
+});
+
 test("a first-time borrower pays the processing fee too: it is never waived", async () => {
   const borrower = await newBorrower("fee-never-waived");
   const request = await newRequest(borrower.id, { requestType: "BORROW", depositMode: "refundable_charge", depositSelectionState: "consent_required" });

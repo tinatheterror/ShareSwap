@@ -1456,8 +1456,19 @@ export async function confirmRefundableDeposit({
         return { status: finalized.status, body: { error: finalized.error ?? "Rental payment failed; refundable deposit was refunded.", selectionState: "payment_failed" } };
       }
     } else {
-      await db.update(itemRequests).set({ status: "DEPOSIT_CONFIRMED", depositSelectionState: "confirmed" })
-        .where(and(eq(itemRequests.id, requestId), eq(itemRequests.status, "ACCEPTED")));
+      const [confirmed] = await db.update(itemRequests).set({ status: "DEPOSIT_CONFIRMED", depositSelectionState: "confirmed" })
+        .where(and(eq(itemRequests.id, requestId), eq(itemRequests.status, "ACCEPTED")))
+        .returning({ itemId: itemRequests.itemId, amount: itemRequests.trustDepositAmount });
+      // The chat stamp for a borrow whose deposit was charged, like the hold's (pay-deposit) and a rental's (confirmRentalDeposit). Only the call that
+      // moved the request on stamps it, so a retried confirmation does not repeat it.
+      if (confirmed?.itemId) {
+        const [owner] = await db.select({ ownerId: items.ownerId }).from(items).where(eq(items.id, confirmed.itemId)).limit(1);
+        if (owner?.ownerId) {
+          await db.insert(messages).values(depositConfirmedMessage({
+            senderId: owner.ownerId, receiverId: userId, requestId, mode: "refundable_charge", amount: confirmed.amount,
+          }));
+        }
+      }
     }
   }
   return { status: 200, body: { success: true, nextStep: "await_handoff", depositMode: "refundable_charge", selectionState: "confirmed", paymentIntentId: outcome.body.paymentIntentId, depositAmount: outcome.body.depositAmount } };

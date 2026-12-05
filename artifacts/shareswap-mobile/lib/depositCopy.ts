@@ -170,6 +170,15 @@ export function holdReleasedMessage(amount: number | string | null | undefined, 
 }
 export const CANCEL_BOOKING_MESSAGE = "Your deposit hold will be released. You will not be charged.";
 
+/** In-person borrow deposit reminders: the owner collects, the borrower hands over, before the handoff code. `amount` is the agreed (post-discount) trust deposit. */
+export function inPersonDepositReminder(role: "owner" | "borrower", amount?: number | string | null): string {
+  const n = amount == null || amount === "" ? NaN : Number(amount);
+  const dep = Number.isFinite(n) ? `${formatMoney(n)} deposit` : "deposit";
+  return role === "owner"
+    ? `💵 Get the ${dep} first, then share the code.`
+    : `💵 Give the owner the ${dep}, then ask for the code.`;
+}
+
 // ── Claim copy ──────────────────────────────────────────────────────────────
 /** The one word chat claim stamps and cards use for a deposit, borrow or rental alike ("Deposit held", "the deposit was retained"). */
 export function depositTerm(capitalized = true): string {

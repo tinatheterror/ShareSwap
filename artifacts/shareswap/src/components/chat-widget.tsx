@@ -74,7 +74,7 @@ import { getStripePromise } from "@/lib/stripe-client";
 import { RequestLifecyclePanel } from "@/components/request-lifecycle-panel";
 import {
   claimOpenedExplainer, claimOpenedHeadline, CLAIM_OPENED_REFUND_NOTE, CLAIM_OPENED_TITLE, CLAIM_RESOLVED_PREVIOUSLY_CHARGED,
-  EVENT_ICONS, claimOpenedChargedLine, claimOpenedOwnerLine, depositConfirmedStampLabel, depositReleasedStampLabel, returnStampForViewer, toAmount,
+  EVENT_ICONS, claimOpenedChargedLine, claimOpenedOwnerLine, depositConfirmedStampLabel, depositReleasedStampLabel, inPersonDepositReminder, returnStampForViewer, toAmount,
 } from "@/lib/deposit-copy";
 
 const stripePromise = getStripePromise();
@@ -2455,7 +2455,7 @@ export function ChatWidget() {
                           {pinExpired || pinUsed ? "Confirm received" : "Enter handoff code"}
                         </Button>
                         {isInPersonDeposit && !pinExpired && !pinUsed && (
-                          <p className="text-xs text-center text-amber-700 font-medium">💵 Remember to pay the security deposit in person before confirming</p>
+                          <p className="text-xs text-center text-amber-700 font-medium">{inPersonDepositReminder("borrower", pr.trustDepositAmount)}</p>
                         )}
                         {!isInPersonDeposit && !pinExpired && !pinUsed && (
                           <p className="text-xs text-center text-muted-foreground">Ask the owner for the 4-digit handoff code when you meet</p>
@@ -2569,7 +2569,7 @@ export function ChatWidget() {
                           Show handoff code
                         </Button>
                         {isOwnerInPersonDeposit && (
-                          <p className="text-xs text-center text-amber-700 font-medium">💵 Remember to collect the security deposit in person before sharing the code</p>
+                          <p className="text-xs text-center text-amber-700 font-medium">{inPersonDepositReminder("owner", pr.trustDepositAmount)}</p>
                         )}
                       </div>
                     );
@@ -2613,7 +2613,7 @@ export function ChatWidget() {
           <Card className="max-w-md w-full">
             <CardContent className="p-6">
               <h3 className="text-lg font-semibold mb-4">
-                Authorize Security Deposit
+                Pay Deposit
               </h3>
               <Elements
                 stripe={stripePromise}

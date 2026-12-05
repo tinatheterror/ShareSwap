@@ -28,11 +28,11 @@ function mockApi(stateBody: object, pin: object = { pin: "4821", pinUsed: false,
     Promise.resolve(path.endsWith("/handoff-code-state") ? stateBody : pin));
 }
 
-async function render(role: "owner" | "borrower", inPersonDeposit = false) {
+async function render(role: "owner" | "borrower", inPersonDeposit = false, depositAmount: number | null = null) {
   let tree!: renderer.ReactTestRenderer;
   await act(async () => {
     tree = renderer.create(
-      <HandoffSheet visible onClose={jest.fn()} onSuccess={jest.fn()} requestId={7} userRole={role} itemName="Tent" inPersonDeposit={inPersonDeposit} />,
+      <HandoffSheet visible onClose={jest.fn()} onSuccess={jest.fn()} requestId={7} userRole={role} itemName="Tent" inPersonDeposit={inPersonDeposit} depositAmount={depositAmount} />,
     );
   });
   return tree;
@@ -74,10 +74,11 @@ test("owner: shows the code with the in-person or chat line, and no check-the-it
   expect(out).not.toContain("automatically in 24 hours");
 });
 
-test("in-person deposit: owner and borrower are each reminded to exchange the trust deposit; in-app deposit shows no reminder", async () => {
+test("in-person deposit: owner and borrower are reminded, with the agreed amount, to exchange the deposit; in-app shows no reminder", async () => {
   mockApi(state());
-  expect(texts(await render("owner", true))).toContain("Get the trust deposit first, then share the code");
-  expect(texts(await render("borrower", true))).toContain("Give the trust deposit first, then ask for the code");
-  expect(texts(await render("owner"))).not.toContain("trust deposit");
-  expect(texts(await render("borrower"))).not.toContain("trust deposit");
+  expect(texts(await render("owner", true, 42))).toContain("💵 Get the $42 deposit first, then share the code.");
+  expect(texts(await render("borrower", true, 42))).toContain("💵 Give the owner the $42 deposit, then ask for the code.");
+  expect(texts(await render("owner", true))).toContain("💵 Get the deposit first, then share the code.");
+  expect(texts(await render("owner"))).not.toContain("deposit first");
+  expect(texts(await render("borrower"))).not.toContain("Give the owner");
 });

@@ -14,6 +14,7 @@ import {
   claimResolvedSummary,
   claimResolvedTitle,
   depositTerm,
+  inPersonDepositReminder,
   CLAIM_RESOLVED_PREVIOUSLY_CHARGED,
   depositConfirmedStampLabel,
   depositReleasedStampLabel,
@@ -197,5 +198,13 @@ describe("depositTerm", () => {
     expect(claimReviewWhy().body).toBe("A claim was opened for this transaction, so your deposit hold was charged.");
     expect(CLAIM_RESOLVED_PREVIOUSLY_CHARGED).toBe("The deposit was previously charged because a claim was opened.");
     expect(JSON.stringify([claimOpenedHeadline(), claimResolvedSummary({ chargedAmount: 105, refundedAmount: 0, retainedAmount: 105 })])).not.toMatch(/security deposit/i);
+  });
+});
+
+describe("in-person deposit reminders", () => {
+  it("name the agreed deposit amount, and fall back to plain deposit without one", () => {
+    expect(inPersonDepositReminder("owner", "42.00")).toBe("💵 Get the $42 deposit first, then share the code.");
+    expect(inPersonDepositReminder("borrower", 42)).toBe("💵 Give the owner the $42 deposit, then ask for the code.");
+    expect(inPersonDepositReminder("owner", null)).toBe("💵 Get the deposit first, then share the code.");
   });
 });

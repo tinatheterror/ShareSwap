@@ -16,6 +16,7 @@ import * as Haptics from "expo-haptics";
 import { markOwnConfirm } from "@/hooks/useRequestChangeHaptics";
 import { useColors } from "@/hooks/useColors";
 import { apiGet, apiPost } from "@/lib/api";
+import { inPersonDepositReminder } from "@/lib/depositCopy";
 
 interface HandoffSheetProps {
   visible: boolean;
@@ -30,13 +31,13 @@ interface HandoffSheetProps {
   pinUsed?: boolean;
   /** Borrow with the deposit exchanged in person: both people are reminded to swap it before the code. */
   inPersonDeposit?: boolean;
+  /** The request's agreed trust deposit (after any trust-score discount), named in the in-person reminder. */
+  depositAmount?: number | string | null;
 }
 
 /** Said above every handoff code step, to whoever shows the code and whoever enters it. */
 export const CHECK_ITEM_NOTICE = "Check the item carefully. Once you confirm, you accept it as-is.";
 
-export const OWNER_DEPOSIT_REMINDER = "💵 Get the trust deposit first, then share the code.";
-export const BORROWER_DEPOSIT_REMINDER = "💵 Give the trust deposit first, then ask for the code.";
 
 type BorrowerView = "pin" | "wrong_pin" | "expired" | "rate_limited";
 
@@ -60,6 +61,7 @@ export function HandoffSheet({
   pinExpiresAt,
   pinUsed,
   inPersonDeposit = false,
+  depositAmount = null,
 }: HandoffSheetProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -208,7 +210,7 @@ export function HandoffSheet({
           </View>
           {inPersonDeposit && (
             <View testID="handoff-deposit-reminder" style={[ss.warnBox, { backgroundColor: "#fffbeb", borderColor: "#fde68a" }]}>
-              <Text style={{ color: "#92400e", fontSize: 13, textAlign: "center", fontFamily: "Inter_500Medium" }}>{OWNER_DEPOSIT_REMINDER}</Text>
+              <Text style={{ color: "#92400e", fontSize: 13, textAlign: "center", fontFamily: "Inter_500Medium" }}>{inPersonDepositReminder("owner", depositAmount)}</Text>
             </View>
           )}
           <View style={[ss.ownerCodeBox, { backgroundColor: "#eef2ff", borderColor: "#c7d2fe" }]}>
@@ -268,7 +270,7 @@ export function HandoffSheet({
         </View>
         {inPersonDeposit && (
           <View testID="handoff-deposit-reminder" style={[ss.warnBox, { backgroundColor: "#fffbeb", borderColor: "#fde68a" }]}>
-            <Text style={{ color: "#92400e", fontSize: 13, textAlign: "center", fontFamily: "Inter_500Medium" }}>{BORROWER_DEPOSIT_REMINDER}</Text>
+            <Text style={{ color: "#92400e", fontSize: 13, textAlign: "center", fontFamily: "Inter_500Medium" }}>{inPersonDepositReminder("borrower", depositAmount)}</Text>
           </View>
         )}
 

@@ -1261,7 +1261,7 @@ export default function ChatScreen() {
               >
                 <Shield size={14} color="#fff" strokeWidth={2} />
                 <Text style={[card.btnLabel, { color: "#fff" }]}>
-                  {request.requestType === "RENT" ? "Pay Security Deposit" : "Pay Trust Deposit"}
+                  Pay Deposit
                 </Text>
               </Pressable>
             )}
@@ -1917,6 +1917,7 @@ export default function ChatScreen() {
           requestType={request.requestType}
           deliveryMethod={request.deliveryMethod}
           inPersonDeposit={inPersonDeposit}
+          depositAmount={request.trustDepositAmount}
         />
       )}
 
@@ -1932,6 +1933,7 @@ export default function ChatScreen() {
           requestType={request.requestType}
           deliveryMethod={request.deliveryMethod}
           inPersonDeposit={inPersonDeposit}
+          depositAmount={request.trustDepositAmount}
         />
       )}
 

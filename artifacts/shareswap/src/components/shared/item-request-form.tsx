@@ -895,7 +895,7 @@ export function ItemRequestForm({
                         <span className="text-gray-600">
                           <span className="font-medium">Non-Return Charge</span>{" "}
                           <span className="italic">
-                            — Charged only if the item is not returned.
+                            — Charged only if the item is not returned. The total never goes above this amount.
                           </span>
                         </span>
                       </div>

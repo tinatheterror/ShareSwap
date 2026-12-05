@@ -74,7 +74,8 @@ describe("cancel flow: dialogs", () => {
         const requester = cancelDialog({ requestType, status: "DEPOSIT_CONFIRMED", role: "requester" }, platform)!;
         expect(requester.title).toBe("Cancel this booking?");
         expect(requester.message).toContain("Any deposit hold is released and everything you paid is refunded, except the processing fee");
-        expect(requester.message).toContain("The processing fee isn't refundable if you cancel.");
+        expect(requester.message).toContain("except the processing fee if one was charged.");
+    expect(requester.message).not.toContain("isn't refundable if you cancel");
         expect(requester.keepLabel).toBe(KEEP_BOOKING);
         expect(requester.confirmLabel).toBe("Cancel");
         expect(requester.primary).toBe("confirm");

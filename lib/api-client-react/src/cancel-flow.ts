@@ -78,7 +78,7 @@ export function cancelDialog(target: CancelTarget, platform: CancelPlatform): Ca
       ? "The borrower is refunded everything they paid, including any processing fee."
       : status === "PENDING"
         ? "Nothing has been charged."
-        : "Any deposit hold is released and everything you paid is refunded, except the processing fee if one was charged. The processing fee isn't refundable if you cancel.";
+        : "Any deposit hold is released and everything you paid is refunded, except the processing fee if one was charged.";
     return { title: owner ? "Cancel this request?" : "Cancel this booking?", message, ...keepBooking };
   }
 

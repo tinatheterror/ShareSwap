@@ -29,7 +29,7 @@ describe("mobile CancelDialog", () => {
     expect(tree.root.findByType(Modal).props.visible).toBe(true);
     expect(texts(tree)).toEqual([
       "Cancel this booking?",
-      "Any deposit hold is released and everything you paid is refunded, except the processing fee if one was charged. The processing fee isn't refundable if you cancel.",
+      "Any deposit hold is released and everything you paid is refunded, except the processing fee if one was charged.",
       "Keep booking",
       "Cancel",
     ]);

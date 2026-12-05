@@ -13,7 +13,8 @@ describe("web CancelDialog", () => {
     render(<CancelDialog spec={spec} pending={false} onConfirm={onConfirm} onKeep={onKeep} />);
 
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByText(/The processing fee isn't refundable if you cancel\./)).toBeInTheDocument();
+    expect(screen.getByText(/except the processing fee if one was charged\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/isn't refundable if you cancel/)).toBeNull();
     expect(screen.queryByText(/penalty/i)).toBeNull();
 
     const buttons = screen.getAllByRole("button").filter((b) => b.getAttribute("data-testid")?.startsWith("cancel-dialog-"));

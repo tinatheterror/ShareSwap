@@ -313,7 +313,7 @@ export function depositNotificationKind(type: string): DepositNotifKind {
   }
 }
 
-export const DEPOSIT_HOLD_FAILURE_NOTE = "No deposit hold was placed and your security deposit was not charged.";
+export const DEPOSIT_HOLD_FAILURE_NOTE = "No deposit hold was placed and your deposit was not charged.";
 /** The line on the confirm-your-borrow sheet for a refundable charge. */
 export const BORROW_CHARGE_CONFIRM_NOTE = CHARGE_CONFIRM_LINE;
 

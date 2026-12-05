@@ -143,38 +143,32 @@ export function claimResolvedStamp(money: ClaimResolvedMoney): ClaimResolvedStam
 
 // ── Notifications ──────────────────────────────────────────────────────────
 
-/** A borrow's deposit is a "trust deposit", a rental's a "security deposit": the notices name the right one. Unknown kinds keep the rental wording. */
-export type DepositKind = "borrow" | "rental";
-export const depositKindOf = (requestType: string | null | undefined): DepositKind => (requestType === "BORROW" ? "borrow" : "rental");
-const noun = (kind: DepositKind) => (kind === "borrow" ? "trust deposit" : "security deposit");
-const Noun = (kind: DepositKind) => (kind === "borrow" ? "Trust deposit" : "Security deposit");
-
-export function depositChargedBorrower(amount: number | string, itemName?: string | null, refundable = false, kind: DepositKind = "rental") {
+export function depositChargedBorrower(amount: number | string, itemName?: string | null, refundable = false) {
   if (refundable) {
     return {
       type: "security_deposit_charged",
       title: "Claim opened — deposit held",
-      message: `A claim was opened for your ${shortItemName(itemName)}. Your ${formatMoney(amount)} ${noun(kind)} is held while the claim is reviewed and may be refunded depending on the outcome.`,
+      message: `A claim was opened for your ${shortItemName(itemName)}. Your ${formatMoney(amount)} deposit is held while the claim is reviewed and may be refunded depending on the outcome.`,
     };
   }
   return {
     type: "security_deposit_charged",
     title: "Claim opened — deposit charged",
-    message: `A claim was opened for your ${shortItemName(itemName)}. Your ${formatMoney(amount)} ${noun(kind)} was charged to your card while the claim is reviewed and may be refunded depending on the outcome.`,
+    message: `A claim was opened for your ${shortItemName(itemName)}. Your ${formatMoney(amount)} deposit was charged to your card while the claim is reviewed and may be refunded depending on the outcome.`,
   };
 }
-export function claimOpenedOwner(amount: number | string, itemName?: string | null, refundable = false, kind: DepositKind = "rental") {
+export function claimOpenedOwner(amount: number | string, itemName?: string | null, refundable = false) {
   return {
     type: "security_claim_opened_owner",
     title: refundable ? "Claim opened — deposit held" : "Claim opened — deposit charged",
-    message: `Your claim for ${shortItemName(itemName)} is under review. The borrower's ${formatMoney(amount)} ${noun(kind)} ${refundable ? "is held" : "was charged to their card"} while the claim is reviewed.`,
+    message: `Your claim for ${shortItemName(itemName)} is under review. The borrower's ${formatMoney(amount)} deposit ${refundable ? "is held" : "was charged to their card"} while the claim is reviewed.`,
   };
 }
-export function claimOpenedPendingCharge(itemName?: string | null, kind: DepositKind = "rental") {
+export function claimOpenedPendingCharge(itemName?: string | null) {
   return {
     type: "security_claim_opened",
     title: "Security claim opened",
-    message: `The owner opened a claim for ${shortItemName(itemName)}. You can respond before it is reviewed. The ${noun(kind)} is not charged yet.`,
+    message: `The owner opened a claim for ${shortItemName(itemName)}. You can respond before it is reviewed. The deposit is not charged yet.`,
   };
 }
 export function depositHoldReleased(amount: number | string) {
@@ -184,36 +178,36 @@ export function depositHoldReleased(amount: number | string) {
     message: `${formatMoney(amount)} deposit hold released. You were not charged.`,
   };
 }
-export function refundableDepositRefunded(amount: number | string, kind: DepositKind = "rental") {
+export function refundableDepositRefunded(amount: number | string) {
   return {
     type: "security_deposit_refunded",
-    title: `${Noun(kind)} refunded`,
-    message: `Your ${formatMoney(amount)} ${noun(kind)} was refunded to your card.`,
+    title: `Deposit refunded`,
+    message: `Your ${formatMoney(amount)} deposit was refunded to your card.`,
   };
 }
 
 export interface ResolutionAmounts { charged: number; refunded: number; retained: number }
 
-export function resolutionBorrower(a: ResolutionAmounts, last4?: string | null, kind: DepositKind = "rental") {
+export function resolutionBorrower(a: ResolutionAmounts, last4?: string | null) {
   const outcome = outcomeFor(a.charged, a.refunded, a.retained);
   if (outcome === "retained_full") {
     return {
       type: "security_deposit_retained",
-      title: `${Noun(kind)} awarded to owner`,
-      message: `${formatMoney(a.retained)} of your ${formatMoney(a.charged)} ${noun(kind)} was awarded to owner based on the claim outcome. Charged: ${formatMoney(a.charged)}, refunded: ${formatMoney(0)}, awarded to owner: ${formatMoney(a.retained)}.`,
+      title: `Deposit awarded to owner`,
+      message: `${formatMoney(a.retained)} of your ${formatMoney(a.charged)} deposit was awarded to owner based on the claim outcome. Charged: ${formatMoney(a.charged)}, refunded: ${formatMoney(0)}, awarded to owner: ${formatMoney(a.retained)}.`,
     };
   }
   if (outcome === "refunded_partial") {
     return {
       type: "security_deposit_refunded",
-      title: `${Noun(kind)} partly refunded`,
-      message: `${formatMoney(a.refunded)} refunded to ${cardLabel(last4)}. ${formatMoney(a.retained)} of your ${formatMoney(a.charged)} ${noun(kind)} was awarded to owner based on the claim outcome.`,
+      title: `Deposit partly refunded`,
+      message: `${formatMoney(a.refunded)} refunded to ${cardLabel(last4)}. ${formatMoney(a.retained)} of your ${formatMoney(a.charged)} deposit was awarded to owner based on the claim outcome.`,
     };
   }
   return {
     type: "security_deposit_refunded",
-    title: `${Noun(kind)} refunded`,
-    message: `${formatMoney(a.refunded)} refunded to ${cardLabel(last4)}. The ${noun(kind)} was charged because a claim was opened, and the applicable amount has now been refunded.`,
+    title: `Deposit refunded`,
+    message: `${formatMoney(a.refunded)} refunded to ${cardLabel(last4)}. The deposit was charged because a claim was opened, and the applicable amount has now been refunded.`,
   };
 }
 /**
@@ -221,20 +215,20 @@ export function resolutionBorrower(a: ResolutionAmounts, last4?: string | null, 
  * ("wallet"); an award that could not be credited ("manual", e.g. it is in another currency) says we are paying it out by hand.
  */
 export type AwardDelivery = "wallet" | "manual" | "none";
-export function resolutionOwner(a: ResolutionAmounts, award: AwardDelivery = "none", kind: DepositKind = "rental") {
+export function resolutionOwner(a: ResolutionAmounts, award: AwardDelivery = "none") {
   const wallet = award === "wallet" ? " It has been added to your wallet balance."
     : award === "manual" ? " We are processing this payment and will pay it to you directly; you don't need to do anything." : "";
   const outcome = outcomeFor(a.charged, a.refunded, a.retained);
   if (outcome === "retained_full") {
     return {
       type: "security_deposit_retained",
-      title: `${Noun(kind)} awarded to owner`,
-      message: `Claim resolved. ${formatMoney(a.retained)} of the borrower's ${formatMoney(a.charged)} ${noun(kind)} was awarded to owner.${wallet}`,
+      title: `Deposit awarded to owner`,
+      message: `Claim resolved. ${formatMoney(a.retained)} of the borrower's ${formatMoney(a.charged)} deposit was awarded to owner.${wallet}`,
     };
   }
   return {
     type: "security_deposit_refunded",
-    title: `${Noun(kind)} ${outcome === "refunded_partial" ? "partly refunded" : "refunded"}`,
+    title: `Deposit ${outcome === "refunded_partial" ? "partly refunded" : "refunded"}`,
     message: outcome === "refunded_partial"
       ? `Claim resolved. ${formatMoney(a.refunded)} refunded to the borrower · ${formatMoney(a.retained)} awarded to owner.${wallet}`
       : `Claim resolved. ${formatMoney(a.refunded)} refunded to the borrower.`,
@@ -263,10 +257,10 @@ export function returnHoldReleasedNotice(itemName: string, partial = false) {
     ? `"${itemName}" — part of the deposit hold was released; return confirmation is pending while we release the rest.`
     : `"${itemName}" — deposit hold released; return confirmation is pending while we finish updating your request.`;
 }
-export function returnConfirmedNotice(itemName: string, hasPlatformDeposit: boolean, refundable = false, kind: DepositKind = "rental") {
+export function returnConfirmedNotice(itemName: string, hasPlatformDeposit: boolean, refundable = false) {
   if (!hasPlatformDeposit) return `"${itemName}" returned to owner.`;
   return refundable
-    ? `"${itemName}" returned to owner. ${Noun(kind)} refunded.`
+    ? `"${itemName}" returned to owner. Deposit refunded.`
     : `"${itemName}" returned to owner. Deposit hold released.`;
 }
 export function returnConfirmedChat(hasPlatformDeposit: boolean, refundable = false, inPersonDeposit = false) {

@@ -21,7 +21,6 @@ import {
   claimOpenedOwner,
   claimResolvedStamp,
   depositChargedBorrower,
-  depositKindOf,
   rejectedHoldReleasedBorrower,
   rejectedHoldReleasedOwner,
   resolutionBorrower,
@@ -152,8 +151,8 @@ async function finalizeClaimCapture(args: {
     await tx.update(securityClaims).set({ settlementStatus: "PENDING", manualReviewReason: null, updatedAt: completedAt })
       .where(and(eq(securityClaims.id, claimId), eq(securityClaims.settlementStatus, "MANUAL_REVIEW"), eq(securityClaims.manualReviewReason, CAPTURE_FAILED_REASON)));
     const itemName = await itemNameFor(tx, owned.itemId);
-    const borrowerCopy = depositChargedBorrower(deposit, itemName, owned.depositMode === "refundable_charge", depositKindOf(owned.requestType));
-    const ownerCopy = claimOpenedOwner(deposit, itemName, owned.depositMode === "refundable_charge", depositKindOf(owned.requestType));
+    const borrowerCopy = depositChargedBorrower(deposit, itemName, owned.depositMode === "refundable_charge");
+    const ownerCopy = claimOpenedOwner(deposit, itemName, owned.depositMode === "refundable_charge");
     await tx.insert(notifications).values([
       { userId: claim.borrowerId, requestId, itemId: owned.itemId, ...borrowerCopy },
       { userId: claim.ownerId, requestId, itemId: owned.itemId, ...ownerCopy },
@@ -612,8 +611,8 @@ async function finalizeApprovedSettlement(args: {
       depositRenewalStatus: null, depositOperationToken: null, depositOperationType: null,
     }).where(and(eq(itemRequests.id, request.id), eq(itemRequests.depositOperationToken, fenceToken)));
     const amounts = { charged: deposit, refunded: refundAmount, retained: amount };
-    const borrowerCopy = resolutionBorrower(amounts, request.depositCardLast4, depositKindOf(request.requestType));
-    const ownerCopy = resolutionOwner(amounts, addedToWallet ? "wallet" : manualPayout ? "manual" : "none", depositKindOf(request.requestType));
+    const borrowerCopy = resolutionBorrower(amounts, request.depositCardLast4);
+    const ownerCopy = resolutionOwner(amounts, addedToWallet ? "wallet" : manualPayout ? "manual" : "none");
     await tx.insert(notifications).values([
       { userId: claim.borrowerId, requestId: request.id, itemId: request.itemId, ...borrowerCopy },
       { userId: claim.ownerId, requestId: request.id, itemId: request.itemId, ...ownerCopy },
@@ -882,8 +881,8 @@ async function finalizeRejectedRelease(args: {
     if (wasCharged) {
       const amounts = { charged: amount, refunded: amount, retained: 0 };
       await tx.insert(notifications).values([
-        { userId: claim.borrowerId, requestId: request.id, itemId: request.itemId, ...resolutionBorrower(amounts, request.depositCardLast4, depositKindOf(request.requestType)) },
-        { userId: claim.ownerId, requestId: request.id, itemId: request.itemId, ...resolutionOwner(amounts, "none", depositKindOf(request.requestType)) },
+        { userId: claim.borrowerId, requestId: request.id, itemId: request.itemId, ...resolutionBorrower(amounts, request.depositCardLast4) },
+        { userId: claim.ownerId, requestId: request.id, itemId: request.itemId, ...resolutionOwner(amounts, "none") },
       ]);
       const stamp = claimResolvedStamp({ refunded: amount, awarded: 0, captured: true });
       await insertClaimChatEvent(tx, claim, request.id, stamp.content, {

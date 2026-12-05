@@ -333,7 +333,7 @@ export function formatReputationActivityDescription(
     case "damage_confirmed":
       return item ? `Damage was confirmed for ${item}.` : "Item damage was confirmed.";
     case "deposit_claimed":
-      return item ? `The deposit was claimed for ${item}.` : "A security deposit was claimed.";
+      return item ? `The deposit was claimed for ${item}.` : "A deposit was claimed.";
     case "fraud_abuse":
       return "A trust and safety violation was confirmed.";
     case "repeated_no_shows":

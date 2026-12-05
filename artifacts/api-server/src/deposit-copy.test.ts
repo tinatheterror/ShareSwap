@@ -15,19 +15,19 @@ test("spec strings are exact", () => {
   const n = copy.depositChargedBorrower(105, "Tineco vacuum mop");
   assert.equal(n.type, "security_deposit_charged");
   assert.equal(n.title, "Claim opened — deposit charged");
-  assert.equal(n.message, "A claim was opened for your Tineco vacuum mop. Your $105 security deposit was charged to your card while the claim is reviewed and may be refunded depending on the outcome.");
+  assert.equal(n.message, "A claim was opened for your Tineco vacuum mop. Your $105 deposit was charged to your card while the claim is reviewed and may be refunded depending on the outcome.");
   const owner = copy.claimOpenedOwner(105, "Tineco vacuum mop");
   assert.equal(owner.title, "Claim opened — deposit charged");
-  assert.equal(owner.message, "Your claim for Tineco vacuum mop is under review. The borrower's $105 security deposit was charged to their card while the claim is reviewed.");
+  assert.equal(owner.message, "Your claim for Tineco vacuum mop is under review. The borrower's $105 deposit was charged to their card while the claim is reviewed.");
   assert.deepEqual(copy.depositHoldReleased(105), { type: "deposit_hold_released", title: "Deposit hold released", message: "$105 deposit hold released. You were not charged." });
 });
 
 test("resolution copy distinguishes full refund, partial refund, and awarded to owner", () => {
-  assert.equal(copy.resolutionBorrower({ charged: 105, refunded: 105, retained: 0 }, "4242").title, "Security deposit refunded");
-  assert.equal(copy.resolutionBorrower({ charged: 105, refunded: 75, retained: 30 }, "4242").title, "Security deposit partly refunded");
+  assert.equal(copy.resolutionBorrower({ charged: 105, refunded: 105, retained: 0 }, "4242").title, "Deposit refunded");
+  assert.equal(copy.resolutionBorrower({ charged: 105, refunded: 75, retained: 30 }, "4242").title, "Deposit partly refunded");
   assert.match(copy.resolutionBorrower({ charged: 105, refunded: 75, retained: 30 }, "4242").message, /^\$75 refunded to your card •••• 4242\. \$30 of your \$105/);
   const awarded = copy.resolutionBorrower({ charged: 105, refunded: 0, retained: 105 });
-  assert.equal(awarded.title, "Security deposit awarded to owner");
+  assert.equal(awarded.title, "Deposit awarded to owner");
   assert.match(awarded.message, /Charged: \$105, refunded: \$0, awarded to owner: \$105/);
   assert.equal(copy.outcomeFor(105, 75, 30), "refunded_partial");
 });
@@ -65,7 +65,7 @@ test("claim-opened copy depends on the deposit mode", () => {
   // Charge mode: the deposit was already charged, so it is held while the claim is reviewed.
   assert.equal(copy.claimOpenedChat(105, true), "⚠️ Claim opened. Deposit held while it’s reviewed.");
   assert.equal(copy.depositChargedBorrower(105, "Mop", true).title, "Claim opened — deposit held");
-  assert.match(copy.depositChargedBorrower(105, "Mop", true).message, /security deposit is held while the claim is reviewed/);
+  assert.match(copy.depositChargedBorrower(105, "Mop", true).message, /deposit is held while the claim is reviewed/);
   assert.match(copy.claimOpenedOwner(105, "Mop", true).message, /is held while the claim is reviewed/);
   for (const s of [copy.claimOpenedChat(105), copy.claimOpenedChat(105, true), copy.depositChargedBorrower(105, "Mop").message, copy.depositChargedBorrower(105, "Mop", true).message]) {
     assert.doesNotMatch(s, /temporary hold/i, s);
@@ -140,13 +140,13 @@ test("claim notifications say \"awarded to owner\", only for money that moved, a
   const award = { charged: 100, refunded: 0, retained: 100 };
   const refund = { charged: 100, refunded: 100, retained: 0 };
   assert.equal(copy.resolutionOwner(split, "wallet").message, "Claim resolved. $40 refunded to the borrower · $60 awarded to owner. It has been added to your wallet balance.");
-  assert.equal(copy.resolutionOwner(award).title, "Security deposit awarded to owner");
+  assert.equal(copy.resolutionOwner(award).title, "Deposit awarded to owner");
   assert.doesNotMatch(copy.resolutionOwner(award).message, /wallet/, "no wallet claim unless it was credited");
   assert.match(copy.resolutionOwner(award, "manual").message, /processing this payment and will pay it to you directly/);
   assert.doesNotMatch(copy.resolutionOwner(award, "manual").message, /wallet/);
-  assert.equal(copy.resolutionOwner(award, "wallet").message, "Claim resolved. $100 of the borrower's $100 security deposit was awarded to owner. It has been added to your wallet balance.");
+  assert.equal(copy.resolutionOwner(award, "wallet").message, "Claim resolved. $100 of the borrower's $100 deposit was awarded to owner. It has been added to your wallet balance.");
   assert.equal(copy.resolutionOwner(refund).message, "Claim resolved. $100 refunded to the borrower.");
-  assert.equal(copy.resolutionBorrower(split, "4242").message, "$40 refunded to your card •••• 4242. $60 of your $100 security deposit was awarded to owner based on the claim outcome.");
+  assert.equal(copy.resolutionBorrower(split, "4242").message, "$40 refunded to your card •••• 4242. $60 of your $100 deposit was awarded to owner based on the claim outcome.");
   // The notification types stay the same: the apps pick icons from them.
   assert.equal(copy.resolutionOwner(award).type, "security_deposit_retained");
   for (const n of [copy.resolutionOwner(split), copy.resolutionOwner(award), copy.resolutionOwner(refund), copy.resolutionBorrower(split), copy.resolutionBorrower(award), copy.resolutionBorrower(refund)]) {
@@ -154,17 +154,15 @@ test("claim notifications say \"awarded to owner\", only for money that moved, a
   }
 });
 
-test("deposit notices name a borrow's deposit a trust deposit and a rental's a security deposit", () => {
-  assert.equal(copy.depositKindOf("BORROW"), "borrow");
-  assert.equal(copy.depositKindOf("RENT"), "rental");
+test("deposit notices say plain deposit for borrows and rentals alike", () => {
   const amounts = { charged: 60, refunded: 60, retained: 0 };
-  assert.equal(copy.resolutionBorrower(amounts, "4242", "borrow").title, "Trust deposit refunded");
-  assert.equal(copy.resolutionBorrower(amounts, "4242", "rental").title, "Security deposit refunded");
-  assert.equal(copy.resolutionBorrower(amounts, "4242").title, "Security deposit refunded");
-  assert.match(copy.depositChargedBorrower(60, "Mop", true, "borrow").message, /trust deposit is held/);
-  assert.match(copy.claimOpenedOwner(60, "Mop", false, "borrow").message, /borrower's \$60 trust deposit/);
-  assert.match(copy.claimOpenedPendingCharge("Mop", "borrow").message, /The trust deposit is not charged yet/);
-  assert.equal(copy.refundableDepositRefunded(60, "borrow").title, "Trust deposit refunded");
-  assert.equal(copy.returnConfirmedNotice("Mop", true, true, "borrow"), '"Mop" returned to owner. Trust deposit refunded.');
-  assert.equal(copy.returnConfirmedNotice("Mop", true, true, "rental"), '"Mop" returned to owner. Security deposit refunded.');
+  assert.equal(copy.resolutionBorrower(amounts, "4242").title, "Deposit refunded");
+  assert.match(copy.depositChargedBorrower(60, "Mop", true).message, /\$60 deposit is held/);
+  assert.match(copy.claimOpenedOwner(60, "Mop", false).message, /borrower's \$60 deposit/);
+  assert.match(copy.claimOpenedPendingCharge("Mop").message, /The deposit is not charged yet/);
+  assert.equal(copy.refundableDepositRefunded(60).title, "Deposit refunded");
+  assert.equal(copy.returnConfirmedNotice("Mop", true, true), '"Mop" returned to owner. Deposit refunded.');
+  for (const n of [copy.resolutionBorrower(amounts, "4242"), copy.depositChargedBorrower(60, "Mop", true), copy.claimOpenedOwner(60, "Mop", false)]) {
+    assert.doesNotMatch(`${n.title} ${n.message}`, /security deposit|trust deposit/i);
+  }
 });

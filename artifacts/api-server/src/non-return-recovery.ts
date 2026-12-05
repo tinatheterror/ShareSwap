@@ -80,7 +80,7 @@ export const additionalAwardKey = (claimId: number) => `claim-additional-award-$
 const additionalChargedBorrower = (amount: number, itemName: string) => ({
   type: "non_return_charge",
   title: "Additional charge for an item not returned",
-  message: `An approved claim for "${itemName}" came to more than your security deposit. ${formatMoney(amount)} was charged to your saved card on top of the deposit. You are never charged more than the maximum you acknowledged.`,
+  message: `An approved claim for "${itemName}" came to more than your deposit. ${formatMoney(amount)} was charged to your saved card on top of the deposit. You are never charged more than the maximum you acknowledged.`,
 });
 const additionalChargedOwner = (amount: number, itemName: string) => ({
   type: "non_return_charge_collected",
@@ -90,7 +90,7 @@ const additionalChargedOwner = (amount: number, itemName: string) => ({
 const additionalFailedBorrower = (amount: number, itemName: string, willRetry: boolean) => ({
   type: "non_return_charge_failed",
   title: "We couldn't charge your card",
-  message: `An approved claim for "${itemName}" is ${formatMoney(amount)} above your security deposit, and the charge to your saved card did not go through. ${willRetry ? "We will try again. Please update your payment method now." : "Please update your payment method."}`,
+  message: `An approved claim for "${itemName}" is ${formatMoney(amount)} above your deposit, and the charge to your saved card did not go through. ${willRetry ? "We will try again. Please update your payment method now." : "Please update your payment method."}`,
 });
 const additionalFailedOwner = (amount: number, itemName: string, willRetry: boolean) => ({
   type: "non_return_charge_failed_owner",

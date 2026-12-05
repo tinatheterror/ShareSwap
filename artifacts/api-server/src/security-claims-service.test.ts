@@ -241,7 +241,7 @@ test("opening a claim captures the FULL deposit once, records card + amount, and
   const borrowerNote = final.notes.find(n => n.userId === borrowerId)!;
   assert.equal(borrowerNote.type, "security_deposit_charged");
   assert.equal(borrowerNote.title, "Claim opened — deposit charged");
-  assert.match(borrowerNote.message, /^A claim was opened for your .+\. Your \$105 trust deposit was charged to your card while the claim is reviewed and may be refunded depending on the outcome\.$/);
+  assert.match(borrowerNote.message, /^A claim was opened for your .+\. Your \$105 deposit was charged to your card while the claim is reviewed and may be refunded depending on the outcome\.$/);
   assert.equal(final.notes.find(n => n.userId === ownerId)!.type, "security_claim_opened_owner");
   const stamp = final.chat.find(m => (m.metadata as any)?.eventType === "claim_opened")!;
   assert.equal(stamp.messageType, "event");
@@ -563,8 +563,8 @@ test("approved claim refunds deposit minus approved amount, retains the approved
     cardLast4: "4242", depositMode: "authorization", outcome: "refunded_partial",
   });
   const borrowerNote = state.notes.filter(n => n.userId === borrowerId).find(n => n.type !== "security_deposit_charged")!;
-  assert.equal(borrowerNote.title, "Trust deposit partly refunded");
-  assert.match(borrowerNote.message, /^\$75 refunded to your card •••• 4242\. \$30 of your \$105 trust deposit was awarded to owner based on the claim outcome\.$/);
+  assert.equal(borrowerNote.title, "Deposit partly refunded");
+  assert.match(borrowerNote.message, /^\$75 refunded to your card •••• 4242\. \$30 of your \$105 deposit was awarded to owner based on the claim outcome\.$/);
 });
 
 test("approved claim for the full deposit retains everything with no refund call", async () => {
@@ -580,7 +580,7 @@ test("approved claim for the full deposit retains everything with no refund call
   assert.equal((resolved.metadata as any).outcome, "awarded_full");
   assert.equal(resolved.content, "Claim resolved · $100 awarded to owner");
   const note = state.notes.find(n => n.type === "security_deposit_retained" && n.userId === borrowerId)!;
-  assert.equal(note.title, "Trust deposit awarded to owner");
+  assert.equal(note.title, "Deposit awarded to owner");
 });
 
 test("settlement does not run until the deposit is really charged", async () => {

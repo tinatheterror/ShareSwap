@@ -106,7 +106,7 @@ test("renames existing overdue notifications by recipient role", () => {
   );
 });
 test("charge, refund and hold-release notices keep their full wording", () => {
-  const body = "A claim was opened for your Tineco vacuum mop. Your $105 security deposit was charged to your card while the claim is reviewed and may be refunded depending on the outcome.";
+  const body = "A claim was opened for your Tineco vacuum mop. Your $105 deposit was charged to your card while the claim is reviewed and may be refunded depending on the outcome.";
   const copy = compactNotificationCopy({ type: "security_deposit_charged", title: "Claim opened — deposit charged", message: body });
   assert.equal(copy.message, body);
   assert.equal(copy.title, "Claim opened — deposit charged");

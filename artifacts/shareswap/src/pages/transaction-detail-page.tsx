@@ -532,7 +532,7 @@ export default function TransactionDetailPage() {
                   ) : null}
                   {tx.trustDepositAmount && (
                     <div className="flex justify-between items-center py-2">
-                      <span className="text-sm font-semibold">Security deposit</span>
+                      <span className="text-sm font-semibold">Deposit</span>
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-semibold">
                           ${parseFloat(tx.trustDepositAmount).toFixed(2)}

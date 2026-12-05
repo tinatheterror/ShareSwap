@@ -10498,10 +10498,10 @@ Respond with ONLY the category name, nothing else.`
         return { status: "captured" as const, chargedAmount: outcome.chargedAmount, cardLast4: outcome.cardLast4, cardBrand: outcome.cardBrand };
       }
       console.error(`[claims] deposit capture pending for claim ${claimId}: ${outcome.reason}`);
-      const [info] = await db.select({ borrowerId: securityClaims.borrowerId, name: items.name, requestType: itemRequests.requestType })
+      const [info] = await db.select({ borrowerId: securityClaims.borrowerId, name: items.name })
         .from(securityClaims).innerJoin(itemRequests, eq(itemRequests.id, securityClaims.requestId))
         .innerJoin(items, eq(items.id, itemRequests.itemId)).where(eq(securityClaims.id, claimId)).limit(1);
-      if (info) await db.insert(notifications).values({ userId: info.borrowerId, requestId, ...depositCopy.claimOpenedPendingCharge(info.name, depositCopy.depositKindOf(info.requestType)) });
+      if (info) await db.insert(notifications).values({ userId: info.borrowerId, requestId, ...depositCopy.claimOpenedPendingCharge(info.name) });
       return { status: "pending" as const, chargedAmount: null, cardLast4: null, cardBrand: null, indeterminate: outcome.indeterminate };
     } catch (error) {
       console.error(`[claims] deposit capture failed for claim ${claimId}:`, error);

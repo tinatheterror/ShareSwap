@@ -210,14 +210,14 @@ export function ReturnConfirmationModal({
       } else if (isEarlyReturn) {
         toast({
           title: "Item returned early. Deposit hold released.",
-          description: `The temporary security deposit hold has been released. You were not charged.`,
+          description: `The temporary deposit hold has been released. You were not charged.`,
         });
       } else {
         toast({
           title: "Return confirmed!",
           description: isRental
             ? `Deposit hold released — you were not charged for the deposit. Rental earnings added to your balance.`
-            : `The temporary security deposit hold has been released. You were not charged.`,
+            : `The temporary deposit hold has been released. You were not charged.`,
         });
       }
       queryClient.invalidateQueries({ queryKey: ["/api/requests"] });

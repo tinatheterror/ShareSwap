@@ -12,6 +12,9 @@ import {
   claimRefundedLine,
   claimResolvedOwnerLine,
   claimResolvedSummary,
+  claimResolvedTitle,
+  depositTerm,
+  CLAIM_RESOLVED_PREVIOUSLY_CHARGED,
   depositConfirmedStampLabel,
   depositReleasedStampLabel,
   depositNotificationKind,
@@ -75,14 +78,14 @@ describe("deposit-copy", () => {
 
   it("claim opened copy depends on the deposit mode", () => {
     // Hold mode: the hold is charged while the claim is reviewed.
-    expect(claimOpenedHeadline("authorization")).toBe("Security deposit charged");
-    expect(claimOpenedHeadline()).toBe("Security deposit charged");
+    expect(claimOpenedHeadline("authorization")).toBe("Deposit charged");
+    expect(claimOpenedHeadline()).toBe("Deposit charged");
     expect(claimOpenedChargedLine(105, "4242", "authorization")).toBe("$105 has been charged to your card •••• 4242.");
     expect(claimOpenedExplainer("authorization")).toBe("Your deposit hold was charged while the claim is reviewed.");
     expect(claimReviewWhy("authorization").title).toBe("Why was I charged?");
     expect(claimOpenedOwnerLine(105, "authorization")).toBe("Claim opened. Deposit charged while it’s reviewed.");
     // Charge mode: already charged, so it is held while the claim is reviewed.
-    expect(claimOpenedHeadline("refundable_charge")).toBe("Security deposit held");
+    expect(claimOpenedHeadline("refundable_charge")).toBe("Deposit held");
     expect(claimOpenedChargedLine(105, "4242", "refundable_charge")).toBe("$105 is held while the claim is reviewed.");
     expect(claimOpenedExplainer("refundable_charge")).toBe("Your deposit was already charged. It stays held while the claim is reviewed.");
     expect(claimReviewWhy("refundable_charge").title).toBe("Why is my deposit held?");
@@ -183,5 +186,16 @@ describe("returned-pending-review banner", () => {
     expect(showReturnDeadline(stage)).toBe(false);
     expect(showReturnDeadline("RETURN_DUE")).toBe(true);
     expect(showReturnDeadline("OVERDUE")).toBe(true);
+  });
+});
+
+describe("depositTerm", () => {
+  it("is the one word claim stamps and cards use for a deposit, borrow or rental alike", () => {
+    expect(depositTerm()).toBe("Deposit");
+    expect(depositTerm(false)).toBe("deposit");
+    expect(["refunded_full", "refunded_partial", "retained_full"].map((o) => claimResolvedTitle(o as never))).toEqual(["Deposit refunded", "Deposit partly refunded", "Deposit retained"]);
+    expect(claimReviewWhy().body).toBe("A claim was opened for this transaction, so your deposit hold was charged.");
+    expect(CLAIM_RESOLVED_PREVIOUSLY_CHARGED).toBe("The deposit was previously charged because a claim was opened.");
+    expect(JSON.stringify([claimOpenedHeadline(), claimResolvedSummary({ chargedAmount: 105, refundedAmount: 0, retainedAmount: 105 })])).not.toMatch(/security deposit/i);
   });
 });

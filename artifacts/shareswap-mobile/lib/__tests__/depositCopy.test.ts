@@ -1,5 +1,5 @@
 import {
-  formatMoney, holdReleasedMessage, resolveDepositPhase, returnReviewSettled, showReturnDeadline, depositSummaryLine, depositMethodSummaryLine, HOLD_CONFIRM_LINE, holdTitle, holdPendingNote, holdReleaseExplainer,
+  formatMoney, holdReleasedMessage, resolveDepositPhase, returnReviewSettled, showReturnDeadline, depositSummaryLine, depositMethodSummaryLine, depositTerm, HOLD_CONFIRM_LINE, holdTitle, holdPendingNote, holdReleaseExplainer,
   claimOpenedBorrowerCopy, claimOpenedOwnerLine, claimResolvedBorrowerCopy, claimResolvedCardView, claimResolvedOwnerLine,
   depositConfirmedStamp, depositNotificationKind, depositReleasedStamp, returnStampForViewer, CANCEL_BOOKING_MESSAGE, CLAIM_REVIEW_TOP,
 } from "../depositCopy";
@@ -51,12 +51,12 @@ describe("depositCopy", () => {
 
   it("claim opened copy depends on the deposit mode", () => {
     const hold = claimOpenedBorrowerCopy({ amount: 105, cardLast4: "4242", mode: "authorization" });
-    expect(hold.title).toBe("Security deposit charged");
+    expect(hold.title).toBe("Deposit charged");
     expect(hold.body).toBe("$105 has been charged to your card •••• 4242.");
     expect(hold.detail).toBe("Your deposit hold was charged while the claim is reviewed.");
     expect(claimOpenedOwnerLine(105, "authorization")).toBe("Claim opened. Deposit charged while it’s reviewed.");
     const charge = claimOpenedBorrowerCopy({ amount: 105, cardLast4: "4242", mode: "refundable_charge" });
-    expect(charge.title).toBe("Security deposit held");
+    expect(charge.title).toBe("Deposit held");
     expect(charge.body).toBe("$105 is held while the claim is reviewed.");
     expect(charge.detail).toBe("Your deposit was already charged. It stays held while the claim is reviewed.");
     expect(claimOpenedOwnerLine(105, "refundable_charge")).toBe("Claim opened. Deposit held while it’s reviewed.");
@@ -65,7 +65,7 @@ describe("depositCopy", () => {
 
   it("claim opened copy is explicit", () => {
     const c = claimOpenedBorrowerCopy({ amount: 105, cardLast4: "4242" });
-    expect(c.title).toBe("Security deposit charged");
+    expect(c.title).toBe("Deposit charged");
     expect(c.body).toBe("$105 has been charged to your card •••• 4242.");
     expect(c.detail).toBe("Your deposit hold was charged while the claim is reviewed.");
     expect(JSON.stringify(c)).not.toMatch(/temporary hold/i);
@@ -77,7 +77,7 @@ describe("depositCopy", () => {
 
   it("claim resolved copy covers refund, partial and retained", () => {
     const full = claimResolvedBorrowerCopy({ chargedAmount: 105, refundedAmount: 105, retainedAmount: 0, cardLast4: "4242", outcome: "refunded_full" });
-    expect(full.title).toBe("Security deposit refunded");
+    expect(full.title).toBe("Deposit refunded");
     expect(full.body).toBe("$105 refunded to your card •••• 4242.");
     const partial = claimResolvedBorrowerCopy({ chargedAmount: 105, refundedAmount: 75, retainedAmount: 30 });
     expect(partial.body).toBe("$75 refunded to your card.");
@@ -86,8 +86,8 @@ describe("depositCopy", () => {
       { label: "Charged", value: "$105" }, { label: "Refunded", value: "$75" }, { label: "Retained", value: "$30" },
     ]);
     const kept = claimResolvedBorrowerCopy({ chargedAmount: 105, refundedAmount: 0, retainedAmount: 30, outcome: "retained_full" });
-    expect(kept.title).toBe("Security deposit retained");
-    expect(kept.body).toBe("$30 of your $105 security deposit was retained based on the claim outcome.");
+    expect(kept.title).toBe("Deposit retained");
+    expect(kept.body).toBe("$30 of your $105 deposit was retained based on the claim outcome.");
     expect(JSON.stringify([full, partial, kept])).not.toMatch(/\bfee\b/i);
     expect(claimResolvedOwnerLine(75, 30)).toBe("Claim resolved · $75 refunded · $30 awarded to owner");
     expect(claimResolvedOwnerLine(100, 0)).toBe("Claim resolved · $100 refunded");
@@ -194,5 +194,13 @@ describe("depositMethodSummaryLine", () => {
 describe("HOLD_CONFIRM_LINE", () => {
   it("is the one short line on the confirm sheets for a hold", () => {
     expect(HOLD_CONFIRM_LINE).toBe("Not a charge. Released after return unless there's a claim.");
+  });
+});
+
+describe("depositTerm", () => {
+  it("is the one word claim stamps and cards use for a deposit", () => {
+    expect(depositTerm()).toBe("Deposit");
+    expect(depositTerm(false)).toBe("deposit");
+    expect(JSON.stringify([claimOpenedBorrowerCopy({ amount: 105 }), claimResolvedBorrowerCopy({ chargedAmount: 105, refundedAmount: 75, retainedAmount: 30, outcome: "refunded_partial" })])).not.toMatch(/security deposit/i);
   });
 });

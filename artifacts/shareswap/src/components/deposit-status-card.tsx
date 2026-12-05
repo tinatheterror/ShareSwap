@@ -4,6 +4,7 @@ import {
   claimReviewWhy,
   CLAIM_RESOLVED_PREVIOUSLY_CHARGED,
   HOLD_COVERAGE_NOTE,
+  depositTerm,
   NOT_CHARGED_UNLESS_CLAIM,
   REFUNDABLE_CHARGE_NOTE,
   claimOpenedOwnerLine,
@@ -46,7 +47,7 @@ export function DepositStatusCard({ deposit, role, fallbackRetainedAmount }: Dep
   if (phase === "none") {
     return (
       <div className={`${base} bg-muted/30`} data-testid="deposit-card-none">
-        <p><span className="font-medium">Security deposit:</span> {amount != null ? money(amount) : "none"}</p>
+        <p><span className="font-medium">{depositTerm()}:</span> {amount != null ? money(amount) : "none"}</p>
       </div>
     );
   }
@@ -54,7 +55,7 @@ export function DepositStatusCard({ deposit, role, fallbackRetainedAmount }: Dep
   if (phase === "hold") {
     return (
       <div className={`${base} border-blue-200 bg-blue-50 text-blue-900`} data-testid="deposit-card-hold">
-        <p className="font-semibold">Security deposit</p>
+        <p className="font-semibold">{depositTerm()}</p>
         <p className="text-sm font-semibold">{money(amount)} temporary card hold</p>
         <p>{isBorrower ? holdPendingNotice(amount, currency) : "This is a temporary hold on the borrower's card, not a charge."}</p>
         <p>{holdReleaseExplainer(amount, currency)}</p>
@@ -80,7 +81,7 @@ export function DepositStatusCard({ deposit, role, fallbackRetainedAmount }: Dep
   if (phase === "charged" && refundable) {
     return (
       <div className={`${base} border-teal-200 bg-teal-50 text-teal-900`} data-testid="deposit-card-refundable">
-        <p className="font-semibold">Security deposit</p>
+        <p className="font-semibold">{depositTerm()}</p>
         <p className="text-sm font-semibold">{money(charged)} refundable deposit charged</p>
         <p>{REFUNDABLE_CHARGE_NOTE}</p>
       </div>
@@ -91,7 +92,7 @@ export function DepositStatusCard({ deposit, role, fallbackRetainedAmount }: Dep
     if (!isBorrower) {
       return (
         <div className={`${base} border-red-200 bg-red-50 text-red-900`} data-testid="deposit-card-charged-owner">
-          <p className="font-semibold">Security deposit</p>
+          <p className="font-semibold">{depositTerm()}</p>
           <p className="text-sm font-semibold">{money(charged)} charged</p>
           <p>{claimOpenedOwnerLine(charged, deposit.mode)}</p>
         </div>
@@ -99,7 +100,7 @@ export function DepositStatusCard({ deposit, role, fallbackRetainedAmount }: Dep
     }
     return (
       <div className={`${base} border-red-200 bg-red-50 text-red-900`} data-testid="deposit-card-charged-borrower">
-        <p className="font-semibold">Security deposit</p>
+        <p className="font-semibold">{depositTerm()}</p>
         <p className="text-base font-bold">{money(charged)} charged</p>
         <div>
           <p className="font-semibold">{claimReviewWhy(deposit.mode).title}</p>

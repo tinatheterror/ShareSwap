@@ -86,6 +86,11 @@ export function showReturnDeadline(stage: string | null | undefined): boolean {
   return stage !== "RETURNED_PENDING_REVIEW";
 }
 
+/** The one word chat claim stamps and cards use for a deposit, borrow or rental alike ("Deposit held", "the deposit was retained"). */
+export function depositTerm(capitalized = true): string {
+  return capitalized ? "Deposit" : "deposit";
+}
+
 export function isRefundableChargeMode(mode: string | null | undefined): boolean {
   return mode === "refundable_charge";
 }
@@ -181,7 +186,7 @@ export function depositPhaseCopy(deposit: DepositLike | null | undefined, opts?:
         label: "Charged",
         description:
           viewer === "owner"
-            ? `Claim under review. The borrower's ${amt} security deposit has been charged.`
+            ? `Claim under review. The borrower's ${amt} ${depositTerm(false)} has been charged.`
             : `${amt} charged because a claim was opened. It may be refunded depending on the claim outcome.`,
         tone: "charged",
       };
@@ -211,7 +216,7 @@ export const CLAIM_OPENED_TITLE = "Claim opened";
 
 /** Claim opened, borrower view. A hold is charged when a claim opens; a refundable charge was already charged, so it is held. */
 export function claimOpenedHeadline(mode?: string | null): string {
-  return isRefundableChargeMode(mode) ? "Security deposit held" : "Security deposit charged";
+  return `${depositTerm()} ${isRefundableChargeMode(mode) ? "held" : "charged"}`;
 }
 
 export function claimOpenedChargedLine(amount: number | string | null | undefined, cardLast4?: string | null, mode?: string | null, currency?: string | null): string {
@@ -239,7 +244,7 @@ export function claimOpenedOwnerLine(_amount?: number | string | null, mode?: st
 export function claimReviewWhy(mode?: string | null): { title: string; body: string } {
   return isRefundableChargeMode(mode)
     ? { title: "Why is my deposit held?", body: "A claim was opened for this transaction, so your refundable deposit stays held while the claim is reviewed." }
-    : { title: "Why was I charged?", body: "A claim was opened for this transaction, so your security deposit hold was charged." };
+    : { title: "Why was I charged?", body: `A claim was opened for this transaction, so your ${depositTerm(false)} hold was charged.` };
 }
 export const CLAIM_REVIEW_NEXT_TITLE = "What happens next?";
 export const CLAIM_REVIEW_NEXT_BODY =
@@ -267,10 +272,10 @@ export function claimOutcome(a: ClaimAmounts): ClaimOutcome {
 
 export function claimResolvedTitle(outcome: ClaimOutcome): string {
   return outcome === "refunded_full"
-    ? "Security deposit refunded"
+    ? `${depositTerm()} refunded`
     : outcome === "refunded_partial"
-      ? "Security deposit partly refunded"
-      : "Security deposit retained";
+      ? `${depositTerm()} partly refunded`
+      : `${depositTerm()} retained`;
 }
 
 export function claimResolvedSummary(a: ClaimAmounts): string {
@@ -283,7 +288,7 @@ export function claimResolvedSummary(a: ClaimAmounts): string {
   if (outcome === "refunded_partial") {
     return `${money(refunded)} refunded. ${money(retained)} retained based on the claim outcome.`;
   }
-  return `${money(retained)} of the ${money(charged ?? retained)} security deposit was retained based on the claim outcome.`;
+  return `${money(retained)} of the ${money(charged ?? retained)} ${depositTerm(false)} was retained based on the claim outcome.`;
 }
 
 /** Borrower: refund line, e.g. "$105 refunded to your card •••• 4242." */
@@ -296,7 +301,7 @@ export function claimRetainedLine(retained: number | string | null | undefined, 
 }
 
 export const CLAIM_RESOLVED_PREVIOUSLY_CHARGED =
-  "The security deposit was previously charged because a claim was opened.";
+  `The ${depositTerm(false)} was previously charged because a claim was opened.`;
 
 export function claimResolvedOwnerLine(a: ClaimAmounts): string {
   const parts = ["Claim resolved"];

@@ -171,12 +171,17 @@ export function holdReleasedMessage(amount: number | string | null | undefined, 
 export const CANCEL_BOOKING_MESSAGE = "Your deposit hold will be released. You will not be charged.";
 
 // ── Claim copy ──────────────────────────────────────────────────────────────
+/** The one word chat claim stamps and cards use for a deposit, borrow or rental alike ("Deposit held", "the deposit was retained"). */
+export function depositTerm(capitalized = true): string {
+  return capitalized ? "Deposit" : "deposit";
+}
+
 export function claimOpenedBorrowerCopy(p: { amount: number | string | null | undefined; cardLast4?: string | null; mode?: string | null; currency?: string | null }) {
   // A hold is charged when a claim opens; a refundable charge was already charged, so it is held.
   const held = p.mode === "refundable_charge";
   return {
     eyebrow: "Claim opened",
-    title: held ? "Security deposit held" : "Security deposit charged",
+    title: `${depositTerm()} ${held ? "held" : "charged"}`,
     body: held
       ? `${formatMoney(p.amount, p.currency)} is held while the claim is reviewed.`
       : `${formatMoney(p.amount, p.currency)} has been charged to your card${cardSuffix(p.cardLast4)}.`,
@@ -194,9 +199,9 @@ export function claimOpenedOwnerLine(_amount?: number | string | null, mode?: st
 }
 
 export const CLAIM_REVIEW_TOP = {
-  heading: "Security deposit",
+  heading: depositTerm(),
   whyTitle: "Why was I charged?",
-  whyBody: "A claim was opened for this transaction, so your security deposit hold was charged.",
+  whyBody: `A claim was opened for this transaction, so your ${depositTerm(false)} hold was charged.`,
   nextTitle: "What happens next?",
   nextBody: "Your claim will be reviewed. If you are found responsible, some or all of the charge may be kept. If you are not responsible, the applicable amount will be refunded.",
 };
@@ -234,8 +239,8 @@ export function claimResolvedBorrowerCopy(p: {
   if (outcome === "retained_full" || (outcome === "refunded_partial" && false)) {
     return {
       eyebrow: "Claim resolved",
-      title: "Security deposit retained",
-      body: `${money(retained)} of your ${money(charged)} security deposit was retained based on the claim outcome.`,
+      title: `${depositTerm()} retained`,
+      body: `${money(retained)} of your ${money(charged)} ${depositTerm(false)} was retained based on the claim outcome.`,
       detail: "",
       rows,
     };
@@ -243,17 +248,17 @@ export function claimResolvedBorrowerCopy(p: {
   if (outcome === "refunded_partial") {
     return {
       eyebrow: "Claim resolved",
-      title: "Security deposit partly refunded",
+      title: `${depositTerm()} partly refunded`,
       body: `${money(refunded)} refunded to your card${cardSuffix(p.cardLast4)}.`,
-      detail: `${money(retained)} retained based on the claim outcome. The security deposit was previously charged because a claim was opened.`,
+      detail: `${money(retained)} retained based on the claim outcome. The ${depositTerm(false)} was previously charged because a claim was opened.`,
       rows,
     };
   }
   return {
     eyebrow: "Claim resolved",
-    title: "Security deposit refunded",
+    title: `${depositTerm()} refunded`,
     body: `${money(refunded)} refunded to your card${cardSuffix(p.cardLast4)}.`,
-    detail: "The security deposit was previously charged because a claim was opened. The applicable amount has now been refunded.",
+    detail: `The ${depositTerm(false)} was previously charged because a claim was opened. The applicable amount has now been refunded.`,
     rows,
   };
 }
@@ -263,7 +268,7 @@ export function claimResolvedCardView(p: { content: string; outcome?: string | n
   const awarded = p.outcome === "awarded_full" || p.outcome === "retained_full";
   return {
     body: p.content,
-    detail: !p.isOwnerView && p.outcome !== "hold_released" ? "The security deposit was previously charged because a claim was opened." : "",
+    detail: !p.isOwnerView && p.outcome !== "hold_released" ? `The ${depositTerm(false)} was previously charged because a claim was opened.` : "",
     tone: p.isOwnerView ? ("owner" as const) : awarded ? ("awarded" as const) : ("refunded" as const),
   };
 }

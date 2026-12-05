@@ -1046,7 +1046,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20, borderWidth: 1,
   },
   metaText: { fontSize: 12, fontFamily: "Inter_500Medium" },
-  description: { fontSize: 15, fontFamily: "Inter_400Regular", lineHeight: 22 },
+  description: { fontSize: 14, fontFamily: "Inter_400Regular", lineHeight: 20 },
   rulesBox: { borderRadius: 14, borderWidth: 1, padding: 14, gap: 6 },
   rulesTitle: { fontSize: 13, fontFamily: "Inter_700Bold", textTransform: "uppercase", letterSpacing: 0.5 },
   rulesText: { fontSize: 14, fontFamily: "Inter_400Regular", lineHeight: 20 },

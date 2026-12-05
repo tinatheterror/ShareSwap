@@ -70,7 +70,10 @@ test("opened with open=deposits (the confirm sheets' Learn more), the deposit an
   const closed = JSON.stringify((await mount()).toJSON());
   expect(closed).not.toContain(hold);
   mockParams = { open: "deposits" };
-  const opened = JSON.stringify((await mount()).toJSON());
+  const tree = await mount();
+  const opened = JSON.stringify(tree.toJSON());
   expect(opened).toContain(hold);
   expect(opened).toContain("your card may show the amount as pending or temporarily unavailable");
+  // The page re-scrolls to the answer a few times while it settles; leaving the screen cancels that.
+  act(() => tree.unmount());
 });

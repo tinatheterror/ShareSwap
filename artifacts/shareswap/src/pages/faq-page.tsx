@@ -74,16 +74,15 @@ export default function FAQPage() {
     navigate("/");
   };
 
+  // A link like /faq#deposits-coverage lands on its section. The page keeps growing for a moment after it mounts (the account loads,
+  // fonts and the navbar settle), so a single early scroll ends up short; repeat it a few times, jumping rather than animating.
   useEffect(() => {
-    if (window.location.hash) {
-      const id = window.location.hash.substring(1);
-      const element = document.getElementById(id);
-      if (element) {
-        setTimeout(() => {
-          element.scrollIntoView({ behavior: "smooth" });
-        }, 100);
-      }
-    }
+    const id = decodeURIComponent(window.location.hash.substring(1));
+    if (!id) return;
+    const jump = () => document.getElementById(id)?.scrollIntoView({ block: "start" });
+    jump();
+    const timers = [150, 500, 1200].map((ms) => setTimeout(jump, ms));
+    return () => timers.forEach(clearTimeout);
   }, []);
   return (
     <div className="min-h-screen bg-gray-50">

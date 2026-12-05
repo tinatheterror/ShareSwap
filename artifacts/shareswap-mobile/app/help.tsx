@@ -3,7 +3,7 @@ import {
   HandHeart, HelpCircle, Heart, Leaf, Lock, MapPin, Package, RotateCcw, Search, Shield, ShieldCheck, Sparkles, Star, ThumbsUp,
   TrendingUp, Truck, Users, Wallet,
 } from "lucide-react-native";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Alert, findNodeHandle, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { REPLAY_LABEL } from "@workspace/onboarding-content";
@@ -430,6 +430,14 @@ function FaqItem({ q, blocks, focus, scrollRef }: Faq & { focus?: boolean; scrol
     if (!focus || !node) return;
     box.current?.measureLayout(node, (_x, y) => scrollRef?.current?.scrollTo({ y: Math.max(0, y - 12), animated: true }), () => {});
   };
+  // The page above is still laying out when this item first reports its position, so one scroll lands short (at the top).
+  // Scroll again once the rest has settled.
+  useEffect(() => {
+    if (!focus) return;
+    const timers = [150, 500, 1200].map((ms) => setTimeout(scrollToMe, ms));
+    return () => timers.forEach(clearTimeout);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
   return (
     <View ref={box} onLayout={scrollToMe} style={[styles.faqItem, { borderColor: colors.border }]}>
       <Pressable style={styles.faqHeader} onPress={() => setOpen((o) => !o)} accessibilityRole="button" accessibilityState={{ expanded: open }}>

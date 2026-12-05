@@ -1,5 +1,5 @@
 import {
-  formatMoney, holdReleasedMessage, resolveDepositPhase, returnReviewSettled, showReturnDeadline, depositSummaryLine, depositMethodSummaryLine, holdTitle, holdPendingNote, holdReleaseExplainer,
+  formatMoney, holdReleasedMessage, resolveDepositPhase, returnReviewSettled, showReturnDeadline, depositSummaryLine, depositMethodSummaryLine, HOLD_CONFIRM_LINE, holdTitle, holdPendingNote, holdReleaseExplainer,
   claimOpenedBorrowerCopy, claimOpenedOwnerLine, claimResolvedBorrowerCopy, claimResolvedCardView, claimResolvedOwnerLine,
   depositConfirmedStamp, depositNotificationKind, depositReleasedStamp, returnStampForViewer, CANCEL_BOOKING_MESSAGE, CLAIM_REVIEW_TOP,
 } from "../depositCopy";
@@ -188,5 +188,11 @@ describe("depositMethodSummaryLine", () => {
     expect(depositMethodSummaryLine("in_app", 5)).toBe("In-app Deposit: $5");
     expect(depositMethodSummaryLine("in_person", "5.00")).toBe("In-person Deposit: $5");
     expect(depositMethodSummaryLine("in_person", null)).toBe("In-person Deposit");
+  });
+});
+
+describe("HOLD_CONFIRM_LINE", () => {
+  it("is the one short line on the confirm sheets for a hold", () => {
+    expect(HOLD_CONFIRM_LINE).toBe("Not a charge. Released after return unless there's a claim.");
   });
 });

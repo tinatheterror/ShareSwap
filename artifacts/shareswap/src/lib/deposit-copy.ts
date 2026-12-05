@@ -90,6 +90,8 @@ export function isRefundableChargeMode(mode: string | null | undefined): boolean
   return mode === "refundable_charge";
 }
 
+/** The one line under a deposit hold on the borrow and rent confirm modals; "Learn more" links to the FAQ deposit section. */
+export const HOLD_CONFIRM_LINE = "Not a charge. Released after return unless there's a claim.";
 export const HOLD_EXPLAINER_SHORT = "This is a deposit hold, not a charge.";
 export const NOT_CHARGED_UNLESS_CLAIM = "Not charged unless a claim is opened.";
 /** The line shown wherever a processing fee is charged (borrow and rental checkout); the server's consent text ends with the same sentence. */

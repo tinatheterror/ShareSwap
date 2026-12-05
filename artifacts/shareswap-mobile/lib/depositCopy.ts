@@ -159,6 +159,8 @@ export function holdPendingNote(amount: number | string | null | undefined, curr
 export function holdReleaseExplainer(amount: number | string | null | undefined, currency?: string | null): string {
   return `After the item is returned normally, the ${formatMoney(amount, currency)} hold is released. If a claim is opened, the deposit may be charged while the claim is reviewed.`;
 }
+/** The one line under a deposit hold on the borrow and rent confirm sheets; "Learn more" opens the FAQ deposit section. */
+export const HOLD_CONFIRM_LINE = "Not a charge. Released after return unless there's a claim.";
 export function holdPlacedMessage(amount: number | string | null | undefined, currency?: string | null): string {
   return `Your ${formatMoney(amount, currency)} deposit hold is in place. You have not been charged. ${NOT_CHARGED_UNLESS_CLAIM}`;
 }

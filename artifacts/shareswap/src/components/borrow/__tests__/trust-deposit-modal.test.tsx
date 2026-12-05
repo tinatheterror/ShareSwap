@@ -115,13 +115,19 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
     renderModal({ startDate: "2026-12-03", endDate: "2026-12-08" });
     expect(screen.getAllByText(/refundable charge/).length).toBeGreaterThan(0);
     expect(screen.getByTestId("button-authorize-deposit").textContent).toMatch(/^Pay \$\d+(\.\d\d)? fee \+ Place \$60 deposit$/);
-    expect(screen.queryByText(/deposit hold, not a charge/)).toBeNull();
+    expect(screen.queryByTestId("text-hold-confirm-line")).toBeNull();
+    expect(screen.getByText("Trust deposit")).toBeTruthy();
   });
 
   it("a borrow of up to 4 days still shows a hold", () => {
     renderModal({ startDate: "2026-12-03", endDate: "2026-12-06" });
     expect(screen.getByTestId("button-authorize-deposit").textContent).toBe("Authorize $60 Deposit Hold");
-    expect(screen.getByText(/deposit hold, not a charge/)).toBeTruthy();
+    const line = screen.getByTestId("text-hold-confirm-line");
+    expect(line).toHaveTextContent("Not a charge. Released after return unless there's a claim. Learn more");
+    expect(screen.getByTestId("link-hold-learn-more")).toHaveAttribute("href", "/faq#deposits-coverage");
+    expect(screen.getByText("Deposit hold")).toBeTruthy();
+    expect(screen.queryByText("Trust deposit")).toBeNull();
+    expect(screen.queryByText(/one extra day|pending or temporarily/)).toBeNull();
   });
 
   it("shows the processing fee in the breakdown under the trust deposit for a charge, and not at all for a hold", () => {

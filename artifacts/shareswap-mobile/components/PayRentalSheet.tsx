@@ -15,7 +15,7 @@
  */
 
 import React, { useState, useCallback } from "react";
-import { holdTitle, holdPendingNote, holdReleaseExplainer, holdPlacedMessage, HOLD_COVERAGE_NOTE, PROCESSING_FEE_NOT_REFUNDABLE, RENTAL_REFUNDABLE_CHARGE_CONSENT, REFUNDABLE_CHARGE_NOTE, NOT_CHARGED_UNLESS_CLAIM, DEPOSIT_HOLD_FAILURE_NOTE, formatMoney } from "@/lib/depositCopy";
+import { holdTitle, holdReleaseExplainer, holdPlacedMessage, HOLD_CONFIRM_LINE, PROCESSING_FEE_NOT_REFUNDABLE, RENTAL_REFUNDABLE_CHARGE_CONSENT, REFUNDABLE_CHARGE_NOTE, NOT_CHARGED_UNLESS_CLAIM, DEPOSIT_HOLD_FAILURE_NOTE, formatMoney } from "@/lib/depositCopy";
 import {
   ActivityIndicator,
   Modal,
@@ -413,7 +413,7 @@ export function PayRentalSheet({
                     <View style={s.discountLabelRow}>
                       <Shield size={11} color={colors.mutedForeground} strokeWidth={2} />
                       <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>
-                        {isCharge ? "Refundable deposit" : "Security deposit"}
+                        {isCharge ? "Refundable deposit" : "Deposit hold"}
                       </Text>
                     </View>
                     <Text style={[s.breakdownValue, { color: colors.foreground }]}>
@@ -457,11 +457,16 @@ export function PayRentalSheet({
                   </Text>
                 ) : (
                   <Text style={s.holdNoteText}>
-                    <Text style={{ fontFamily: "Inter_600SemiBold" }}>
-                      {holdTitle(depositAmount.toFixed(2))}
+                    {HOLD_CONFIRM_LINE}{" "}
+                    <Text
+                      testID="rental-hold-learn-more"
+                      accessibilityRole="link"
+                      style={{ color: "#2563eb", textDecorationLine: "underline" }}
+                      onPress={() => { onClose(); router.push({ pathname: "/help", params: { open: "deposits" } }); }}
+                    >
+                      Learn more
                     </Text>
-                    {". "}{holdPendingNote(depositAmount.toFixed(2))}{" "}{holdReleaseExplainer(depositAmount.toFixed(2))}{" "}{HOLD_COVERAGE_NOTE}{" "}
-                    The{" "}
+                    {" "}The{" "}
                     <Text style={{ fontFamily: "Inter_600SemiBold" }}>
                       ${rentalPrice.toFixed(2)} rental fee
                     </Text>

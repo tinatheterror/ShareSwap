@@ -75,7 +75,10 @@ test("with the deposit held, the fee is on the rental alone", async () => {
 
 test("the 5-day rule: 4 days shows a hold, 5 days shows a refundable deposit charge", () => {
   const four = JSON.stringify(renderSheet(FOUR_DAYS).toJSON());
-  expect(four).toContain("Security deposit");
+  expect(four).toContain("Deposit hold");
+  expect(four).not.toContain("Security deposit");
+  expect(four).toContain("Not a charge. Released after return unless there's a claim.");
+  expect(four).toContain("rental-hold-learn-more");
   expect(four).toContain("not charged");
   expect(four).not.toContain("Refundable deposit");
   const five = JSON.stringify(renderSheet(FIVE_DAYS).toJSON());

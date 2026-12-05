@@ -3,9 +3,9 @@ import {
   HandHeart, HelpCircle, Heart, Leaf, Lock, MapPin, Package, RotateCcw, Search, Shield, ShieldCheck, Sparkles, Star, ThumbsUp,
   TrendingUp, Truck, Users, Wallet,
 } from "lucide-react-native";
-import React, { useState } from "react";
-import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useRouter } from "expo-router";
+import React, { useRef, useState } from "react";
+import { Alert, findNodeHandle, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { REPLAY_LABEL } from "@workspace/onboarding-content";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
@@ -176,6 +176,9 @@ const TRUST: { icon: IconName; title: string; body: string }[] = [
   { icon: "shield-check", title: "Security deposits & dispute resolution", body: "Deposits help protect items during borrowing and renting. If something goes wrong, we provide a clear, fair process to review and resolve issues." },
   { icon: "flag", title: "Reporting & accountability", body: "Report concerns anytime. Our moderation team reviews issues and takes action when community rules aren’t followed." },
 ];
+
+/** The deposit answer that the confirm sheets' "Learn more" opens (help?open=deposits). */
+const DEPOSIT_FAQ_QUESTION = "What is a trust deposit for borrowing?";
 
 const FAQS: { section: string; items: Faq[] }[] = [
   {
@@ -417,11 +420,18 @@ function BlockView({ b }: { b: Block }) {
   }
 }
 
-function FaqItem({ q, blocks }: Faq) {
+/** `focus`: open this answer and scroll it into view (the confirm sheets' "Learn more" link lands on the deposit answer). */
+function FaqItem({ q, blocks, focus, scrollRef }: Faq & { focus?: boolean; scrollRef?: React.RefObject<ScrollView | null> }) {
   const colors = useColors();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!focus);
+  const box = useRef<View>(null);
+  const scrollToMe = () => {
+    const node = scrollRef?.current ? findNodeHandle(scrollRef.current) : null;
+    if (!focus || !node) return;
+    box.current?.measureLayout(node, (_x, y) => scrollRef?.current?.scrollTo({ y: Math.max(0, y - 12), animated: true }), () => {});
+  };
   return (
-    <View style={[styles.faqItem, { borderColor: colors.border }]}>
+    <View ref={box} onLayout={scrollToMe} style={[styles.faqItem, { borderColor: colors.border }]}>
       <Pressable style={styles.faqHeader} onPress={() => setOpen((o) => !o)} accessibilityRole="button" accessibilityState={{ expanded: open }}>
         <Text style={[styles.faqQ, { color: colors.foreground }]}>{q}</Text>
         {open ? <ChevronUp size={18} color={colors.mutedForeground} /> : <ChevronDown size={18} color={colors.mutedForeground} />}
@@ -486,6 +496,8 @@ export default function HelpScreen() {
   const colors = useColors();
   const router = useRouter();
   const { replay } = useOnboarding();
+  const { open } = useLocalSearchParams<{ open?: string }>();
+  const scrollRef = useRef<ScrollView>(null);
   const [tab, setTab] = useState<ModeTab>("borrow");
 
   // Goes to the Home tab first and only then clears the account's "seen the tour" mark. The tour is a native modal: turning it on
@@ -501,7 +513,7 @@ export default function HelpScreen() {
   }
 
   return (
-    <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+    <ScrollView ref={scrollRef} style={{ backgroundColor: colors.background }} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <Pressable
         testID="take-app-tour"
         accessibilityRole="button"
@@ -692,7 +704,7 @@ export default function HelpScreen() {
           <View key={sec.section} style={{ marginBottom: 14 }}>
             <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>{sec.section.toUpperCase()}</Text>
             {sec.items.map((it) => (
-              <FaqItem key={it.q} {...it} />
+              <FaqItem key={it.q} {...it} focus={open === "deposits" && it.q === DEPOSIT_FAQ_QUESTION} scrollRef={scrollRef} />
             ))}
           </View>
         ))}

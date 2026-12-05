@@ -48,6 +48,8 @@ export function shortItemName(name: string | null | undefined, limit = 40): stri
   return clean.length > limit ? `${clean.slice(0, limit - 1).trimEnd()}…` : clean;
 }
 
+/** The hold wording on the borrow and rent confirm sheets (web and mobile); the hold case has no stored consent text of its own, only the refundable-charge consent below. Kept here so the three copies match. */
+export const HOLD_CONFIRM_LINE = "Not a charge. Released after return unless there's a claim.";
 export const HOLD_EXPLAINER =
   "This is a deposit hold, not a charge. Your card may show the amount as pending or temporarily unavailable.";
 export const HOLD_RELEASE_EXPLAINER =

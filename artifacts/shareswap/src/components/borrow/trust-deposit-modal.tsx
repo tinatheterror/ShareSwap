@@ -12,7 +12,7 @@ import { format } from "date-fns";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { getStripePromise } from "@/lib/stripe-client";
 import { paymentErrorMessage } from "@/lib/payment-error";
-import { HOLD_COVERAGE_NOTE, NOT_CHARGED_UNLESS_CLAIM, BORROW_CHARGE_CONFIRM_NOTE, REFUNDABLE_CHARGE_NOTE, formatMoney, refundableChargeConsent, holdPendingNotice, holdReleaseExplainer, temporaryHoldLabel } from "@/lib/deposit-copy";
+import { HOLD_CONFIRM_LINE, NOT_CHARGED_UNLESS_CLAIM, BORROW_CHARGE_CONFIRM_NOTE, REFUNDABLE_CHARGE_NOTE, formatMoney, refundableChargeConsent, holdPendingNotice, holdReleaseExplainer, temporaryHoldLabel } from "@/lib/deposit-copy";
 
 const stripePromise = getStripePromise();
 
@@ -312,7 +312,7 @@ export function TrustDepositModal({
             <div className="bg-gray-50 rounded-xl p-3 mb-4 space-y-2 text-sm">
               <div className="flex justify-between items-start">
                 <div>
-                  <p className="text-gray-700 font-medium">{isRental ? "Security deposit" : "Trust deposit"}</p>
+                  <p className="text-gray-700 font-medium">{isCharge ? (isRental ? "Security deposit" : "Trust deposit") : "Deposit hold"}</p>
                   <p className="text-xs text-blue-500">{isCharge ? `${formatMoney(depositAmount)} refundable charge · refunded after a safe return` : `${temporaryHoldLabel(depositAmount)} · not charged unless a claim is opened`}</p>
                 </div>
                 <span className="font-semibold text-gray-900">{depositReady ? `$${depositAmount.toFixed(2)}` : "—"}</span>
@@ -333,9 +333,7 @@ export function TrustDepositModal({
 
             <div className="text-center text-xs text-blue-600 bg-blue-50 rounded-lg px-3 py-2 mb-3 space-y-1" data-testid="text-deposit-hold-explainer">
               {isCharge ? <><p>{BORROW_CHARGE_CONFIRM_NOTE}</p><p data-testid="text-refundable-consent">{refundableChargeConsent(!!processingFee)}</p></> : <>
-                <p><span className="font-medium">{holdPendingNotice(depositAmount)}</span></p>
-                <p>{holdReleaseExplainer(depositAmount)}</p>
-                <p className="text-blue-500">{HOLD_COVERAGE_NOTE}</p>
+                <p data-testid="text-hold-confirm-line">{HOLD_CONFIRM_LINE} <a href="/faq#deposits-coverage" target="_blank" rel="noopener noreferrer" className="underline" data-testid="link-hold-learn-more">Learn more</a></p>
               </>}
             </div>
 

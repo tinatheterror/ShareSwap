@@ -103,6 +103,9 @@ describe("RentalDepositModal: the processing fee is on what is actually charged"
     mocks.apiRequest.mockResolvedValueOnce(ok({ clientSecret: "cs", hasSavedCard: true, paymentIntentId: "pi_1" }));
     renderModal();
     expect(await screen.findByText(/Deposit hold only/)).toBeInTheDocument();
+    expect(screen.getByTestId("text-hold-confirm-line")).toHaveTextContent("Not a charge. Released after return unless there's a claim. Learn more");
+    expect(screen.getByTestId("link-hold-learn-more")).toHaveAttribute("href", "/faq#deposits-coverage");
+    expect(screen.queryByText(/one extra day|pending or temporarily/)).toBeNull();
     expect(screen.queryByText("Refundable deposit")).toBeNull();
   });
 });

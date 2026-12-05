@@ -138,6 +138,16 @@ test("a borrow of up to 4 days still shows a hold", () => {
   expect(text).not.toMatch(/fee \+ Place/);
 });
 
+test("a hold shows one short line with a Learn more link to the FAQ deposit answer, and the row is called Deposit hold", () => {
+  const tree = renderSheet({ startDate: "2026-12-03", endDate: "2026-12-06" });
+  const text = json(tree);
+  expect(text).toContain("Deposit hold");
+  expect(text).not.toContain("Trust deposit");
+  expect(text).toContain("Not a charge. Released after return unless there's a claim. ");
+  expect(text).not.toMatch(/one extra day|pending or temporarily/);
+  expect(tree.root.findAllByProps({ testID: "deposit-hold-learn-more" }).length).toBeGreaterThan(0);
+});
+
 test("a charge always carries the processing fee in its button, a hold never does: nothing is waived", () => {
   const charge = json(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-08" }));
   expect(charge).toMatch(/Pay \$\d+(\.\d\d)? fee \+ Place \$60 deposit/);

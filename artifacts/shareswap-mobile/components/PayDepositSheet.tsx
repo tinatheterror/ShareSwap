@@ -28,7 +28,7 @@ import { apiPost } from "@/lib/api";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
 import { usePricingBands, borrowDepositFee, borrowDepositMode, borrowRuleDays } from "@/lib/pricing-bands";
 import { paymentErrorMessage } from "@/lib/payment-error";
-import { holdTitle, holdPendingNote, holdReleaseExplainer, holdPlacedMessage, HOLD_COVERAGE_NOTE, DEPOSIT_HOLD_FAILURE_NOTE, BORROW_CHARGE_CONFIRM_NOTE, refundableChargeConsent, formatMoney } from "@/lib/depositCopy";
+import { HOLD_CONFIRM_LINE, holdReleaseExplainer, holdPlacedMessage, DEPOSIT_HOLD_FAILURE_NOTE, BORROW_CHARGE_CONFIRM_NOTE, refundableChargeConsent, formatMoney } from "@/lib/depositCopy";
 
 const PRIMARY = "#0d9488";
 
@@ -361,11 +361,13 @@ export function PayDepositSheet({
                 <View style={s.breakdownRow}>
                   <View style={{ flex: 1 }}>
                     <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_500Medium" }]}>
-                       Trust deposit
+                       {isCharge ? "Trust deposit" : "Deposit hold"}
                     </Text>
-                    <Text style={[s.breakdownNote, { color: "#2563eb", marginTop: 2 }]}>
-                      {isCharge ? `$${depositAmount.toFixed(2)} refundable charge` : `${holdTitle(depositAmount.toFixed(2))}. ${holdPendingNote(depositAmount.toFixed(2))}`}
-                    </Text>
+                    {isCharge ? (
+                      <Text style={[s.breakdownNote, { color: "#2563eb", marginTop: 2 }]}>
+                        {`$${depositAmount.toFixed(2)} refundable charge`}
+                      </Text>
+                    ) : null}
                   </View>
                   <Text style={[s.breakdownValue, { color: colors.foreground }]}>
                     ${depositAmount.toFixed(2)}
@@ -378,7 +380,17 @@ export function PayDepositSheet({
                   </View>
                 ) : null}
                 <Text style={[s.breakdownNote, { color: colors.mutedForeground }]}>
-                  {isCharge ? `${BORROW_CHARGE_CONFIRM_NOTE} ${refundableChargeConsent(!!processingFee)}` : `${holdReleaseExplainer(depositAmount.toFixed(2))} ${HOLD_COVERAGE_NOTE}`}
+                  {isCharge ? `${BORROW_CHARGE_CONFIRM_NOTE} ${refundableChargeConsent(!!processingFee)}` : `${HOLD_CONFIRM_LINE} `}
+                  {isCharge ? null : (
+                    <Text
+                      testID="deposit-hold-learn-more"
+                      accessibilityRole="link"
+                      style={{ color: PRIMARY, textDecorationLine: "underline" }}
+                      onPress={() => { onClose(); router.push({ pathname: "/help", params: { open: "deposits" } }); }}
+                    >
+                      Learn more
+                    </Text>
+                  )}
                 </Text>
               </View>
 

@@ -5,7 +5,8 @@ const mockReplay = jest.fn();
 const mockNavigate = jest.fn();
 const mockAlert = jest.fn();
 
-jest.mock("expo-router", () => ({ useRouter: () => ({ navigate: mockNavigate, push: jest.fn() }) }));
+let mockParams: Record<string, string> = {};
+jest.mock("expo-router", () => ({ useRouter: () => ({ navigate: mockNavigate, push: jest.fn() }), useLocalSearchParams: () => mockParams }));
 jest.mock("lucide-react-native", () => new Proxy({ __esModule: true }, { get: (target, prop) => (prop in target ? (target as never)[prop] : () => null) }));
 jest.mock("@/hooks/useColors", () => ({ useColors: () => ({ background: "#fff", foreground: "#111", mutedForeground: "#666", card: "#fff", border: "#ddd", primary: "#0d9488" }) }));
 jest.mock("@/context/OnboardingContext", () => ({ useOnboarding: () => ({ replay: mockReplay }) }));
@@ -23,6 +24,7 @@ async function mount() {
 }
 
 beforeEach(() => {
+  mockParams = {};
   mockReplay.mockReset().mockResolvedValue(undefined);
   mockNavigate.mockReset();
   jest.spyOn(Alert, "alert").mockImplementation(mockAlert);
@@ -61,4 +63,14 @@ test("when the tour cannot be restarted it says so", async () => {
   const tree = await mount();
   await act(async () => { await find(tree, "take-app-tour").props.onPress(); });
   expect(mockAlert).toHaveBeenCalledWith("Couldn't start the tour", "Please try again.");
+});
+
+test("opened with open=deposits (the confirm sheets' Learn more), the deposit answer is already open", async () => {
+  const hold = "The hold covers your scheduled return date plus one extra day for return processing";
+  const closed = JSON.stringify((await mount()).toJSON());
+  expect(closed).not.toContain(hold);
+  mockParams = { open: "deposits" };
+  const opened = JSON.stringify((await mount()).toJSON());
+  expect(opened).toContain(hold);
+  expect(opened).toContain("your card may show the amount as pending or temporarily unavailable");
 });

@@ -17,7 +17,7 @@ import { calculateRentalDeposit, calculateRentalRate, calculateRentalPrice, getD
 import { borrowDepositMode, borrowRuleDays, processingFeeFor, usePricingBands } from "@/lib/pricing-bands";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import { getStripePromise } from "@/lib/stripe-client";
-import { HOLD_COVERAGE_NOTE, NOT_CHARGED_UNLESS_CLAIM, PROCESSING_FEE_NOT_REFUNDABLE, REFUNDABLE_CHARGE_NOTE, RENTAL_REFUNDABLE_CHARGE_CONSENT, formatMoney, holdPendingNotice, holdReleaseExplainer, temporaryHoldLabel } from "@/lib/deposit-copy";
+import { HOLD_CONFIRM_LINE, NOT_CHARGED_UNLESS_CLAIM, PROCESSING_FEE_NOT_REFUNDABLE, REFUNDABLE_CHARGE_NOTE, RENTAL_REFUNDABLE_CHARGE_CONSENT, formatMoney, holdPendingNotice, holdReleaseExplainer, temporaryHoldLabel } from "@/lib/deposit-copy";
 
 const stripePromise = getStripePromise();
 // processingFee is the server's fee for the refundable-charge case: on the rental plus the deposit, charged in ONE payment of deposit + rental + fee.
@@ -120,8 +120,7 @@ function SavedCardConfirmForm(props: FormProps) {
       <div className="flex items-center gap-2 rounded-md bg-blue-50 border border-blue-100 px-3 py-2.5 text-xs text-blue-700">
         <Info className="h-3.5 w-3.5 shrink-0 text-blue-500" />
         <span>
-          <span className="block mb-1"><span className="font-medium">{temporaryHoldLabel(depositAmount)}.</span> {holdPendingNotice(depositAmount)} {holdReleaseExplainer(depositAmount)}</span>
-          <span className="block mb-1">{HOLD_COVERAGE_NOTE}</span>
+          <span className="block mb-1" data-testid="text-hold-confirm-line">{HOLD_CONFIRM_LINE} <a href="/faq#deposits-coverage" target="_blank" rel="noopener noreferrer" className="underline" data-testid="link-hold-learn-more">Learn more</a></span>
           The <span className="font-medium">${totalChargedToday.toFixed(2)} rental and fee total</span> is charged today.
         </span>
       </div>
@@ -200,7 +199,7 @@ function BreakdownRows({ rentalPrice, rentalSubtotal, discountPct, discountAmoun
         <div className="flex justify-between">
           <span className="text-gray-600 flex items-center gap-1">
             <Shield className="h-3 w-3" />
-            {isCharge ? "Refundable deposit" : "Security deposit"}
+            {isCharge ? "Refundable deposit" : "Deposit hold"}
           </span>
           <span className="font-medium" data-testid="text-rental-deposit-amount">${depositAmount.toFixed(2)}</span>
         </div>
@@ -297,8 +296,7 @@ function PayAndConfirmForm({
       <div className="flex gap-2 rounded-md bg-blue-50 border border-blue-100 px-3 py-2.5 text-xs text-blue-700">
         <Info className="h-3.5 w-3.5 shrink-0 mt-0.5 text-blue-500" />
         <span>
-          <span className="block mb-1"><span className="font-medium">{temporaryHoldLabel(depositAmount)}.</span> {holdPendingNotice(depositAmount)} {holdReleaseExplainer(depositAmount)}</span>
-          <span className="block mb-1">{HOLD_COVERAGE_NOTE}</span>
+          <span className="block mb-1" data-testid="text-hold-confirm-line">{HOLD_CONFIRM_LINE} <a href="/faq#deposits-coverage" target="_blank" rel="noopener noreferrer" className="underline" data-testid="link-hold-learn-more">Learn more</a></span>
           The <span className="font-medium">${(rentalPrice + processingFee + deliveryFee).toFixed(2)} rental and fee total</span> is charged today.
         </span>
       </div>

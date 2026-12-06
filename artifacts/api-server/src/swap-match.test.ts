@@ -75,12 +75,13 @@ test("own listing → no notification", async () => {
 });
 
 test("a real match → exactly one notification, worded as agreed", async () => {
-  const mine = await listing(wanterId, "Reading chair", "a lamp");
+  await listing(wanterId, "Reading chair", "a lamp");
   const newItem = await listing(listerId, "Table lamp", null);
   assert.equal(await notifySwapMatches(newItem), 1);
   const rows = (await swapMatches(wanterId)).filter((n) => n.type === "swap_match");
   assert.equal(rows.length, 1);
   assert.equal(rows[0].title, "Possible swap match");
-  assert.equal(rows[0].message, `"Table lamp" was just listed nearby. You're looking for "a lamp" for your "${mine.name}".`);
-  assert.equal(rows[0].itemId, newItem.id);
+  assert.equal(rows[0].message, `"Table lamp" was just listed nearby. It may be what you're looking for.`);
+  assert.equal(rows[0].itemId, newItem.id);  // Apps open a notification with an itemId and no requestId on that item, so tapping shows the new listing.
+  assert.equal(rows[0].requestId, null);
 });

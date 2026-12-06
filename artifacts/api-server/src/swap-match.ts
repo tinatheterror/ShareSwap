@@ -43,7 +43,7 @@ export async function notifySwapMatches(newItem: { id: number; name: string; own
       userId: c.ownerId,
       type: "swap_match",
       title: "Possible swap match",
-      message: `"${short(newItem.name, 30)}" was just listed nearby. You're looking for "${short(wanted, 40)}" for your "${short(c.name ?? "item", 30)}".`,
+      message: `"${short(newItem.name, 30)}" was just listed nearby. It may be what you're looking for.`,
       itemId: newItem.id,
       isRead: false,
     });

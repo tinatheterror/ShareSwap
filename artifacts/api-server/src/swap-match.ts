@@ -42,7 +42,7 @@ export async function notifySwapMatches(newItem: { id: number; name: string; own
     await db.insert(notifications).values({
       userId: c.ownerId,
       type: "swap_match",
-      title: "Possible swap match",
+      title: "Swap Match",
       message: `"${short(newItem.name, 30)}" was just listed nearby. It may be what you're looking for.`,
       itemId: newItem.id,
       isRead: false,

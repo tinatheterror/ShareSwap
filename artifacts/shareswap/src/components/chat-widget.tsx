@@ -2031,11 +2031,22 @@ export function ChatWidget() {
                               setSelectedRequest(partnerRequest);
                               setShowReturnModal(true);
                             }}
+                            onNotReceived={async () => {
+                              if (!window.confirm("The borrower will be told you haven't received it, and the request goes back to in progress. Continue?")) return;
+                              try {
+                                const res = await apiRequest("POST", `/api/requests/${partnerRequest.id}/return-not-received`, {});
+                                if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Could not update the return");
+                                queryClient.invalidateQueries({ queryKey: ["/api/requests"] });
+                              } catch (error) {
+                                toast({ title: "Couldn't update the return", description: error instanceof Error ? error.message : undefined, variant: "destructive" });
+                              }
+                            }}
                           />
                         )}
                         {["IN_PROGRESS", "RETURN_REQUESTED", "RETURNED_PENDING_REVIEW", "DISPUTED"].includes(partnerRequest.status) && (
                           <RequestLifecyclePanel
                             requestId={partnerRequest.id}
+                            requestStatus={partnerRequest.status}
                             onContact={() => messageInputRef.current?.focus()}
                             onReturn={partnerRequest.requesterId === user?.id ? () => { setSelectedRequest(partnerRequest); setShowReturnModal(true); } : undefined}
                             onExtension={partnerRequest.requesterId === user?.id ? () => overdueExtensionMutation.mutate(partnerRequest.id) : undefined}

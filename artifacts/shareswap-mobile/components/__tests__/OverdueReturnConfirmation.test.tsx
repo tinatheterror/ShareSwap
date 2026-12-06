@@ -140,6 +140,20 @@ test("an owner can open return confirmation while the overdue stage remains acti
   act(() => tree.unmount());
 });
 
+test("while the return waits on the owner, only Confirm return and Not received show, even though the stored stage is overdue", () => {
+  let tree!: renderer.ReactTestRenderer;
+  act(() => {
+    tree = renderer.create(<ChatScreen />);
+  });
+  // The mocked lifecycle still says stage OVERDUE with open_claim available; the request status is RETURN_REQUESTED.
+  expect(tree.root.findAllByProps({ testID: "confirm-return" }).length).toBeGreaterThan(0);
+  expect(tree.root.findAllByProps({ testID: "return-not-received" }).length).toBeGreaterThan(0);
+  expect(tree.root.findAllByProps({ testID: "open-claim" })).toHaveLength(0);
+  expect(tree.root.findAllByProps({ testID: "arrange-return" })).toHaveLength(0);
+  expect(tree.root.findAllByProps({ testID: "overdue-return" })).toHaveLength(0);
+  act(() => tree.unmount());
+});
+
 test("the pinned item remains identifiable when the full request feed fails", () => {
   mockRequestsUnavailable = true;
   let tree!: renderer.ReactTestRenderer;

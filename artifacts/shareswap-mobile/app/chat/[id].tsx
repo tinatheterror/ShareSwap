@@ -746,7 +746,8 @@ export default function ChatScreen() {
     const lifecycleDetails = lifecycle?.lifecycle;
     // Lifecycle is the single authority for return stage and deadline. Do not
     // infer an overdue state from the older request status/end-date fields.
-    const overdueStage = lifecycleDetails?.stage ?? "";
+    // Once the borrower marks the item returned the request waits on the owner: no overdue stage, banner or return-lifecycle buttons.
+    const overdueStage = status === "RETURN_REQUESTED" ? "ACTIVE" : (lifecycleDetails?.stage ?? "");
     const returnDeadline = lifecycleDetails?.deadline ?? null;
     const lateBy = lifecycleDetails ? formatLate(lifecycleDetails) : null;
     const claim = lifecycle?.claims?.[0] ?? null;

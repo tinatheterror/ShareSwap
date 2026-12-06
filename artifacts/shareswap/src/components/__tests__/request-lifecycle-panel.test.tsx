@@ -102,3 +102,31 @@ describe("RequestLifecyclePanel: returned-pending-review banner", () => {
     expect(screen.queryByText(/Return deadline/)).toBeNull();
   });
 });
+
+describe("RequestLifecyclePanel: a return waiting on the owner", () => {
+  const overdueOwner = () => {
+    const base = lifecycle("owner", []);
+    return { ...base, lifecycle: { ...base.lifecycle, stage: "OVERDUE", deadline: "2026-12-04", daysLate: 3, actions: ["open_claim", "arrange_return"] } };
+  };
+  const renderWith = (requestStatus?: string) => render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <RequestLifecyclePanel requestId={1} requestStatus={requestStatus} onContact={() => {}} />
+    </QueryClientProvider>,
+  );
+  it("still shows the overdue banner and the claim and contact buttons while the borrower has not marked it returned", async () => {
+    mockFetch(overdueOwner());
+    renderWith("IN_PROGRESS");
+    expect(await screen.findByTestId("overdue-banner-1")).toBeTruthy();
+    expect(screen.getByTestId("button-banner-report-issue-1")).toBeTruthy();
+    expect(screen.getByTestId("button-contact-return-1")).toBeTruthy();
+  });
+  it("hides the overdue banner, Open a claim and Contact once the return is requested, even if the stage is stale", async () => {
+    mockFetch(overdueOwner());
+    renderWith("RETURN_REQUESTED");
+    await screen.findByTestId("lifecycle-panel-1");
+    expect(screen.queryByTestId("overdue-banner-1")).toBeNull();
+    expect(screen.queryByTestId("button-banner-report-issue-1")).toBeNull();
+    expect(screen.queryByTestId("button-open-claim-1")).toBeNull();
+    expect(screen.queryByTestId("button-contact-return-1")).toBeNull();
+  });
+});

@@ -11,9 +11,11 @@ afterEach(() => {
 function renderCta({
   status = "RETURN_REQUESTED",
   response,
+  onNotReceived,
 }: {
   status?: string;
   response?: Promise<Response>;
+  onNotReceived?: () => void;
 } = {}) {
   if (response) vi.stubGlobal("fetch", vi.fn(() => response));
   const queryClient = new QueryClient({
@@ -28,6 +30,7 @@ function renderCta({
         status={status}
         requestType="BORROW"
         onConfirm={openConfirmation}
+        onNotReceived={onNotReceived}
       />
     </QueryClientProvider>,
   );
@@ -117,5 +120,14 @@ describe("OwnerReturnRequestedCta", () => {
     renderCta({ status: "IN_PROGRESS", response: new Promise(() => {}) });
 
     expect(screen.queryByRole("button", { name: "Confirm return" })).not.toBeInTheDocument();
+  });
+
+  it("offers Confirm return and Not received, and nothing else", async () => {
+    const onNotReceived = vi.fn();
+    renderCta({ response: new Promise(() => {}), onNotReceived });
+    expect(screen.getByRole("button", { name: "Confirm return" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Not received" }));
+    expect(onNotReceived).toHaveBeenCalledOnce();
+    expect(screen.getAllByRole("button")).toHaveLength(2);
   });
 });

@@ -33,8 +33,8 @@ const LIFECYCLE_STAGES: Record<string, { title: string; description: string; ton
   RETURN_REQUESTED: { title: "Returned pending review", description: "The return is awaiting owner confirmation.", tone: "border-blue-200 bg-blue-50 text-blue-900" },
 };
 
-export function RequestLifecyclePanel({ requestId, onContact, onReturn, onExtension }: {
-  requestId: number; onContact: () => void; onReturn?: () => void; onExtension?: () => void;
+export function RequestLifecyclePanel({ requestId, requestStatus, onContact, onReturn, onExtension }: {
+  requestId: number; /** While RETURN_REQUESTED the request waits on the owner: no overdue banner and no return buttons. */ requestStatus?: string; onContact: () => void; onReturn?: () => void; onExtension?: () => void;
 }) {
   const qc = useQueryClient();
   const [openClaim, setOpenClaim] = useState(false);
@@ -92,7 +92,7 @@ export function RequestLifecyclePanel({ requestId, onContact, onReturn, onExtens
   if (isError || !data) return <div data-testid={`lifecycle-error-${requestId}`} className="text-xs text-muted-foreground">Return status is temporarily unavailable.</div>;
   const { lifecycle } = data;
   const settled = returnReviewSettled({ stage: lifecycle.stage, claimStatuses: data.claims.map(c => c.status), deposit: lifecycle.deposit });
-  const stage = settled ? undefined : LIFECYCLE_STAGES[lifecycle.stage];
+  const stage = settled || requestStatus === "RETURN_REQUESTED" ? undefined : LIFECYCLE_STAGES[lifecycle.stage];
   const overdueClaimStage = ["OVERDUE", "SERIOUSLY_OVERDUE", "NON_RETURN_REVIEW"].includes(lifecycle.stage);
   const lateLabel = lifecycle.daysLate > 0 ? `${lifecycle.daysLate} ${lifecycle.daysLate === 1 ? "day" : "days"}` : null;
   const deposit = Number(lifecycle.deposit.amount || 0);

@@ -7,6 +7,8 @@ interface OwnerReturnRequestedCtaProps {
   status: string;
   requestType: string;
   onConfirm: () => void;
+  /** The owner says the item never arrived: the request goes back to in progress. */
+  onNotReceived?: () => void;
 }
 
 export function OwnerReturnRequestedCta({
@@ -14,6 +16,7 @@ export function OwnerReturnRequestedCta({
   status,
   requestType,
   onConfirm,
+  onNotReceived,
 }: OwnerReturnRequestedCtaProps) {
   const lifecycleQuery = useQuery<{ lifecycle: { actions: string[] } }>({
     queryKey: ["/api/requests", requestId, "lifecycle"],
@@ -54,6 +57,16 @@ export function OwnerReturnRequestedCta({
       <p className="text-xs text-center text-muted-foreground">
         {requesterLabel} says they've returned the item
       </p>
+      {onNotReceived && (
+        <button
+          type="button"
+          data-testid="button-return-not-received"
+          className="block w-full py-0.5 text-center text-xs font-bold text-muted-foreground"
+          onClick={onNotReceived}
+        >
+          Not received
+        </button>
+      )}
       {lifecycleQuery.isLoading && (
         <p className="text-xs text-center text-muted-foreground">
           Checking the latest return permissions…

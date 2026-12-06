@@ -247,6 +247,20 @@ import {
 } from "../overdue-policy";
 
 const ACTIVE_OVERDUE_BORROW_STATUSES = ["IN_PROGRESS", "RETURN_REQUESTED"];
+// The overdue sweep (stage changes, reminders, penalties) only runs on items the borrower still has. Once the borrower
+// marks the item returned (RETURN_REQUESTED) it waits on the owner, so the overdue stage and reminders stop until the
+// owner confirms, or says it was not received and the request goes back to IN_PROGRESS.
+const OVERDUE_SWEEP_BORROW_STATUSES = ["IN_PROGRESS"];
+
+/** The overdue stage a request is in right now, read off its return deadline (the same rule the sweep uses). */
+function currentOverdueStage(request: typeof itemRequests.$inferSelect, now: Date) {
+  const deadline = returnDeadlineInstant(request);
+  if (!deadline) return "ACTIVE" as const;
+  return overdueStageAt(deadline, now, {
+    requestType: request.requestType,
+    durationDays: request.startDate && request.endDate ? Math.ceil((new Date(request.endDate).getTime() - new Date(request.startDate).getTime()) / 86_400_000) : undefined,
+  });
+}
 
 export async function getBlockingOverdueBorrow(borrowerId: number, now = new Date()) {
   const activeBorrows = await db
@@ -9532,6 +9546,9 @@ Respond with ONLY the category name, nothing else.`
             status: "RETURN_REQUESTED",
             returnRequestedAt: new Date(),
             isEarlyReturn,
+            // Waiting on the owner now: no overdue stage, banners or reminders until they confirm or say it was not received.
+            overdueStage: "ACTIVE",
+            overdueStageChangedAt: new Date(),
           })
           .where(and(eq(itemRequests.id, requestId), eq(itemRequests.status, "IN_PROGRESS")))
           .returning();
@@ -9642,7 +9659,8 @@ Respond with ONLY the category name, nothing else.`
       }
       const [updated] = await db
         .update(itemRequests)
-        .set({ status: "IN_PROGRESS", returnRequestedAt: null, isEarlyReturn: false })
+        // Back with the borrower: restore the overdue stage the deadline puts it in now (ACTIVE if it is not late).
+        .set({ status: "IN_PROGRESS", returnRequestedAt: null, isEarlyReturn: false, overdueStage: currentOverdueStage(request.item_requests, currentTime()), overdueStageChangedAt: currentTime() })
         .where(and(eq(itemRequests.id, requestId), eq(itemRequests.status, "RETURN_REQUESTED")))
         .returning();
       if (!updated) {
@@ -10412,11 +10430,12 @@ Respond with ONLY the category name, nothing else.`
       ? ["open_claim", "arrange_return"]
       : ["respond_to_claim", "request_extension", "arrange_return"];
     if (role === "owner" && r.status === "RETURN_REQUESTED") {
-      actions.unshift("confirm_return");
+      // The borrower says it is back: the owner's only choices are to confirm it or say it was not received.
+      actions.splice(0, actions.length, "confirm_return");
     }
     res.json({
       lifecycle: {
-        requestId: r.id, stage: r.overdueStage || "ACTIVE", deadline, lateHours, ...timing,
+        requestId: r.id, stage: r.status === "RETURN_REQUESTED" ? "ACTIVE" : (r.overdueStage || "ACTIVE"), deadline, lateHours, ...timing,
         claimDecisionDeadlineAt: r.claimDecisionDeadlineAt,
         settlementStartDeadlineAt: r.settlementStartDeadlineAt,
         role, actions,
@@ -10470,7 +10489,7 @@ Respond with ONLY the category name, nothing else.`
     try {
       const claim = await db.transaction(async tx => {
         await tx.execute(sql`SELECT 1 FROM ${itemRequests} WHERE ${itemRequests.id} = ${requestId} FOR UPDATE`);
-        const [row] = await tx.select({ ownerId: items.ownerId, borrowerId: itemRequests.requesterId, deposit: itemRequests.trustDepositAmount, maxLiability: itemRequests.maxLiabilityAmount, endDate: itemRequests.endDate, returnDeadlineAt: itemRequests.returnDeadlineAt, pi: itemRequests.depositPaymentIntentId, depositMethod: itemRequests.depositMethod, depositStatus: itemRequests.depositStatus, depositOperation: itemRequests.depositRenewalStatus, stage: itemRequests.overdueStage, expires: itemRequests.depositAuthorizationExpiresAt })
+        const [row] = await tx.select({ ownerId: items.ownerId, borrowerId: itemRequests.requesterId, deposit: itemRequests.trustDepositAmount, maxLiability: itemRequests.maxLiabilityAmount, endDate: itemRequests.endDate, returnDeadlineAt: itemRequests.returnDeadlineAt, pi: itemRequests.depositPaymentIntentId, depositMethod: itemRequests.depositMethod, depositStatus: itemRequests.depositStatus, depositOperation: itemRequests.depositRenewalStatus, stage: itemRequests.overdueStage, requestStatus: itemRequests.status, expires: itemRequests.depositAuthorizationExpiresAt })
           .from(itemRequests).innerJoin(items, eq(items.id, itemRequests.itemId)).where(eq(itemRequests.id, requestId)).limit(1);
         if (!row) throw Object.assign(new Error("Request not found"), { status: 404 });
         if (row.ownerId !== req.user.id) throw Object.assign(new Error("Only the owner can open a claim"), { status: 403 });
@@ -10482,6 +10501,8 @@ Respond with ONLY the category name, nothing else.`
         const deadlineInstant = returnDeadlineInstant(row);
         const claimStage = row.stage === "RETURNED_PENDING_REVIEW" || !deadlineInstant ? row.stage : overdueStageAt(deadlineInstant, currentTime());
         const nonReturn = ["non_return", "lost"].includes(claimType);
+        if (nonReturn && row.requestStatus === "RETURN_REQUESTED")
+          throw Object.assign(new Error("The borrower says the item was returned. Confirm the return, or tell them it was not received, before opening a non-return claim."), { status: 409 });
         if (nonReturn && !claimAllowedAtStage(claimType, claimStage))
           throw Object.assign(new Error("Non-return claims require the item to be at least 24 hours overdue"), { status: 409 });
         if (!nonReturn && !claimAllowedAtStage(claimType, claimStage))
@@ -11067,7 +11088,7 @@ Respond with ONLY the category name, nothing else.`
             or(
               and(
                 eq(itemRequests.requestType, "BORROW"),
-                inArray(itemRequests.status, ACTIVE_OVERDUE_BORROW_STATUSES),
+                inArray(itemRequests.status, OVERDUE_SWEEP_BORROW_STATUSES),
               ),
               and(
                 eq(itemRequests.requestType, "RENT"),
@@ -11103,7 +11124,7 @@ Respond with ONLY the category name, nothing else.`
               or(
                 and(
                   eq(itemRequests.requestType, "BORROW"),
-                  inArray(itemRequests.status, ACTIVE_OVERDUE_BORROW_STATUSES),
+                  inArray(itemRequests.status, OVERDUE_SWEEP_BORROW_STATUSES),
                 ),
                 and(
                   eq(itemRequests.requestType, "RENT"),
@@ -11159,10 +11180,7 @@ Respond with ONLY the category name, nothing else.`
         // solely through an approved claim's explicit settlement endpoint.
         // The return deadline is the END of the due day in the request's zone (not UTC midnight, which is 5 PM the evening before in Vancouver).
         const returnDeadline = returnDeadlineInstant(request)!;
-        const nextStage = overdueStageAt(returnDeadline, now, {
-          requestType: request.requestType,
-          durationDays: request.startDate ? Math.ceil((new Date(request.endDate).getTime() - new Date(request.startDate).getTime()) / 86_400_000) : undefined,
-        });
+        const nextStage = currentOverdueStage(request, now);
         if (nextStage !== (request.overdueStage || "ACTIVE")) {
           const transitionKey = `overdue-stage-${request.id}-${nextStage}-${returnDeadline.toISOString()}`;
           const transitioned = await db.transaction(async tx => {
@@ -11172,7 +11190,7 @@ Respond with ONLY the category name, nothing else.`
               FOR UPDATE
             `);
             const activeStatus = request.requestType === "BORROW"
-              ? inArray(itemRequests.status, ACTIVE_OVERDUE_BORROW_STATUSES)
+              ? inArray(itemRequests.status, OVERDUE_SWEEP_BORROW_STATUSES)
               : eq(itemRequests.status, "IN_PROGRESS");
             const [updated] = await tx.update(itemRequests).set({
               overdueStage: nextStage,

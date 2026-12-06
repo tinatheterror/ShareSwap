@@ -221,7 +221,7 @@ test("initial BORROW requests accept exactly 12 months and reject anything longe
   );
 });
 
-test("owner lifecycle keeps confirm_return available while a requested return is overdue", async () => {
+test("owner lifecycle offers only confirm_return, with no overdue stage, once a return is requested", async () => {
   const requestId = await createRequestFixture("BORROW");
   await db.execute(sql`
     update item_requests
@@ -243,8 +243,9 @@ test("owner lifecycle keeps confirm_return available while a requested return is
   };
 
   assert.equal(body.lifecycle.role, "owner");
-  assert.equal(body.lifecycle.stage, "OVERDUE");
-  assert(body.lifecycle.actions.includes("confirm_return"));
+  // The borrower marked it returned: no overdue stage is reported, and the owner's only action is to confirm it.
+  assert.equal(body.lifecycle.stage, "ACTIVE");
+  assert.deepEqual(body.lifecycle.actions, ["confirm_return"]);
 });
 
 test("direct counter-proposals enforce the BORROW boundary", async () => {

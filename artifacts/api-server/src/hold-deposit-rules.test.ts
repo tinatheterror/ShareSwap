@@ -94,9 +94,20 @@ test("the owner sees the code once the hold is placed (DEPOSIT_CONFIRMED)", asyn
   assert.equal(body.waitingForDeposit, undefined);
 });
 
-test("a charged borrow (4 days or more) and a rental keep showing the owner the code", async () => {
+test("a charged borrow (4 days or more) and a rental hide the code too until the borrower has paid", async () => {
   const charged = await seed({ startOffset: 1, days: 4 });
   const rental = await seed({ startOffset: 1, days: 2, requestType: "RENT" });
+  for (const r of [charged, rental]) {
+    const body = (await (await owner.get(`/api/requests/${r.id}/handoff-pin`)).json()) as { pin: string | null; waitingForDeposit?: boolean; message?: string };
+    assert.equal(body.pin, null, `request ${r.id}`);
+    assert.equal(body.waitingForDeposit, true);
+    assert.equal(body.message, "Code will be available once the borrower has paid.");
+  }
+});
+
+test("a paid rental and a paid charged borrow show the owner the code", async () => {
+  const charged = await seed({ startOffset: 1, days: 4, status: "DEPOSIT_CONFIRMED", depositMode: "refundable_charge" });
+  const rental = await seed({ startOffset: 1, days: 2, requestType: "RENT", status: "DEPOSIT_CONFIRMED" });
   for (const r of [charged, rental]) {
     const body = (await (await owner.get(`/api/requests/${r.id}/handoff-pin`)).json()) as { pin: string | null };
     assert.equal(body.pin, "4821", `request ${r.id}`);

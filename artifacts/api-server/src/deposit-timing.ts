@@ -67,4 +67,6 @@ export const depositOpenCopy = (itemName: string) => ({
 });
 
 /** What the owner sees in place of the handoff code until the borrower's deposit hold is placed. */
+/** The same, for a charged borrow or a rental: nothing is shown until the borrower has paid. */
+export const OWNER_CODE_WAITING_FOR_PAYMENT = "Code will be available once the borrower has paid.";
 export const OWNER_CODE_WAITING_FOR_HOLD = "Code will be available once the borrower authorizes the deposit hold.";

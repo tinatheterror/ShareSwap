@@ -227,7 +227,7 @@ import { rentalPlatformFeeRate } from "../platform-fee";
 import { DEPOSIT_OPEN_EVERY_MS, sendDepositOpenNotifications } from "../deposit-open-reminders";
 import { holdClaimDeadline, holdClaimDeadlinePassedMessage, holdClaimState, ownerEscalationMessage, ownerStageMessage } from "../hold-claim-deadline";
 import { CARD_VERIFICATION_MESSAGE, CARD_VERIFICATION_REQUIRED_CODE, isCardVerificationRequired } from "../card-verification";
-import { DEPOSIT_NOT_OPEN_CODE, depositNotOpenMessage, depositNotYetOpen, holdDepositOpensAt, isHoldBorrow, OWNER_CODE_WAITING_FOR_HOLD } from "../deposit-timing";
+import { DEPOSIT_NOT_OPEN_CODE, depositNotOpenMessage, depositNotYetOpen, holdDepositOpensAt, isHoldBorrow, OWNER_CODE_WAITING_FOR_HOLD, OWNER_CODE_WAITING_FOR_PAYMENT } from "../deposit-timing";
 import { borrowDays, borrowDepositBase, borrowDepositMode, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, depositProcessingFee, pricingBandsPayload, processingFeeFor, rentalDepositMode, type DepositMode } from "../deposit-bands";
 import {
   BORROW_RENT_CAP_MESSAGE, borrowRentAvailableIn, CANADA_ONLY_CODE, CANADA_ONLY_MESSAGE, exceedsBorrowRentCap, marketForCountry, valuationConfig, VALUATION_CONSENT_FEATURE, verifyValuationSnapshot,
@@ -9061,9 +9061,14 @@ Respond with ONLY the category name, nothing else.`
 
       if (!pin) return res.status(404).json({ error: "No PIN generated for this request" });
 
-      // For an in-app borrow with a deposit HOLD, the owner's code stays hidden until the borrower has placed the hold.
-      if (request.item_requests.status === "ACCEPTED" && isHoldBorrow(request.item_requests)) {
-        return res.json({ pin: null, pinExpiresAt, pinUsed, expired: false, waitingForDeposit: true, message: OWNER_CODE_WAITING_FOR_HOLD });
+      // The owner's code stays hidden until the borrower has paid in the app: the deposit hold for a borrow of 3 days or less, the
+      // refundable charge for a longer borrow, and the one rental payment (rental + deposit + fees) for a rental.
+      const unpaidInApp = request.item_requests.status === "ACCEPTED"
+        && ((request.item_requests.depositMethod ?? "in_app") === "in_app")
+        && (request.item_requests.requestType === "BORROW" || request.item_requests.requestType === "RENT");
+      if (unpaidInApp) {
+        const message = isHoldBorrow(request.item_requests) ? OWNER_CODE_WAITING_FOR_HOLD : OWNER_CODE_WAITING_FOR_PAYMENT;
+        return res.json({ pin: null, pinExpiresAt, pinUsed, expired: false, waitingForDeposit: true, message });
       }
 
       const expired = pinExpiresAt && new Date(pinExpiresAt) < new Date();

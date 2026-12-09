@@ -225,7 +225,7 @@ import { getTierBand, shareCoinsByTierPayload, shareCoinsForTier } from "../tier
 import { isOriginalValueRange, ORIGINAL_VALUE_RANGES, shareCoinTierForRange, shareCoinTiersPayload } from "../replacement-value";
 import { rentalPlatformFeeRate } from "../platform-fee";
 import { DEPOSIT_OPEN_EVERY_MS, sendDepositOpenNotifications } from "../deposit-open-reminders";
-import { holdClaimDeadline, holdClaimDeadlinePassedMessage, holdClaimState, ownerEscalationMessage, ownerStageMessage } from "../hold-claim-deadline";
+import { holdClaimDeadline, holdClaimDeadlinePassedMessage, releasedHoldNoClaimMessage, holdClaimState, ownerEscalationMessage, ownerStageMessage } from "../hold-claim-deadline";
 import { CARD_VERIFICATION_MESSAGE, CARD_VERIFICATION_REQUIRED_CODE, isCardVerificationRequired } from "../card-verification";
 import { DEPOSIT_NOT_OPEN_CODE, depositNotOpenMessage, depositNotYetOpen, holdDepositOpensAt, isHoldBorrow, OWNER_CODE_WAITING_FOR_HOLD, OWNER_CODE_WAITING_FOR_PAYMENT } from "../deposit-timing";
 import { borrowDays, borrowDepositBase, borrowDepositMode, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, depositProcessingFee, pricingBandsPayload, processingFeeFor, rentalDepositMode, type DepositMode } from "../deposit-bands";
@@ -9795,8 +9795,11 @@ Respond with ONLY the category name, nothing else.`
       // A deposit paid in person has no payment intent, so a claim can neither be opened nor charged.
       // The return is still confirmed below; the owner is told to settle any damage directly.
       const inPersonClaimBlocked = !!triggerDispute && request.item_requests.depositMethod === "in_person";
+      // A deposit hold that has been released, or is past its claim deadline, has nothing left to capture: no claim is created. The return is
+      // still confirmed with the condition and notes the owner gave (so they can leave a review), and they are told why.
+      const heldNoClaimMessage = triggerDispute && !inPersonClaimBlocked ? releasedHoldNoClaimMessage(request.item_requests as any, new Date()) : null;
       // Handle dispute if owner reports damage
-      if (triggerDispute && !inPersonClaimBlocked) {
+      if (triggerDispute && !inPersonClaimBlocked && !heldNoClaimMessage) {
         const terminalClaim = await claimDepositTerminalAction(requestId, "dispute");
         if (terminalClaim.status !== "claimed") {
           return res.status(409).json({ error: terminalClaim.reason });
@@ -9915,13 +9918,14 @@ Respond with ONLY the category name, nothing else.`
       const returnMessage = isEarlyReturn
         ? (inPerson ? "Item returned early." : "Item returned early. Deposit hold lifted.")
         : (inPerson ? "Return confirmed!" : "Return confirmed! Deposit hold lifted.");
-      const claimNotOpened = inPersonClaimBlocked ? { claimNotOpened: true, claimNotOpenedReason: depositCopy.IN_PERSON_DEPOSIT_NO_CLAIM } : {};
+      const noClaimReason = inPersonClaimBlocked ? depositCopy.IN_PERSON_DEPOSIT_NO_CLAIM : heldNoClaimMessage;
+      const claimNotOpened = noClaimReason ? { claimNotOpened: true, claimNotOpenedReason: noClaimReason } : {};
       return res.json({
         success: true,
         request: result.request,
         depositReleased: true,
         isEarlyReturn,
-        message: inPersonClaimBlocked ? `${returnMessage} ${depositCopy.IN_PERSON_DEPOSIT_NO_CLAIM}` : returnMessage,
+        message: noClaimReason ? `${returnMessage} ${noClaimReason}` : returnMessage,
         ...claimNotOpened,
         recovered: result.recovered,
         alreadyCompleted: result.alreadyCompleted,
@@ -10547,10 +10551,10 @@ Respond with ONLY the category name, nothing else.`
         const nonReturn = ["non_return", "lost"].includes(claimType);
         if (nonReturn && row.requestStatus === "RETURN_REQUESTED")
           throw Object.assign(new Error("The borrower says the item was returned. Confirm the return, or tell them it was not received, before opening a non-return claim."), { status: 409 });
-        if (nonReturn && !claimAllowedAtStage(claimType, claimStage, { hold: isHold }))
-          throw Object.assign(new Error(isHold ? "Non-return claims open once the return deadline has passed" : "Non-return claims require the item to be at least 24 hours overdue"), { status: 409 });
-        if (!nonReturn && !claimAllowedAtStage(claimType, claimStage, { hold: isHold }))
-          throw Object.assign(new Error(isHold ? "Damage/missing claims require return review or the return deadline to have passed" : "Damage/missing claims require return review or the item to be at least 24 hours overdue"), { status: 409 });
+        if (nonReturn && !claimAllowedAtStage(claimType, claimStage))
+          throw Object.assign(new Error("Non-return claims require the item to be at least 24 hours overdue"), { status: 409 });
+        if (!nonReturn && !claimAllowedAtStage(claimType, claimStage))
+          throw Object.assign(new Error("Damage/missing claims require return review or the item to be at least 24 hours overdue"), { status: 409 });
         // Damage, missing-parts and other claims are capped at the deposit. A non-return or lost claim may go up to the maximum the
         // borrower acknowledged when they requested the item (the deposit is the ceiling when none was recorded).
         const ceiling = claimCeiling(claimType, Number(row.deposit || 0), row.maxLiability != null ? Number(row.maxLiability) : null);

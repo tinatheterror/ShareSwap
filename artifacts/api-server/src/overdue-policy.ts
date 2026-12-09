@@ -46,14 +46,12 @@ export function overdueStageAt(deadline: Date | null | undefined, now: Date, inp
 const OVERDUE_CLAIM_STAGES: readonly string[] = ["OVERDUE_GRACE", "OVERDUE", "SERIOUSLY_OVERDUE", "NON_RETURN_REVIEW"];
 
 /**
- * Owners may open a claim once the item is 24+ hours overdue; damage/missing claims are also allowed after a return. On a deposit HOLD
- * (`hold`) a claim may be opened earlier, as soon as the return deadline has passed (RETURN_DUE): the hold only lasts about a week, so the
- * owner cannot be made to wait a day for it.
+ * Owners may open a claim once the item is 24+ hours overdue; damage/missing claims are also allowed after a return. A deposit hold waits for
+ * the same 24 hours: the 24h claim buffer before the hold expires is what keeps that window usable.
  */
-export function claimAllowedAtStage(claimType: string, stage: string | null | undefined, options: { hold?: boolean } = {}): boolean {
+export function claimAllowedAtStage(claimType: string, stage: string | null | undefined): boolean {
   const s = stage || "";
   if (OVERDUE_CLAIM_STAGES.includes(s)) return true;
-  if (options.hold && s === "RETURN_DUE") return true;
   return !["non_return", "lost"].includes(claimType) && s === "RETURNED_PENDING_REVIEW";
 }
 

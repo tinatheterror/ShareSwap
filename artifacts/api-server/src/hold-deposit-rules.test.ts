@@ -165,11 +165,11 @@ test("a claim cannot be opened on a hold in the last 24 hours before it expires,
   assert.match(error, /released and can no longer be charged/);
 });
 
-test("on a hold before its deadline the stage rules are the hold's: a non-return claim waits for the return deadline", async () => {
+test("on a hold before its deadline a non-return claim waits for 24 hours overdue, like any deposit", async () => {
   const early = await holdOnRequest({ startOffset: -1, days: 5, depositAuthorizationExpiresAt: new Date(Date.now() + 6 * DAY) });
   const res = await claim(early.id);
   assert.equal(res.status, 409);
-  assert.equal(((await res.json()) as { error: string }).error, "Non-return claims open once the return deadline has passed");
+  assert.equal(((await res.json()) as { error: string }).error, "Non-return claims require the item to be at least 24 hours overdue");
 });
 
 test("a charged deposit keeps the 24-hours-overdue rule and has no claim deadline", async () => {

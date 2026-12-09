@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  HOLD_CLAIM_BUFFER_HOURS, formatClaimDeadline, holdClaimDeadline, holdClaimDeadlinePassedMessage, holdClaimState, ownerEscalationMessage, ownerStageMessage,
+  HOLD_CLAIM_BUFFER_HOURS, formatClaimDeadline, holdClaimDeadline, holdClaimDeadlinePassedMessage, holdClaimState, ownerEscalationMessage, ownerStageMessage, releasedHoldNoClaimMessage,
 } from "./hold-claim-deadline.js";
 
 const HOUR = 3_600_000;
@@ -54,7 +54,8 @@ test("later stages on an active hold with no claim open add the deadline", () =>
     ownerStageMessage("NON_RETURN_REVIEW", "Drill", `"Drill" has not been returned. You can open a claim to be compensated.`, claimable, 50),
     `"Drill" has not been returned. Open a claim by ${by} to be covered.`,
   );
-  assert.equal(ownerStageMessage("RETURN_DUE", "Drill", `"Drill" is due for return.`, claimable, 50), `"Drill" is due for return. Open a claim by ${by} to be covered.`);
+  // Nothing can be claimed yet at RETURN_DUE, so that notice never mentions a claim.
+  assert.equal(ownerStageMessage("RETURN_DUE", "Drill", `"Drill" is due for return.`, claimable, 50), `"Drill" is due for return.`);
 });
 
 test("once the hold is released the invitation to open a claim goes and the owner is told the deposit has been released", () => {
@@ -91,4 +92,21 @@ test("the daily escalation keeps its sentence and adds the hold's claim state", 
 
 test("the refusal message names the deadline", () => {
   assert.match(holdClaimDeadlinePassedMessage(deadline), new RegExp(`passed on ${by.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+});
+
+// ── Confirm return marked Damaged/Poor ───────────────────────────────────────────────────────────
+
+test("a damaged return on a hold that is still claimable creates a claim as before (no message)", () => {
+  assert.equal(releasedHoldNoClaimMessage(hold, new Date(deadline.getTime() - HOUR)), null);
+});
+
+test("a damaged return on a hold past its claim deadline, or already released, says the deposit was released and that no claim is possible", () => {
+  const expected = "The deposit was released on Dec 14, so this can't be covered by a claim.";
+  assert.equal(releasedHoldNoClaimMessage(hold, new Date(deadline.getTime() + HOUR)), expected);
+  assert.equal(releasedHoldNoClaimMessage({ ...hold, depositStatus: "released" }, new Date(captureBefore.getTime() + HOUR)), expected);
+  assert.equal(releasedHoldNoClaimMessage({ ...hold, depositStatus: "EXPIRED_UNSECURED" }, new Date(captureBefore.getTime() + HOUR)), expected);
+});
+
+test("a charged deposit never gets the released message, whatever its dates", () => {
+  assert.equal(releasedHoldNoClaimMessage({ ...hold, depositMode: "refundable_charge", depositStatus: "SECURED_REFUNDABLE" }, new Date(captureBefore.getTime() + 9 * 24 * HOUR)), null);
 });

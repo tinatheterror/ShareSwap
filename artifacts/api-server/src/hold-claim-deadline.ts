@@ -61,7 +61,8 @@ const OWNER_STAGE: Record<string, { stem: (name: string) => string; invite: stri
 /** The owner's stage notification for a borrow, with the deposit hold's claim deadline worked in. Anything but a hold keeps `current`. */
 export function ownerStageMessage(stage: string, itemName: string, current: string, state: HoldClaimState, deposit: string | number | null | undefined): string {
   const copy = OWNER_STAGE[stage];
-  if (!copy || state.kind === "none") return current;
+  // Before OVERDUE_GRACE (24h late) no claim can be opened yet, so the due-for-return notice never mentions one.
+  if (!copy || state.kind === "none" || stage === "RETURN_DUE") return current;
   const stem = copy.stem(itemName);
   if (state.kind === "released") return `${stem} The deposit has been released.`;
   if (state.kind === "deadline_passed") return `${stem} The deadline to open a claim has passed.`;
@@ -78,4 +79,18 @@ export function ownerEscalationMessage(current: string, state: HoldClaimState): 
   if (state.kind === "released") return `${current} The deposit has been released.`;
   if (state.kind === "deadline_passed") return `${current} The deadline to open a claim has passed.`;
   return current;
+}
+
+/**
+ * Confirm return marked Damaged/Poor on a deposit hold that has been released or is past its claim deadline: no claim is created (there is
+ * nothing left to capture). Returns what to tell the owner, or null when a claim can still be opened. The release date is the hold's expiry
+ * (capture_before), the day Stripe lets the hold lapse; it falls back to `now` when that is unknown.
+ */
+export function releasedHoldNoClaimMessage(request: HoldRequest & { depositAuthorizationExpiresAt?: Date | string | null }, now: Date): string | null {
+  const state = holdClaimState(request, now, false);
+  if (state.kind !== "released" && state.kind !== "deadline_passed") return null;
+  const expiry = request.depositAuthorizationExpiresAt ? new Date(request.depositAuthorizationExpiresAt) : null;
+  const when = expiry && !Number.isNaN(expiry.getTime()) ? expiry : now;
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: timezoneForRequest(), month: "short", day: "numeric" }).format(when);
+  return `The deposit was released on ${date}, so this can't be covered by a claim.`;
 }

@@ -42,3 +42,17 @@ mtime_ms = 1794336259250
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:17c64ebc-4359-4add-a3e5-c73b7d69f2c1/a9283a04-ab03-40d1-a470-c2c2ff27d934/d636516f-15d3-45ba-a01e-bd6087d06d87"
 storage_version_token = "1794336264062308"
 content_type = "image/png"
+
+[[outputs]]
+id = "EB9MmbswUEr_teLoZVrMI"
+uri = "file://attached_assets/development-qr/shareswap-development-current.png"
+type = "image"
+title = "ShareSwap — Development QR code"
+description = "Scan to open the current development server in your installed ShareSwap development build. Not an installation code or an Expo Go link."
+logical_id = "bbcf1f29-666b-47d5-b830-72864209b594"
+content_hash = "sha256:1319580e796a31b0446ef24f597eb2b45cc34b7bc7a9b3131d72f51fb7c0a90c"
+size = 6185
+mtime_ms = 1796230059576
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:17c64ebc-4359-4add-a3e5-c73b7d69f2c1/bbcf1f29-666b-47d5-b830-72864209b594/f83a218b-1559-483b-9ef7-80a5b6d4c69f"
+storage_version_token = "1796230063901332"
+content_type = "image/png"

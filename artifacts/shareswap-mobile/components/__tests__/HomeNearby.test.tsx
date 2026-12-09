@@ -71,6 +71,35 @@ test("browsing asks only for items within the saved radius, nearest first, and s
   expect(textOf(tree)).toContain("~3 km");
 });
 
+test("Free Gifts excludes ordinary listings even if the gift endpoint returns them", async () => {
+  const gift = { ...LADDER, id: 2, name: "Gift vase", isGift: true };
+  const icePlant = { ...LADDER, id: 3, name: "ice plant", isGift: false, shareType: "gift" };
+  (apiGet as jest.Mock).mockImplementation(async (url: string) =>
+    url.startsWith("/api/items/nearby") ? [LADDER, icePlant, gift] : []);
+  const tree = await mount();
+  expect(textOf(tree)).toContain("Free Gifts1 available");
+  expect(textOf(tree).match(/Claim Gift/g)).toHaveLength(1);
+  expect(textOf(tree)).toContain("ice plant");
+});
+
+test("Free Gifts stays hidden when no listing has Gift enabled", async () => {
+  const icePlant = { ...LADDER, name: "ice plant", isGift: false, shareType: "gift" };
+  (apiGet as jest.Mock).mockImplementation(async (url: string) =>
+    url.startsWith("/api/items/nearby") ? [icePlant] : []);
+  const tree = await mount();
+  expect(textOf(tree)).not.toContain("Free Gifts");
+  expect(textOf(tree)).toContain("ice plant");
+});
+
+test("the nearby fallback includes only listings with Gift enabled", async () => {
+  const gift = { ...LADDER, id: 2, name: "Gift vase", isGift: true };
+  (apiGet as jest.Mock).mockImplementation(async (url: string) =>
+    url.startsWith("/api/items/nearby") && !url.includes("type=gift") ? [LADDER, gift] : []);
+  const tree = await mount();
+  expect(textOf(tree)).toContain("Free Gifts1 available");
+  expect(textOf(tree).match(/Claim Gift/g)).toHaveLength(1);
+});
+
 test("a search stays within the radius: it never asks for every item", async () => {
   const tree = await mount();
   await searchFor(tree, "ladder");

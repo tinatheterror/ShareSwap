@@ -524,12 +524,10 @@ export default function HomeScreen() {
       )
     : allItems;
 
-  const isGiftItem = (i: BrowseItem) => !!(i.isGift || (i.shareType || "").toLowerCase() === "gift");
+  const isGiftItem = (i: BrowseItem) => i.isGift === true;
 
-  // Dedupe gifts (already in allItems sometimes)
-  const giftList = giftItems.length
-    ? giftItems
-    : allItems.filter(isGiftItem);
+  // Never label a listing as a free gift unless its owner enabled Gift.
+  const giftList = (giftItems.length ? giftItems : allItems).filter(isGiftItem);
 
   // Suggested = recommendations or first 10 non-gift items
   const suggestedList = recommended.length

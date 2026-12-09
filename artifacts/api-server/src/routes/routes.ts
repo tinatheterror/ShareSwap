@@ -4306,6 +4306,8 @@ Respond with ONLY the category name, nothing else.`
         whereConditions.push(eq(items.isLendable, true));
       } else if (type === 'swap') {
         whereConditions.push(eq(items.isSwappable, true));
+      } else if (type === 'gift') {
+        whereConditions.push(eq(items.isGift, true));
       }
 
       // Query only items within the bounding box (dramatically reduces data)

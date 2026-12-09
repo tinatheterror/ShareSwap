@@ -254,6 +254,7 @@ export default function BorrowPage() {
   });
 
   const filteredGiftItems = giftItems.filter((item) => {
+    if (item.isGift !== true) return false;
     if (!searchQuery) return true;
     const nameMatch = item.name
       .toLowerCase()

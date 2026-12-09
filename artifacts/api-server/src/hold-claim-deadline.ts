@@ -92,5 +92,5 @@ export function releasedHoldNoClaimMessage(request: HoldRequest & { depositAutho
   const expiry = request.depositAuthorizationExpiresAt ? new Date(request.depositAuthorizationExpiresAt) : null;
   const when = expiry && !Number.isNaN(expiry.getTime()) ? expiry : now;
   const date = new Intl.DateTimeFormat("en-CA", { timeZone: timezoneForRequest(), month: "short", day: "numeric" }).format(when);
-  return `The deposit was released on ${date}, so this can't be covered by a claim.`;
+  return `The deposit is released on ${date} and can't be covered by a claim anymore.`;
 }

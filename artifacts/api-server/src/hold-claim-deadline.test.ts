@@ -101,7 +101,7 @@ test("a damaged return on a hold that is still claimable creates a claim as befo
 });
 
 test("a damaged return on a hold past its claim deadline, or already released, says the deposit was released and that no claim is possible", () => {
-  const expected = "The deposit was released on Dec 14, so this can't be covered by a claim.";
+  const expected = "The deposit is released on Dec 14 and can't be covered by a claim anymore.";
   assert.equal(releasedHoldNoClaimMessage(hold, new Date(deadline.getTime() + HOUR)), expected);
   assert.equal(releasedHoldNoClaimMessage({ ...hold, depositStatus: "released" }, new Date(captureBefore.getTime() + HOUR)), expected);
   assert.equal(releasedHoldNoClaimMessage({ ...hold, depositStatus: "EXPIRED_UNSECURED" }, new Date(captureBefore.getTime() + HOUR)), expected);

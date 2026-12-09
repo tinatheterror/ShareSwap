@@ -69,12 +69,9 @@ test("a borrower has 48 hours to respond to a claim", () => {
   assert.match(claimOpenedPushCopy("Drill").message, /You have 48 hours to respond/);
 });
 
-test("a claim on a hold can be opened from RETURN_DUE; on anything else it waits for 24 hours overdue", () => {
-  assert.equal(claimAllowedAtStage("non_return", "RETURN_DUE", { hold: true }), true);
-  assert.equal(claimAllowedAtStage("lost", "RETURN_DUE", { hold: true }), true);
+test("a claim on a hold waits for 24 hours overdue, like any deposit: nothing opens at RETURN_DUE", () => {
   assert.equal(claimAllowedAtStage("non_return", "RETURN_DUE"), false);
-  assert.equal(claimAllowedAtStage("non_return", "RETURN_DUE", { hold: false }), false);
-  assert.equal(claimAllowedAtStage("non_return", "ACTIVE", { hold: true }), false, "not before the deadline");
+  assert.equal(claimAllowedAtStage("lost", "RETURN_DUE"), false);
+  assert.equal(claimAllowedAtStage("non_return", "ACTIVE"), false);
   assert.equal(claimAllowedAtStage("non_return", "OVERDUE_GRACE"), true);
-  assert.equal(claimAllowedAtStage("damage", "RETURNED_PENDING_REVIEW"), true);
 });

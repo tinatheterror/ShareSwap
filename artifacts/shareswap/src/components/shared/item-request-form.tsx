@@ -185,6 +185,8 @@ export function ItemRequestForm({
         swapRequestedItemIds: swapRequestedExtraItems?.map((i) => i.id) ?? [],
         deliveryMethod: data.deliveryMethod,
         depositMethod: data.depositMethod,
+        // The acknowledgment belongs to the in-app deposit; an in-person borrow never shows or needs it.
+        replacementValueAcknowledged: data.depositMethod === "in_app" ? data.replacementValueAcknowledged : false,
       });
       if (!res.ok) {
         const errorData = await res.json();
@@ -873,8 +875,9 @@ export function ItemRequestForm({
 
               {/* Non-Return Charge Acknowledgment - Only for BORROW */}
               {requestType === "BORROW" &&
+                form.watch("depositMethod") === "in_app" &&
                 hasValidReplacementValue((item as any).replacementValue) && (
-                  <div className="bg-white border border-gray-200 rounded-lg p-2 space-y-1">
+                  <div className="bg-white border border-gray-200 rounded-lg p-2 space-y-1" data-testid="box-max-charge">
                     <div className="flex items-center gap-2 text-gray-700 font-medium text-sm">
                       Maximum Charge if Item Is Not Returned: $
                       {(item as any).replacementValue}
@@ -1064,6 +1067,7 @@ export function ItemRequestForm({
                     createRequestMutation.isPending ||
                     !!conflictingRange ||
                     (requestType === "BORROW" &&
+                      form.watch("depositMethod") === "in_app" &&
                       hasValidReplacementValue(
                         (item as any).replacementValue,
                       ) &&

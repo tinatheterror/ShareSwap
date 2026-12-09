@@ -263,6 +263,9 @@ export function BorrowRequestSheet({ targetItem, isOpen, onClose, onConfirm }: P
   const depositCalc: DepositCalc = quoted ?? { baseDeposit: 0, discountPercentage: 0, finalDeposit: 0 };
   // The deposit is shown only once the server's numbers have loaded.
   const hasDeposit = hasValidReplacementValue(targetItem.replacementValue) && !!quoted;
+  // The maximum-charge box and its checkbox are for an in-app deposit only: an in-person deposit is settled between the two people and the
+  // platform charges nothing, so there is nothing to acknowledge.
+  const needsMaxChargeAck = hasDeposit && depositMethod === "in_app";
   // A borrow of up to 3 days takes its deposit as a hold (no fee); 4 days or more as a refundable charge with a processing fee. The server decides and charges.
   const ruleDays = borrowRuleDays(startDateObj, endDateObj);
   const depositMode = borrowDepositMode(bands, ruleDays);
@@ -276,7 +279,7 @@ export function BorrowRequestSheet({ targetItem, isOpen, onClose, onConfirm }: P
       Alert.alert("Choose borrow dates", "Select both a start date and a return date.");
       return;
     }
-    if (hasDeposit && !replacementValueAcknowledged) {
+    if (needsMaxChargeAck && !replacementValueAcknowledged) {
       Alert.alert(
         "Confirm the replacement value",
         `Please confirm that you understand the maximum non-return charge of $${targetItem.replacementValue}.`,
@@ -296,7 +299,7 @@ export function BorrowRequestSheet({ targetItem, isOpen, onClose, onConfirm }: P
         startDate: startDateObj ? toApiStr(startDateObj) : "",
         endDate: endDateObj ? toApiStr(endDateObj) : "",
         depositMethod,
-        replacementValueAcknowledged,
+        replacementValueAcknowledged: needsMaxChargeAck ? replacementValueAcknowledged : false,
         message: message.trim(),
       });
     } catch (error) {
@@ -514,8 +517,8 @@ export function BorrowRequestSheet({ targetItem, isOpen, onClose, onConfirm }: P
             )}
           </View>
 
-          {/* ── Non-return charge acknowledgment ── */}
-          {hasDeposit && (
+          {/* ── Non-return charge acknowledgment (in-app deposit only) ── */}
+          {needsMaxChargeAck && (
             <View style={[s.grayCard, { borderColor: colors.border, backgroundColor: colors.background, gap: 0 }]}>
               <Text style={[s.cardTitle, { color: colors.foreground }]}>
                 Maximum Charge if Item Is Not Returned: ${targetItem.replacementValue}

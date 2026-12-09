@@ -399,10 +399,10 @@ test("a borrow request needs the acknowledgment of the maximum charge, enforced 
     replacementValue: 240, valuationSource: "ai", shareCoinsReward: "5", shareCoinPrice: "0", tier: 1,
   } as typeof items.$inferInsert).returning({ id: items.id });
   itemIds.push(item.id);
-  const noAck = await borrower.post(`/api/items/${item.id}/request`, { requestType: "BORROW", startDate: day(10), endDate: day(12), depositMethod: "in_person" });
+  const noAck = await borrower.post(`/api/items/${item.id}/request`, { requestType: "BORROW", startDate: day(10), endDate: day(12), depositMethod: "in_app" });
   assert.equal(noAck.status, 400);
   assert.equal(((await noAck.json()) as any).code, "REPLACEMENT_VALUE_ACK_REQUIRED");
-  const ok = await borrower.post(`/api/items/${item.id}/request`, { requestType: "BORROW", startDate: day(10), endDate: day(12), depositMethod: "in_person", replacementValueAcknowledged: true });
+  const ok = await borrower.post(`/api/items/${item.id}/request`, { requestType: "BORROW", startDate: day(10), endDate: day(12), depositMethod: "in_app", replacementValueAcknowledged: true });
   assert.ok(ok.status < 300, String(ok.status));
   const [request] = await db.select().from(itemRequests).where(eq(itemRequests.itemId, item.id));
   assert.equal(Number(request.maxLiabilityAmount), 240);

@@ -6555,7 +6555,9 @@ Respond with ONLY the category name, nothing else.`
       if (standing?.restrictedAt) {
         return res.status(403).json({ error: "You can't send borrow or rent requests until an unpaid claim amount is resolved. Please contact support.", code: "BORROWING_RESTRICTED" });
       }
-      if (Number(item.replacementValue) > 0) {
+      // An in-person BORROW deposit is settled between the two people: the platform holds and charges nothing, so there is no maximum
+      // charge to acknowledge and no off-session card consent to record. Rentals are always in-app (depositMethodRejection above).
+      if (Number(item.replacementValue) > 0 && !(requestType === "BORROW" && validatedDepositMethod === "in_person")) {
         if (req.body.replacementValueAcknowledged !== true) {
           return res.status(400).json({
             error: "Please confirm the maximum charge if the item is not returned before sending this request.",

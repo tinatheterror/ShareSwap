@@ -67,7 +67,7 @@ async function newItem(replacementValue: number | null = 150) {
   return item.id;
 }
 
-const borrowBody = (extra: Record<string, unknown> = {}) => ({ requestType: "BORROW", startDate: day(10), endDate: day(17), depositMethod: "in_person", ...extra });
+const borrowBody = (extra: Record<string, unknown> = {}) => ({ requestType: "BORROW", startDate: day(10), endDate: day(17), depositMethod: "in_app", ...extra });
 const rentBody = (extra: Record<string, unknown> = {}) => ({ requestType: "RENT", startDate: day(10), endDate: day(17), depositMethod: "in_app", ...extra });
 
 async function requestRow(id: number) {
@@ -118,12 +118,33 @@ after(async () => {
   }
 });
 
-test("a borrow request without the acknowledgment is refused by the server, and nothing is created", async () => {
+test("an in-app borrow request without the acknowledgment is refused by the server, and nothing is created", async () => {
   const itemId = await newItem();
   for (const missing of [{}, { replacementValueAcknowledged: false }, { replacementValueAcknowledged: "true" }]) {
     const response = await borrower.post(`/api/items/${itemId}/request`, borrowBody(missing));
     assert.equal(response.status, 400, response.text.slice(0, 200));
     assert.equal(response.json.code, "REPLACEMENT_VALUE_ACK_REQUIRED");
+  }
+  assert.equal((await db.select().from(itemRequests).where(eq(itemRequests.itemId, itemId))).length, 0);
+});
+
+test("an in-person borrow needs no acknowledgment: it is created, and records no maximum charge and no off-session consent", async () => {
+  const itemId = await newItem(150);
+  const response = await borrower.post(`/api/items/${itemId}/request`, borrowBody({ depositMethod: "in_person" }));
+  assert.equal(response.status, 201, response.text.slice(0, 300));
+  const row = await requestRow(response.json.id);
+  assert.equal(row.depositMethod, "in_person");
+  assert.equal(row.maxLiabilityAmount, null);
+  assert.equal(row.replacementValueAcknowledgedAt, null);
+  assert.equal(row.offSessionConsentAt, null);
+});
+
+test("a rental can never be an in-person deposit, acknowledged or not", async () => {
+  const itemId = await newItem();
+  for (const extra of [{}, { replacementValueAcknowledged: true }]) {
+    const response = await borrower.post(`/api/items/${itemId}/request`, rentBody({ depositMethod: "in_person", ...extra }));
+    assert.equal(response.status, 400, response.text.slice(0, 200));
+    assert.equal(response.json.code, "RENT_REQUIRES_IN_APP_DEPOSIT");
   }
   assert.equal((await db.select().from(itemRequests).where(eq(itemRequests.itemId, itemId))).length, 0);
 });

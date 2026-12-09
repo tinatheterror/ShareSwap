@@ -39,7 +39,7 @@ import {
   getDiscountLabel,
   processingFee as processingFeeFor,
 } from "@/lib/rental-calculator";
-import { borrowDepositMode, borrowRuleDays, usePricingBands } from "@/lib/pricing-bands";
+import { usePricingBands } from "@/lib/pricing-bands";
 import { useRouter } from "expo-router";
 
 const PRIMARY_GREEN = "#16a34a";
@@ -109,7 +109,7 @@ export function PayRentalSheet({
   const [noSavedCard, setNoSavedCard] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Only the fallback uses this: a rental the sheet showed as a hold whose card's authorization window turned out too short. The borrower has
-  // not yet seen a charge, so the charge needs its own explicit confirmation. (A rental of 5+ days shows the charge up front and pays directly.)
+  // not yet seen a charge, so the charge needs its own explicit confirmation. (A rental shows the charge up front and pays directly.)
   const [refundableConsent, setRefundableConsent] = useState<{ message: string; endpoint: string; amount: number; processingFee: number } | null>(null);
 
   // ── Rental pricing ────────────────────────────────────────────────────────────
@@ -137,8 +137,8 @@ export function PayRentalSheet({
   const depositAmount = depositBase ?? 0;
   // The fee on what is actually charged: with the deposit held, the rental alone. If the deposit has to be charged instead, the refundable-payment
   // screen shows the server's higher fee (rental plus deposit) before anything is charged.
-  // The same 5-day rule as borrows: 4 days or fewer holds the deposit; 5 days or more charges it (refundably), with the rental and the fee in ONE payment.
-  const isCharge = borrowDepositMode(bands, borrowRuleDays(startDate, endDate)) === "refundable_charge";
+  // EVERY rental, of any length, charges the deposit (refundably), with the rental and the fee in ONE payment. Only borrows of 3 days or less are held.
+  const isCharge = true;
   const processingFee = (isCharge ? processingFeeFor(bands, rentalPrice + depositAmount) : processingFeeFor(bands, rentalPrice)) ?? 0;
   const dailyRate = days > 0 ? rentalSubtotal / days : 0;
   // A held deposit is not charged, so it is not part of what is charged today; a charged deposit is.

@@ -263,7 +263,7 @@ export function BorrowRequestSheet({ targetItem, isOpen, onClose, onConfirm }: P
   const depositCalc: DepositCalc = quoted ?? { baseDeposit: 0, discountPercentage: 0, finalDeposit: 0 };
   // The deposit is shown only once the server's numbers have loaded.
   const hasDeposit = hasValidReplacementValue(targetItem.replacementValue) && !!quoted;
-  // A borrow of up to 4 days takes its deposit as a hold (no fee); 5 days or more as a refundable charge with a processing fee. The server decides and charges.
+  // A borrow of up to 3 days takes its deposit as a hold (no fee); 4 days or more as a refundable charge with a processing fee. The server decides and charges.
   const ruleDays = borrowRuleDays(startDateObj, endDateObj);
   const depositMode = borrowDepositMode(bands, ruleDays);
   const processingFee = borrowDepositFee(bands, depositCalc.finalDeposit, ruleDays);

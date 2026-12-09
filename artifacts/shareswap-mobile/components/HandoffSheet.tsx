@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import { OWNER_CODE_WAITING_FOR_HOLD } from "@/lib/depositCopy";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -70,7 +71,7 @@ export function HandoffSheet({
   const [pinDigits, setPinDigits] = useState(["", "", "", ""]);
   const [borrowerView, setBorrowerView] = useState<BorrowerView>("pin");
   const [attemptsRemaining, setAttemptsRemaining] = useState<number | null>(null);
-  const [ownerPin, setOwnerPin] = useState<{ pin: string | null; pinUsed: boolean; expired: boolean } | null>(null);
+  const [ownerPin, setOwnerPin] = useState<{ pin: string | null; pinUsed: boolean; expired: boolean; waitingForDeposit?: boolean; message?: string } | null>(null);
   const [ownerPinLoading, setOwnerPinLoading] = useState(false);
   const [ownerPinError, setOwnerPinError] = useState<string | null>(null);
   const [info, setInfo] = useState<HandoffInfo | null>(null);
@@ -223,6 +224,8 @@ export function HandoffSheet({
                 <Text style={ss.ownerCodeLabel}>HANDOFF CODE</Text>
                 <Text style={ss.ownerCode}>{ownerPin.pin}</Text>
               </>
+            ) : ownerPin?.waitingForDeposit ? (
+              <Text testID="handoff-code-waiting-for-deposit" style={{ color: "#92400e", fontSize: 13, textAlign: "center" }}>{ownerPin.message || OWNER_CODE_WAITING_FOR_HOLD}</Text>
             ) : ownerPin?.pinUsed ? (
               <Text style={{ color: "#047857", fontSize: 13, textAlign: "center" }}>This handoff code has already been used.</Text>
             ) : ownerPin?.expired ? (

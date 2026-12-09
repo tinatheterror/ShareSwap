@@ -419,7 +419,7 @@ export default function FAQPage() {
                       Platform Fees
                     </p>
                     <p className="text-xs text-gray-500">
-                      No platform fee on rentals until June 1, 2027. After that, rentals have a 5% platform fee (4% with Pro), taken from the owner's earnings; the renter pays the listed price. A deposit hold (a borrow or rental of 4 days or fewer) has no processing fee of its own. A refundable deposit (a borrow or rental of 5 days or more) and every rental show a processing fee before you pay.
+                      No platform fee on rentals until June 1, 2027. After that, rentals have a 5% platform fee (4% with Pro), taken from the owner's earnings; the renter pays the listed price. A deposit hold (a borrow of 3 days or less) has no processing fee of its own. A refundable deposit (a borrow of 4 days or more) and every rental show a processing fee before you pay.
                     </p>
                   </div>
                   <div>
@@ -958,8 +958,8 @@ export default function FAQPage() {
                 <AccordionContent className="text-gray-600">
                   No. An overdue return alone never settles a security deposit.
                   The owner must report the issue and open a claim for ShareSwap
-                  to review. The borrower can respond, and no amount is settled
-                  unless the claim is reviewed and approved.
+                  to review. The borrower has 48 hours to respond, and no amount
+                  is settled unless the claim is reviewed and approved.
                 </AccordionContent>
               </AccordionItem>
               <AccordionItem value="reporting-2">
@@ -1144,11 +1144,18 @@ export default function FAQPage() {
                     may show the amount as pending or temporarily unavailable.
                   </p>
                   <p>
-                    The hold covers your scheduled return date plus one extra
-                    day for return processing. After the item is returned
+                    The hold covers your scheduled return date plus two extra days (one for return processing, one for the owner to open a claim). After the item is returned
                     normally, the hold is released. If a claim is opened, the
                     deposit may be charged while the claim is reviewed, and
                     refunded if you're not responsible.
+                  </p>
+                  <p className="text-sm" data-testid="text-faq-hold-timing">
+                    For a borrow of 3 days or less, you pay the deposit hold
+                    from 12:00 AM (Vancouver time) on the day before the borrow
+                    starts, not earlier, and the owner's handoff code is not
+                    shown until the hold is placed. The owner can open a claim
+                    until 24 hours before the hold expires; after that the hold
+                    is released and the owner is no longer covered by it.
                   </p>
                   <p className="text-sm italic text-gray-500">
                     <span className="font-medium">
@@ -1157,7 +1164,7 @@ export default function FAQPage() {
                     — it's not charged unless a claim is opened.
                   </p>
                 <p className="text-sm mt-2" data-testid="text-faq-five-day-rule-borrow">
-                    The same 5-day rule applies to borrows and rentals: for 4 days or fewer the deposit is a hold, not a charge; for 5 days or more it is a refundable charge, taken in the same payment as the rental and the processing fee for a rental, and refunded after a safe return unless a claim is opened. You see which one applies, with the amounts, before you pay.
+                    Borrows of 3 days or less use a deposit hold, not a charge. Borrows of 4 days or more, and every rental, use a refundable charge, taken in the same payment as the rental and its processing fee for a rental, and refunded after a safe return unless a claim is opened. You see which one applies, with the amounts, before you pay.
                   </p>
                   </AccordionContent>
               </AccordionItem>
@@ -1220,10 +1227,11 @@ export default function FAQPage() {
                   <p>
                     A security deposit is a{" "}
                     <span className="font-semibold">
-                      deposit hold during a rental
+                      refundable charge
                     </span>{" "}
-                    to protect the owner. When the item is returned normally,
-                    the hold is released and you were not charged.
+                    taken in the same payment as your rental, to protect the
+                    owner. When the item is returned normally, it is refunded
+                    in full (the processing fee is not part of it).
                   </p>
                   <p className="text-sm">
                     The starting deposit comes from the item's replacement value
@@ -1231,12 +1239,13 @@ export default function FAQPage() {
                     up to you.
                   </p>
                   <p className="text-sm italic text-gray-500">
-                    For 4 days or fewer, deposits are a hold, not a charge. Your
-                    card may show the amount as pending. Not charged unless a
-                    claim is opened.
+                    A rental's deposit is always a refundable charge, whatever
+                    the length. Only a borrow of 3 days or less uses a hold:
+                    your card may show the amount as pending, and it is not
+                    charged unless a claim is opened.
                   </p>
                   <p className="text-sm" data-testid="text-faq-five-day-rule-rental">
-                    The same 5-day rule applies to borrows and rentals: for 4 days or fewer the deposit is a hold, not a charge; for 5 days or more it is a refundable charge, taken in the same payment as the rental and the processing fee for a rental, and refunded after a safe return unless a claim is opened. You see which one applies, with the amounts, before you pay.
+                    Borrows of 3 days or less use a deposit hold, not a charge. Borrows of 4 days or more, and every rental, use a refundable charge, taken in the same payment as the rental and its processing fee for a rental, and refunded after a safe return unless a claim is opened. You see which one applies, with the amounts, before you pay.
                   </p>
                 </AccordionContent>
               </AccordionItem>
@@ -1260,8 +1269,8 @@ export default function FAQPage() {
                 <AccordionContent className="text-gray-600 space-y-3">
                   <p>The processing fee covers card processing and payment handling.</p>
                   <p>
-                    It applies to rentals, and to borrows of 5 days or more, where the deposit is charged to your card and refunded after the
-                    return. Borrows of 4 days or fewer use a hold, so they have no processing fee.
+                    It applies to every rental, and to borrows of 4 days or more, where the deposit is charged to your card and refunded after the
+                    return. Borrows of 3 days or less use a hold, so they have no processing fee.
                   </p>
                   <p>It is based on the total charged, and you always see the exact amount before you pay.</p>
                   <p>
@@ -1732,10 +1741,10 @@ export default function FAQPage() {
                     <p className="font-medium text-gray-700">How it works:</p>
                     <ul className="list-disc list-inside space-y-1 text-sm">
                       <li>
-                        Renter pays the rental fee upfront; the security deposit is a hold for 4 days or fewer, and a refundable charge for 5 days or more
+                        Renter pays the rental fee upfront; the security deposit is a refundable charge, taken in the same payment as the rental
                       </li>
                       <li>
-                        The rental payment is held until the rental is complete; the deposit hold is released (or the refundable deposit refunded) after a normal return
+                        The rental payment is held until the rental is complete; the refundable deposit is refunded after a normal return
                       </li>
                       <li>
                         After the item is safely returned and confirmed, your

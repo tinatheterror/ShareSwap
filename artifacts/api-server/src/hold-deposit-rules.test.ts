@@ -1,0 +1,251 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { inArray } from "drizzle-orm";
+import { db, itemRequests, items, notifications, pool, requestLifecycleEvents, users } from "@workspace/db";
+import { hashPassword } from "./auth.js";
+import { Client, startApp } from "./auth-test-client.js";
+import { sendDepositOpenNotifications } from "./deposit-open-reminders.js";
+import { depositOpensAt, DEPOSIT_NOT_OPEN_CODE } from "./deposit-timing.js";
+import { formatClaimDeadline } from "./hold-claim-deadline.js";
+import { addCalendarDays, calendarDayInZone, timezoneForRequest } from "./request-dates.js";
+
+// Borrows of 3 days or less take their deposit as a HOLD, paid from 12:00 AM (platform zone) the day before the start. These tests drive the
+// routes and the sweep that depend on it. None of them reaches Stripe: every call here is refused or answered before a card is touched.
+
+const unique = `hold-deposit-rules-${Date.now()}`;
+const PASSWORD = "HoldDeposit!42";
+const DAY = 24 * 3_600_000;
+const zone = timezoneForRequest();
+const dayFrom = (offset: number) => addCalendarDays(calendarDayInZone(new Date(), zone), offset);
+const asDate = (ymd: string) => new Date(`${ymd}T00:00:00.000Z`);
+
+let ownerId: number, borrowerId: number;
+let server: Awaited<ReturnType<typeof startApp>>;
+let owner: Client, borrower: Client;
+const itemIds: number[] = [];
+const requestIds: number[] = [];
+
+async function seed(fields: Partial<typeof itemRequests.$inferInsert> & { startOffset: number; days: number }) {
+  const { startOffset, days, ...rest } = fields;
+  const [item] = await db.insert(items).values({
+    ownerId, name: `${unique}-item-${itemIds.length}`, description: "hold rules", conditionRating: 4, photos: [], isAvailable: true,
+    isLendable: true, replacementValue: 100, shareCoinsReward: "0", shareCoinPrice: "0",
+  }).returning({ id: items.id });
+  itemIds.push(item.id);
+  const [request] = await db.insert(itemRequests).values({
+    itemId: item.id, requesterId: borrowerId, requestType: "BORROW", status: "ACCEPTED", depositMethod: "in_app",
+    acceptedAt: new Date(Date.now() - 3 * DAY), startDate: asDate(dayFrom(startOffset)), endDate: asDate(dayFrom(startOffset + days - 1)),
+    handoffPin: "4821", pinExpiresAt: new Date(Date.now() + 5 * DAY),
+    ...rest,
+  } as typeof itemRequests.$inferInsert).returning({ id: itemRequests.id, itemId: itemRequests.itemId });
+  requestIds.push(request.id);
+  return { id: request.id, itemId: request.itemId!, name: `${unique}-item-${itemIds.length - 1}` };
+}
+
+before(async () => {
+  const password = await hashPassword(PASSWORD);
+  const created = await db.insert(users).values(
+    ["owner", "borrower"].map((name) => ({ username: `${unique}-${name}`, password, emailVerified: true })),
+  ).returning();
+  [ownerId, borrowerId] = created.map((u) => u.id);
+  server = await startApp();
+  const sign = async (u: (typeof created)[number]) => {
+    const c = new Client(server.baseUrl);
+    assert.equal((await c.post("/api/login", { username: u.username, password: PASSWORD })).status, 200);
+    await c.fetchCsrfToken();
+    return c;
+  };
+  owner = await sign(created[0]);
+  borrower = await sign(created[1]);
+});
+
+after(async () => {
+  try {
+    const users_ = [ownerId, borrowerId];
+    await db.delete(notifications).where(inArray(notifications.userId, users_));
+    if (requestIds.length) {
+      await db.delete(requestLifecycleEvents).where(inArray(requestLifecycleEvents.requestId, requestIds));
+      await db.delete(itemRequests).where(inArray(itemRequests.id, requestIds));
+    }
+    if (itemIds.length) await db.delete(items).where(inArray(items.id, itemIds));
+    await db.delete(users).where(inArray(users.id, users_));
+  } finally {
+    await server.close();
+    await pool.end();
+  }
+});
+
+// ── the owner's handoff code stays hidden until the hold is placed ───────────────────────────────
+
+test("the owner's code is hidden for a borrow of 3 days or less until its deposit hold is placed", async () => {
+  const hold = await seed({ startOffset: 1, days: 3 });
+  const res = await owner.get(`/api/requests/${hold.id}/handoff-pin`);
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { pin: string | null; waitingForDeposit?: boolean; message?: string };
+  assert.equal(body.pin, null);
+  assert.equal(body.waitingForDeposit, true);
+  assert.equal(body.message, "Code will be available once the borrower authorizes the deposit hold.");
+});
+
+test("the owner sees the code once the hold is placed (DEPOSIT_CONFIRMED)", async () => {
+  const placed = await seed({ startOffset: 1, days: 2, status: "DEPOSIT_CONFIRMED", depositMode: "authorization", depositStatus: "authorized" });
+  const body = (await (await owner.get(`/api/requests/${placed.id}/handoff-pin`)).json()) as { pin: string | null; waitingForDeposit?: boolean };
+  assert.equal(body.pin, "4821");
+  assert.equal(body.waitingForDeposit, undefined);
+});
+
+test("a charged borrow (4 days or more) and a rental keep showing the owner the code", async () => {
+  const charged = await seed({ startOffset: 1, days: 4 });
+  const rental = await seed({ startOffset: 1, days: 2, requestType: "RENT" });
+  for (const r of [charged, rental]) {
+    const body = (await (await owner.get(`/api/requests/${r.id}/handoff-pin`)).json()) as { pin: string | null };
+    assert.equal(body.pin, "4821", `request ${r.id}`);
+  }
+});
+
+// ── the Pay deposit button opens the day before the start ────────────────────────────────────────
+
+test("a hold's deposit cannot be placed before 12:00 AM the day before the start, and the list says when it opens", async () => {
+  const early = await seed({ startOffset: 5, days: 2 });
+  const res = await borrower.post("/api/stripe/create-deposit-hold", { requestId: early.id });
+  assert.equal(res.status, 409);
+  const body = (await res.json()) as { code: string; error: string; opensAt: string };
+  assert.equal(body.code, DEPOSIT_NOT_OPEN_CODE);
+  const expected = depositOpensAt(asDate(dayFrom(5)))!;
+  assert.equal(body.opensAt, expected.toISOString());
+  assert.match(body.error, /the day before the borrow starts/);
+
+  const list = (await (await borrower.get("/api/requests")).json()) as Array<{ id: number; depositOpensAt: string | null; depositNotYetOpen: boolean }>;
+  const row = list.find((r) => r.id === early.id)!;
+  assert.equal(row.depositOpensAt, expected.toISOString());
+  assert.equal(row.depositNotYetOpen, true);
+});
+
+test("the list shows no opening time for a charged borrow, and an open button for a hold starting tomorrow", async () => {
+  const charged = await seed({ startOffset: 5, days: 4 });
+  const tomorrow = await seed({ startOffset: 1, days: 2 });
+  const list = (await (await borrower.get("/api/requests")).json()) as Array<{ id: number; depositOpensAt: string | null; depositNotYetOpen: boolean }>;
+  const c = list.find((r) => r.id === charged.id)!;
+  assert.equal(c.depositOpensAt, null);
+  assert.equal(c.depositNotYetOpen, false);
+  const t = list.find((r) => r.id === tomorrow.id)!;
+  assert.ok(t.depositOpensAt, "a hold has an opening time");
+  assert.equal(t.depositNotYetOpen, false, "tomorrow's borrow opened at 12:00 AM today");
+});
+
+// ── claims on a hold ─────────────────────────────────────────────────────────────────────────────
+
+async function holdOnRequest(fields: Partial<typeof itemRequests.$inferInsert> & { startOffset: number; days: number }) {
+  return seed({
+    status: "IN_PROGRESS", depositMode: "authorization", depositStatus: "authorized", depositPaymentIntentId: "pi_test_not_real",
+    ...fields,
+  });
+}
+const claim = (id: number, claimType = "non_return") =>
+  owner.post(`/api/requests/${id}/claims`, { claimType, reason: "not returned", requestedAmount: 10, evidence: ["a photo"] });
+
+test("a claim cannot be opened on a hold in the last 24 hours before it expires, with a clear message", async () => {
+  // Expires in 12 hours: the claim deadline (24 hours before) passed 12 hours ago.
+  const late = await holdOnRequest({ startOffset: -3, days: 2, depositAuthorizationExpiresAt: new Date(Date.now() + 12 * 3_600_000) });
+  const res = await claim(late.id);
+  assert.equal(res.status, 409);
+  const { error } = (await res.json()) as { error: string };
+  assert.match(error, /deadline to open a claim on this deposit hold passed on /);
+  assert.match(error, /released and can no longer be charged/);
+});
+
+test("on a hold before its deadline the stage rules are the hold's: a non-return claim waits for the return deadline", async () => {
+  const early = await holdOnRequest({ startOffset: -1, days: 5, depositAuthorizationExpiresAt: new Date(Date.now() + 6 * DAY) });
+  const res = await claim(early.id);
+  assert.equal(res.status, 409);
+  assert.equal(((await res.json()) as { error: string }).error, "Non-return claims open once the return deadline has passed");
+});
+
+test("a charged deposit keeps the 24-hours-overdue rule and has no claim deadline", async () => {
+  const charged = await seed({
+    startOffset: -1, days: 5, status: "IN_PROGRESS", depositMode: "refundable_charge", depositStatus: "SECURED_REFUNDABLE",
+    depositPaymentIntentId: "pi_test_not_real", depositAuthorizationExpiresAt: new Date(Date.now() + 12 * 3_600_000),
+  });
+  const res = await claim(charged.id);
+  assert.equal(res.status, 409);
+  assert.equal(((await res.json()) as { error: string }).error, "Non-return claims require the item to be at least 24 hours overdue");
+});
+
+// ── the "You can now pay the deposit" notification ───────────────────────────────────────────────
+
+const noPush = () => {
+  const sent: Array<{ userId: number; title: string; body: string }> = [];
+  const push = (async (userId: number, payload: { title: string; body: string }) => { sent.push({ userId, ...payload }); }) as never;
+  return { sent, push };
+};
+const notified = async (requestId: number) =>
+  (await db.select().from(notifications)).filter((n) => n.requestId === requestId && n.type === "deposit_open");
+
+test("the borrower is told once, when the button opens: 'You can now pay the deposit for <item>.'", async () => {
+  const r = await seed({ startOffset: 1, days: 2 });
+  const { sent, push } = noPush();
+  assert.equal(await sendDepositOpenNotifications(new Date(), { onlyRequestIds: [r.id], push }), 1);
+  assert.equal(await sendDepositOpenNotifications(new Date(), { onlyRequestIds: [r.id], push }), 0, "claimed once");
+  const rows = await notified(r.id);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].userId, borrowerId);
+  assert.equal(rows[0].message, `You can now pay the deposit for ${r.name}.`);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].userId, borrowerId);
+  assert.equal(sent[0].body, `You can now pay the deposit for ${r.name}.`);
+  assert.equal((await db.select().from(notifications)).filter((n) => n.requestId === r.id && n.userId === ownerId).length, 0, "the owner is not told");
+});
+
+test("nobody is told before it opens, after it was already open at acceptance, once paid, or for a charged deposit", async () => {
+  const notYet = await seed({ startOffset: 5, days: 2 });
+  const openAtAcceptance = await seed({ startOffset: 1, days: 2, acceptedAt: new Date() });
+  const paid = await seed({ startOffset: 1, days: 2, depositPaymentIntentId: "pi_test_not_real" });
+  const charged = await seed({ startOffset: 1, days: 4 });
+  const ids = [notYet.id, openAtAcceptance.id, paid.id, charged.id];
+  const { sent, push } = noPush();
+  assert.equal(await sendDepositOpenNotifications(new Date(), { onlyRequestIds: ids, push }), 0);
+  assert.equal(sent.length, 0);
+  for (const id of ids) assert.equal((await notified(id)).length, 0);
+});
+
+// ── the owner's overdue notifications on a hold ─────────────────────────────────────────────────
+
+const ownerNotice = async (requestId: number, type: string) =>
+  (await db.select().from(notifications)).filter((n) => n.requestId === requestId && n.userId === ownerId && n.type === type);
+
+test("24 hours late on a hold: the owner is told by when a claim can be opened and what the deposit covers", async () => {
+  const captureBefore = new Date(Date.now() + 5 * DAY);
+  const r = await holdOnRequest({ startOffset: -3, days: 2, trustDepositAmount: "50.00", depositAuthorizationExpiresAt: captureBefore });
+  assert.equal((await borrower.post("/api/notifications/check-return-reminders")).status, 200);
+  const [notice] = await ownerNotice(r.id, "return_stage_overdue_grace_owner");
+  assert.ok(notice, "the stage notification was sent");
+  const by = formatClaimDeadline(new Date(captureBefore.getTime() - 24 * 3_600_000));
+  assert.equal(
+    notice.message,
+    `"${r.name}" hasn't been returned. Open a claim by ${by} to be covered by the $50 deposit. After that, the deposit is released and you won't be covered.`,
+  );
+});
+
+test("24 hours late on a charged deposit keeps the existing wording", async () => {
+  const r = await seed({
+    startOffset: -3, days: 2, status: "IN_PROGRESS", depositMode: "refundable_charge", depositStatus: "SECURED_REFUNDABLE", depositPaymentIntentId: "pi_test_not_real",
+  });
+  assert.equal((await borrower.post("/api/notifications/check-return-reminders")).status, 200);
+  const [notice] = await ownerNotice(r.id, "return_stage_overdue_grace_owner");
+  assert.equal(notice.message, `"${r.name}" has not yet been returned. You may now open a non-return claim.`);
+});
+
+test("8 days late on a hold: the daily reminder adds the claim deadline, or says the deposit has been released", async () => {
+  const captureBefore = new Date(Date.now() + 2 * DAY);
+  const active = await holdOnRequest({ startOffset: -9, days: 2, depositAuthorizationExpiresAt: captureBefore });
+  const lapsed = await holdOnRequest({ startOffset: -9, days: 2, depositStatus: "EXPIRED_UNSECURED", depositAuthorizationExpiresAt: new Date(Date.now() - DAY) });
+  assert.equal((await borrower.post("/api/notifications/check-return-reminders")).status, 200);
+  const by = formatClaimDeadline(new Date(captureBefore.getTime() - 24 * 3_600_000));
+  const [open] = await ownerNotice(active.id, "return_reminder_overdue_restricted");
+  assert.match(open.message, /days overdue with .*Please arrange its return\. Open a claim by /);
+  assert.ok(open.message.endsWith(`Open a claim by ${by} to be covered.`), open.message);
+  const [released] = await ownerNotice(lapsed.id, "return_reminder_overdue_restricted");
+  assert.ok(released.message.endsWith("Please arrange its return. The deposit has been released."), released.message);
+  const stage = await ownerNotice(lapsed.id, "return_stage_seriously_overdue_owner");
+  if (stage.length) assert.ok(stage[0].message.endsWith("The deposit has been released."), stage[0].message);
+});

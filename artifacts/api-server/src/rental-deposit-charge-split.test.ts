@@ -36,6 +36,11 @@ import { users, items, itemRequests, rentalPayouts, messages } from "@workspace/
 import { eq } from "drizzle-orm";
 import { createRentalPaymentHold, confirmRentalDeposit, confirmRefundableDeposit } from "./routes/routes.js";
 
+// A rental's deposit is ALWAYS a refundable charge now, so createRentalPaymentHold answers with the charge consent for every rental. These tests
+// are about the older hold mechanics (manual-capture hold, retries, release when the rental charge fails), which the function still has behind
+// depositMode "authorization"; they ask for it explicitly. The tests that check the charge rule call createRentalPaymentHold directly.
+const holdRental = (args: Parameters<typeof createRentalPaymentHold>[0]) => createRentalPaymentHold({ depositMode: "authorization", ...args });
+
 // ── Fake Stripe client ──────────────────────────────────────────────────────────
 //
 // Mimics just enough of the real Stripe Node SDK surface (customers.create,
@@ -290,7 +295,7 @@ test("createRentalPaymentHold creates a manual-capture PaymentIntent for the dep
   try {
     const fakeStripe = createFakeStripe();
 
-    const result = await createRentalPaymentHold({
+    const result = await holdRental({
       requestId,
       userId: renterId,
       confirmIfSaved: true,
@@ -335,7 +340,7 @@ test("a verified hold deadline shorter than the protection period still requires
       // so use a deadline that is clearly shorter than that.
       captureBefore: Math.floor(Date.now() / 1000) + 60 * 60,
     });
-    const result = await createRentalPaymentHold({
+    const result = await holdRental({
       requestId, userId: renterId, confirmIfSaved: true, stripeClient: fakeStripe as any,
     });
     assert.equal(result.status, 409);
@@ -359,8 +364,8 @@ test("retrying a valid rental authorization reuses the same hold", async () => {
   try {
     const fakeStripe = createFakeStripe();
     const args = { requestId, userId: renterId, confirmIfSaved: true, stripeClient: fakeStripe as any };
-    const first = await createRentalPaymentHold(args);
-    const retry = await createRentalPaymentHold(args);
+    const first = await holdRental(args);
+    const retry = await holdRental(args);
     assert.equal(first.status, 200);
     assert.equal(retry.status, 200);
     assert.equal(retry.body.paymentIntentId, first.body.paymentIntentId);
@@ -376,10 +381,10 @@ test("an indeterminate rental hold lookup never advances the attempt or authoriz
   try {
     const fakeStripe = createFakeStripe();
     const args = { requestId, userId: renterId, confirmIfSaved: true, stripeClient: fakeStripe as any };
-    const first = await createRentalPaymentHold(args);
+    const first = await holdRental(args);
     assert.equal(first.status, 200);
     fakeStripe.paymentIntents.retrieve = async () => { throw new Error("Stripe read timed out"); };
-    await assert.rejects(createRentalPaymentHold(args), /read timed out/);
+    await assert.rejects(holdRental(args), /read timed out/);
     assert.equal(fakeStripe.calls.paymentIntentsCreate.length, 1);
     assert.deepEqual(fakeStripe.calls.paymentIntentsCancel, []);
     const [requestAfter] = await db.select().from(itemRequests).where(eq(itemRequests.id, requestId));
@@ -394,7 +399,7 @@ test("an expanded Charge with no verifiable deadline still fails safely without 
   const { requestId, renterId } = await makeAcceptedRequest();
   try {
     const fakeStripe = createFakeStripe({ captureBefore: null });
-    const result = await createRentalPaymentHold({
+    const result = await holdRental({
       requestId, userId: renterId, confirmIfSaved: true, stripeClient: fakeStripe as any,
     });
     assert.equal(result.status, 409);
@@ -421,7 +426,7 @@ test("long rentals still require consent before creating any Stripe authorizatio
     });
     assert.equal(result.status, 409);
     assert.equal(result.body.consentRequired, true);
-    // A rental of 5 days or more takes the borrow rule: the deposit is charged, decided by the dates alone.
+    // A rental's deposit is charged, decided before any card is touched.
     assert.equal(result.body.selectionReason, "rental_exceeds_hold_length");
     assert.equal(result.body.consentMessage, "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.");
     assert.deepEqual(fakeStripe.calls.paymentIntentsCreate, []);
@@ -431,24 +436,21 @@ test("long rentals still require consent before creating any Stripe authorizatio
   }
 });
 
-test("the 5-day rule decides a rental's deposit from its dates: 4 days is a hold, 5 days is a charge with consent, before any card is touched", async () => {
+test("every rental is a charge with consent, whatever its length (1 to 8 days), before any card is touched", async () => {
   const DAY = 24 * 60 * 60 * 1000;
-  for (const [inclusiveDays, expectConsent] of [[4, false], [5, true]] as const) {
+  for (const inclusiveDays of [1, 2, 3, 4, 5, 8]) {
     const { requestId, renterId } = await makeAcceptedRequest();
     try {
       const start = new Date(Date.now() + 60 * 60 * 1000);
       await db.update(itemRequests).set({ startDate: start, endDate: new Date(start.getTime() + (inclusiveDays - 1) * DAY) }).where(eq(itemRequests.id, requestId));
       const fakeStripe = createFakeStripe();
       const result = await createRentalPaymentHold({ requestId, userId: renterId, confirmIfSaved: true, stripeClient: fakeStripe as any });
-      if (expectConsent) {
-        assert.equal(result.status, 409, `${inclusiveDays} days`);
-        assert.equal(result.body.selectionReason, "rental_exceeds_hold_length");
-        assert.equal(result.body.depositMode, "refundable_charge");
-        assert.deepEqual(fakeStripe.calls.paymentIntentsCreate, [], "no card is touched");
-      } else {
-        assert.equal(result.status, 200, `${inclusiveDays} days`);
-        assert.equal(fakeStripe.calls.paymentIntentsCreate.length, 1, "the hold is created");
-      }
+      assert.equal(result.status, 409, `${inclusiveDays} days`);
+      assert.equal(result.body.selectionReason, "rental_exceeds_hold_length");
+      assert.equal(result.body.depositMode, "refundable_charge");
+      assert.equal(result.body.consentMessage, "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.");
+      assert.ok(result.body.processingFee > 0, "the fee, on rental + deposit, is the server's and is shown before anything is charged");
+      assert.deepEqual(fakeStripe.calls.paymentIntentsCreate, [], "no card is touched");
     } finally {
       await cleanupRequest(requestId, renterId);
     }
@@ -462,7 +464,7 @@ test("confirmRentalDeposit charges rentalAmount + processingFee as a SEPARATE au
   try {
     const fakeStripe = createFakeStripe();
 
-    const holdResult = await createRentalPaymentHold({
+    const holdResult = await holdRental({
       requestId,
       userId: renterId,
       confirmIfSaved: true,
@@ -531,7 +533,7 @@ test("if the rental+fee charge fails, the deposit hold is released and the reque
       },
     });
 
-    const holdResult = await createRentalPaymentHold({
+    const holdResult = await holdRental({
       requestId,
       userId: renterId,
       confirmIfSaved: true,
@@ -578,7 +580,7 @@ test("after confirmRentalDeposit succeeds, the deposit hold is still an uncaptur
   try {
     const fakeStripe = createFakeStripe();
 
-    const holdResult = await createRentalPaymentHold({
+    const holdResult = await holdRental({
       requestId,
       userId: renterId,
       confirmIfSaved: true,
@@ -617,7 +619,7 @@ test("a held deposit: the fee is on the rental alone, charged once with the rent
   const { requestId, renterId } = await makeAcceptedRequest();
   try {
     const fakeStripe = createFakeStripe();
-    const hold = await createRentalPaymentHold({ requestId, userId: renterId, confirmIfSaved: true, stripeClient: fakeStripe as any });
+    const hold = await holdRental({ requestId, userId: renterId, confirmIfSaved: true, stripeClient: fakeStripe as any });
     assert.equal(hold.status, 200);
     const holdParams = fakeStripe.calls.paymentIntentsCreate[0].params;
     assert.equal(holdParams.amount, 5000, "the hold is the deposit only");
@@ -642,7 +644,7 @@ test("the platform fee on a rental (platform-fee.ts) is taken from the owner's e
     try {
       await db.update(users).set({ subscriptionTier: tier }).where(eq(users.id, renterId));
       const fakeStripe = createFakeStripe();
-      const hold = await createRentalPaymentHold({ requestId, userId: renterId, confirmIfSaved: true, stripeClient: fakeStripe as any });
+      const hold = await holdRental({ requestId, userId: renterId, confirmIfSaved: true, stripeClient: fakeStripe as any });
       assert.equal(hold.status, 200);
       const confirmed = await confirmRentalDeposit({ requestId, userId: renterId, paymentIntentId: hold.body.paymentIntentId, stripeClient: fakeStripe as any });
       assert.equal(confirmed.status, 200);

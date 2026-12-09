@@ -186,7 +186,7 @@ const FAQS: { section: string; items: Faq[] }[] = [
   {
     section: "Reporting issues",
     items: [
-      { q: "Does an overdue return automatically settle the security deposit?", blocks: [{ t: "p", text: "No. An overdue return alone never settles a security deposit. The owner must report the issue and open a claim for ShareSwap to review. The borrower can respond, and no amount is settled unless the claim is reviewed and approved." }] },
+      { q: "Does an overdue return automatically settle the security deposit?", blocks: [{ t: "p", text: "No. An overdue return alone never settles a security deposit. The owner must report the issue and open a claim for ShareSwap to review. The borrower has 48 hours to respond, and no amount is settled unless the claim is reviewed and approved." }] },
       { q: "What does “maximum available protection” mean?", blocks: [{ t: "p", text: "Maximum available protection is the most that may be requested for an eligible claim. It is not an automatic payout. ShareSwap reviews the claim, evidence, and response, and may approve all, part, or none of the requested amount. Only the reviewed, approved amount—not the full security deposit—is what may be settled. Any remaining amount is released or refunded." }] },
     ],
   },
@@ -214,9 +214,10 @@ const FAQS: { section: string; items: Faq[] }[] = [
     items: [
       { q: "What is a trust deposit for borrowing?", blocks: [
         { t: "p", text: "A trust deposit is a hold on your card placed when you borrow an item. It's there to protect the lender. It's a hold, not a charge — your card may show the amount as pending or temporarily unavailable." },
-        { t: "p", text: "The hold covers your scheduled return date plus one extra day for return processing. After the item is returned normally, the hold is released. If a claim is opened, the deposit may be charged while the claim is reviewed, and refunded if you're not responsible." },
+        { t: "p", text: "The hold covers your scheduled return date plus two extra days (one for return processing, one for the owner to open a claim). After the item is returned normally, the hold is released. If a claim is opened, the deposit may be charged while the claim is reviewed, and refunded if you're not responsible." },
+        { t: "p", text: "For a borrow of 3 days or less, you pay the deposit hold from 12:00 AM (Vancouver time) on the day before the borrow starts, not earlier, and the owner's handoff code is not shown until the hold is placed. The owner can open a claim until 24 hours before the hold expires; after that the hold is released and the owner is no longer covered by it." },
         { t: "i", text: "Your deposit is not a fee — it's not charged unless a claim is opened." },
-        { t: "p", text: "The same 5-day rule applies to borrows and rentals: for 4 days or fewer the deposit is a hold, not a charge; for 5 days or more it is a refundable charge, taken in the same payment as the rental and the processing fee for a rental, and refunded after a safe return unless a claim is opened. You see which one applies, with the amounts, before you pay." },
+        { t: "p", text: "Borrows of 3 days or less use a deposit hold, not a charge. Borrows of 4 days or more, and every rental, use a refundable charge, taken in the same payment as the rental and its processing fee for a rental, and refunded after a safe return unless a claim is opened. You see which one applies, with the amounts, before you pay." },
       ] },
       { q: "How are trust deposits calculated?", blocks: [
         { t: "bullets", items: ["Your trust score lowers the deposit", "Higher trust = smaller deposit", "Each deposit band (set by the item's replacement value) has a base deposit percentage", "Trust score discount is applied on top", "Minimum deposit is $5"] },
@@ -228,15 +229,15 @@ const FAQS: { section: string; items: Faq[] }[] = [
         { t: "i", text: "Same protections. Different convenience levels." },
       ] },
       { q: "What is the security deposit for renting?", blocks: [
-        { t: "p", text: "A security deposit is a deposit hold during a rental to protect the owner. When the item is returned normally, the hold is released and you were not charged." },
+        { t: "p", text: "A security deposit is a refundable charge, taken in the same payment as your rental, to protect the owner. When the item is returned normally, it is refunded in full (the processing fee is not part of it)." },
         { t: "p", text: "We suggest a deposit based on the item's replacement value, but the final amount is up to you. It can never be more than the item is worth." },
-        { t: "i", text: "For 4 days or fewer, deposits are a hold, not a charge. Your card may show the amount as pending. Not charged unless a claim is opened." },
-        { t: "p", text: "The same 5-day rule applies to borrows and rentals: for 4 days or fewer the deposit is a hold, not a charge; for 5 days or more it is a refundable charge, taken in the same payment as the rental and the processing fee for a rental, and refunded after a safe return unless a claim is opened. You see which one applies, with the amounts, before you pay." },
+        { t: "i", text: "A rental's deposit is always a refundable charge, whatever the length. Only a borrow of 3 days or less uses a hold: your card may show the amount as pending, and it is not charged unless a claim is opened." },
+        { t: "p", text: "Borrows of 3 days or less use a deposit hold, not a charge. Borrows of 4 days or more, and every rental, use a refundable charge, taken in the same payment as the rental and its processing fee for a rental, and refunded after a safe return unless a claim is opened. You see which one applies, with the amounts, before you pay." },
       ] },
       { q: "Deposits don't increase for longer durations", blocks: [{ t: "p", text: "Deposits protect against loss or damage — risks that exist regardless of how long an item is borrowed or rented. For that reason, deposits are based on the item's value, not the borrow duration." }] },
       { q: FEE_FAQ_QUESTION, blocks: [
         { t: "p", text: "The processing fee covers card processing and payment handling." },
-        { t: "p", text: "It applies to rentals, and to borrows of 5 days or more, where the deposit is charged to your card and refunded after the return. Borrows of 4 days or fewer use a hold, so they have no processing fee." },
+        { t: "p", text: "It applies to every rental, and to borrows of 4 days or more, where the deposit is charged to your card and refunded after the return. Borrows of 3 days or less use a hold, so they have no processing fee." },
         { t: "p", text: "It is based on the total charged, and you always see the exact amount before you pay." },
         { t: "p", text: "If you cancel, the processing fee isn't refunded (if the owner cancels, you get it back). After a normal return your deposit is still refunded in full; the fee is not part of it." },
       ] },
@@ -303,7 +304,7 @@ const FAQS: { section: string; items: Faq[] }[] = [
       { q: "How do I get my rental earnings paid out?", blocks: [
         { t: "p", text: "When someone rents your item, the payment is held securely until the rental is completed." },
         { t: "h", text: "How it works:" },
-        { t: "bullets", items: ["Renter pays the rental fee upfront; the security deposit is a hold for 4 days or fewer, and a refundable charge for 5 days or more", "The rental payment is held until the rental is complete; the deposit hold is released (or the refundable deposit refunded) after a normal return", "After the item is safely returned and confirmed, your earnings are released", "Earnings appear in your balance (Settings → My Balance)"] },
+        { t: "bullets", items: ["Renter pays the rental fee upfront; the security deposit is a refundable charge, taken in the same payment as the rental", "The rental payment is held until the rental is complete; the refundable deposit is refunded after a normal return", "After the item is safely returned and confirmed, your earnings are released", "Earnings appear in your balance (Settings → My Balance)"] },
         { t: "h", text: "To cash out:" },
         { t: "bullets", items: ["Go to Settings → My Balance", "Tap \"Cash Out\" when you have $10 or more", "Funds will be deposited to your bank within 2-3 business days"] },
         { t: "i", text: "There is no platform fee on rentals until June 1, 2027. After that, your earnings are the rental price less the 5% platform fee (4% when the renter has Pro)." },
@@ -599,7 +600,7 @@ export default function HelpScreen() {
             </Text>
             {[
               ["Suggested Pricing", "Rental rates and security deposits are suggested based on item category, but owners can adjust them."],
-              ["Platform Fees", "No platform fee on rentals until June 1, 2027. After that, rentals have a 5% platform fee (4% with Pro), taken from the owner's earnings; the renter pays the listed price. A deposit hold (a borrow or rental of 4 days or fewer) has no processing fee of its own. A refundable deposit (a borrow or rental of 5 days or more) and every rental show a processing fee before you pay."],
+              ["Platform Fees", "No platform fee on rentals until June 1, 2027. After that, rentals have a 5% platform fee (4% with Pro), taken from the owner's earnings; the renter pays the listed price. A deposit hold (a borrow of 3 days or less) has no processing fee of its own. A refundable deposit (a borrow of 4 days or more) and every rental show a processing fee before you pay."],
               ["Security Deposits", "Rental deposits are cash-based and returned when the item is returned in good condition."],
             ].map(([t, d]) => (
               <View key={t} style={{ marginBottom: 10 }}>

@@ -133,3 +133,18 @@ The condition-verification feature is retired (`condition-verification-retired.t
 1. Real email with no name: set `requireName` for it as well (`createAccount` in `apple-signin.ts`), so the server answers `name_required` and the app and web ask.
 2. Android browser flow: the browser session cannot reach the app, so either serve a small name page from the server that finishes sign-up and then returns to the app with the one-time token, or send the app back with `apple=name_required` plus a short-lived token it can use to finish through `complete-name`.
 3. Tests: the name is asked for in both cases, nothing is created until it is given, and an existing member is never asked.
+
+## On-session 3D Secure for deposit holds
+
+**Goal.** A borrower whose bank asks for extra verification (3D Secure) can still place a deposit hold, with the bank's challenge shown in the app.
+
+**Where it stands today**
+- A borrow's deposit hold (a borrow of 3 days or less) is confirmed off-session with the saved card (`POST /api/stripe/create-deposit-hold`: `confirm: true`, `off_session: true`). The bank's challenge cannot be shown there, so a card that needs it fails.
+- Such a failure is answered with code `CARD_VERIFICATION_REQUIRED` and logged (`deposit hold needs bank verification (3D Secure)`). Both apps show "Your bank needs extra verification for this card. Try a different card." with a link to card settings (`card-verification.ts`).
+- Refundable charges (a borrow of 4 days or more, every rental) already handle a challenge: the API answers `requiresAction` with a client secret and the web and mobile sheets confirm it on-session.
+
+**To do.**
+1. Create the hold PaymentIntent without `off_session` and return its client secret when it is `requires_action`; confirm it in the web sheet (Stripe Elements) and the mobile sheet (Stripe SDK).
+2. After the bank's challenge succeeds, record the hold the way `pay-deposit` does today (the `capture_before` check and the fallback to a refundable charge stay).
+3. Count the logged failures first: if few borrowers hit it, this can wait.
+4. Tests: a challenged card completes the hold on-session; a failed challenge leaves no hold and no charge.

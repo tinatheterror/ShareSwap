@@ -37,14 +37,15 @@ export const WEEKLY_RATE_FLOOR = 3;
 
 // ── The borrow deposit: held for short borrows, charged (and refunded) for longer ones ──────────────────────────────────────────
 //
-// A borrow of up to MAX_HELD_BORROW_DAYS days takes its deposit as a card HOLD (an authorization that is released, never charged, when
-// the item comes back). A longer borrow takes it as a refundable CHARGE. A hold that is released costs Stripe nothing, so it has no
+// An in-app borrow of up to MAX_HELD_BORROW_DAYS days (1 to 3) takes its deposit as a card HOLD (an authorization that is released, never
+// charged, when the item comes back). A borrow of 4 days or more takes it as a refundable CHARGE. EVERY rental, of any length, takes it as a
+// refundable charge in the same payment as the rental and the fee (rentalDepositMode). A hold that is released costs Stripe nothing, so it has no
 // processing fee. A charge costs Stripe its fee on the charge and keeps it when the deposit is refunded, so the borrower pays a
 // processing fee: Stripe's cost, plus a markup, rounded up. The deposit and the fee are ONE payment (the card is charged deposit + fee
 // once), so Stripe's fixed fee is paid once; only the deposit is refunded later (deposit-charge.ts), a partial refund.
 
-/** Borrows of this many days or fewer are held; longer ones are charged. */
-export const MAX_HELD_BORROW_DAYS = 4;
+/** Borrows of this many days or fewer are held; longer ones are charged. (Rentals are never held.) */
+export const MAX_HELD_BORROW_DAYS = 3;
 /** Stripe's card fee: this share of each charge plus a fixed amount (Stripe Canada's standard domestic rate: 2.9% + $0.30). */
 export const STRIPE_FEE_PERCENT = 0.029;
 export const STRIPE_FEE_FIXED = 0.3;
@@ -65,6 +66,11 @@ export function borrowDays(startDate: Date | string | null | undefined, endDate:
 /** How a borrow's deposit is taken: held for 1 to MAX_HELD_BORROW_DAYS days, charged (refundably) beyond that. */
 export function borrowDepositMode(days: number): DepositMode {
   return days <= MAX_HELD_BORROW_DAYS ? "authorization" : "refundable_charge";
+}
+
+/** How a rental's deposit is taken: always a refundable charge, whatever the length (one payment of rental + deposit + fee). */
+export function rentalDepositMode(): DepositMode {
+  return "refundable_charge";
 }
 
 /**

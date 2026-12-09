@@ -65,29 +65,17 @@ const consentError = (processingFee: number) => Object.assign(new Error("consent
 
 afterEach(() => { act(() => { for (const t of trees.splice(0)) t.unmount(); }); jest.mocked(apiPost).mockReset(); });
 
-test("with the deposit held, the fee is on the rental alone", async () => {
-  const heldFee = processingFeeFor(BANDS, RENTAL) as number;
+test("every rental is one charge: the fee is on rental + deposit, with no hold wording, at any length", () => {
   const chargedFee = processingFeeFor(BANDS, RENTAL + DEPOSIT) as number;
-  expect(heldFee).toBeGreaterThan(0);
-  expect(heldFee).toBeLessThan(chargedFee);
   const tree = renderSheet();
-  expect(tree.root.findByProps({ testID: "rental-processing-fee" }).props.children).toEqual(["$", heldFee.toFixed(2)]);
-});
-
-test("the 5-day rule: 4 days shows a hold, 5 days shows a refundable deposit charge", () => {
-  const four = JSON.stringify(renderSheet(FOUR_DAYS).toJSON());
-  expect(four).toContain("Security deposit");
-  expect(four).toContain("Authorized hold, not charged");
-  expect(four).not.toContain("Deposit hold");
-  expect(four).toContain("Not a charge. Released after return unless there's a claim.");
-  expect(four).toContain("rental-hold-learn-more");
-  expect(four).toContain("not charged");
-  expect(four).not.toContain("Refundable deposit");
-  const five = JSON.stringify(renderSheet(FIVE_DAYS).toJSON());
-  expect(five).toContain("Security deposit");
-  expect(five).not.toContain("Refundable deposit");
-  expect(five).toContain("Refundable charge");
-  expect(five).not.toContain("— not charged");
+  expect(tree.root.findByProps({ testID: "rental-processing-fee" }).props.children).toEqual(["$", chargedFee.toFixed(2)]);
+  for (const dates of [undefined, FOUR_DAYS, FIVE_DAYS]) {
+    const text = JSON.stringify(renderSheet(dates).toJSON());
+    expect(text).toContain("Security deposit");
+    expect(text).toContain("Refundable charge");
+    expect(text).not.toContain("Authorized hold, not charged");
+    expect(text).not.toContain("rental-hold-learn-more");
+  }
 });
 
 test("a 5-day rental: definite wording, the fee on rental + deposit, and one Pay pays it with no second sheet", async () => {
@@ -107,20 +95,6 @@ test("a 5-day rental: definite wording, the fee on rental + deposit, and one Pay
   expect(jest.mocked(apiPost).mock.calls.map(([path]) => path)).toEqual(["/api/rentals/create-payment-hold", "/api/requests/42/confirm-refundable-deposit"]);
   const after = JSON.stringify(tree.toJSON());
   for (const gone of ["Confirm refundable deposit", "Payment Confirmation", "Confirm refundable payment", "can't hold this deposit"]) expect(after).not.toContain(gone);
-});
-
-test("fallback: a short rental shown as a hold whose card cannot hold it gets its own confirmation, then pays", async () => {
-  const chargedFee = processingFeeFor(BANDS, RENTAL + DEPOSIT) as number;
-  jest.mocked(apiPost).mockRejectedValueOnce(consentError(chargedFee)).mockResolvedValueOnce({ selectionState: "confirmed" } as never);
-  const tree = renderSheet();
-  await press(tree, hasText("place hold"));
-  expect(jest.mocked(apiPost)).toHaveBeenCalledTimes(1);
-  expect(JSON.stringify(tree.toJSON())).toContain("Your card can't hold this deposit");
-  expect(tree.root.findByProps({ testID: "refundable-rental" }).props.children).toEqual(["$", RENTAL.toFixed(2)]);
-  expect(tree.root.findByProps({ testID: "refundable-processing-fee" }).props.children).toEqual(["$", chargedFee.toFixed(2)]);
-  expect(tree.root.findByProps({ testID: "refundable-total" }).props.children).toEqual(["$", (DEPOSIT + RENTAL + chargedFee).toFixed(2)]);
-  await press(tree, hasText(`Pay $${(DEPOSIT + RENTAL + chargedFee).toFixed(2)}`));
-  expect(jest.mocked(apiPost)).toHaveBeenLastCalledWith("/api/requests/42/confirm-refundable-deposit", {});
 });
 
 test("a card that needs authentication keeps the renter on the one sheet with the error", async () => {

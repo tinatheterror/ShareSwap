@@ -28,7 +28,7 @@ import { apiPost } from "@/lib/api";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
 import { usePricingBands, borrowDepositFee, borrowDepositMode, borrowRuleDays } from "@/lib/pricing-bands";
 import { paymentErrorMessage } from "@/lib/payment-error";
-import { HOLD_CONFIRM_LINE, DEPOSIT_HOLD_FAILURE_NOTE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, formatMoney } from "@/lib/depositCopy";
+import { CARD_VERIFICATION_MESSAGE, CARD_VERIFICATION_REQUIRED_CODE, HOLD_CONFIRM_LINE, DEPOSIT_HOLD_FAILURE_NOTE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, formatMoney } from "@/lib/depositCopy";
 
 const PRIMARY = "#0d9488";
 
@@ -107,7 +107,7 @@ export function PayDepositSheet({
   const [succeededRefundable, setSucceededRefundable] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Only the fallback: the sheet showed a hold and the card's authorization window turned out too short for it. The borrower has not yet seen a
-  // charge, so it needs its own confirmation. (A 5+ day borrow shows the charge up front and pays directly.)
+  // charge, so it needs its own confirmation. (A borrow of 4 days or more shows the charge up front and pays directly.)
   const [refundableConsent, setRefundableConsent] = useState<{ message: string; endpoint: string; amount: number; processingFee: number } | null>(null);
   const [succeededFee, setSucceededFee] = useState(0);
 
@@ -120,7 +120,7 @@ export function PayDepositSheet({
   const depositCalc = quoted ?? { baseDeposit: 0, trustDiscount: 0, discountPercentage: 0, finalDeposit: 0, trustScore };
   const depositAmount = depositCalc.finalDeposit;
   const shareCoins = computeShareCoins(startDate, endDate, item.shareCoinPrice ?? 5);
-  // Five days or more (the accepted dates) takes the deposit as a refundable charge, not a hold: say so before the borrower taps, as the server will.
+  // Four days or more (the accepted dates) takes the deposit as a refundable charge, not a hold: say so before the borrower taps, as the server will.
   const isCharge = borrowDepositMode(bands, borrowRuleDays(startDate, endDate)) === "refundable_charge";
   // The one button carries the fee with the deposit: "Authorize $50 Deposit Hold", or for a charge "Pay $1.50 fee + Place $50 deposit". A hold has no fee; a charge always does.
   const processingFee = isCharge ? borrowDepositFee(bands, depositAmount, borrowRuleDays(startDate, endDate)) : null;
@@ -180,7 +180,7 @@ export function PayDepositSheet({
         { depositAmount, requestId },
       );
 
-      // A held deposit has no processing fee. (A refundable charge, for 5 days or more, carries its fee in the same payment: see the
+      // A held deposit has no processing fee. (A refundable charge, for 4 days or more, carries its fee in the same payment: see the
       // consent step below. The fee is the server's, never sent from here.)
       // Record the authorization hold and advance to DEPOSIT_CONFIRMED.
       await apiPost(`/api/requests/${requestId}/pay-deposit`, {
@@ -216,6 +216,11 @@ export function PayDepositSheet({
             processingFee: Number(paymentError.processingFee ?? 0),
           });
         }
+        return;
+      }
+      if ((paymentError as { code?: string }).code === CARD_VERIFICATION_REQUIRED_CODE) {
+        // The bank wants extra verification for this card (3D Secure), which a deposit hold can't show. The Open Payment Settings button goes to the card.
+        setError(CARD_VERIFICATION_MESSAGE);
         return;
       }
       if (paymentError.selectionState === "payment_pending" || paymentError.requiresAction) {
@@ -404,6 +409,16 @@ export function PayDepositSheet({
                   <Text style={s.errorText}>{error}</Text>
                   <Text style={[s.errorText, { marginTop: 4 }]}>{DEPOSIT_HOLD_FAILURE_NOTE}</Text>
                 </View>
+              )}
+              {error === CARD_VERIFICATION_MESSAGE && (
+                <Pressable
+                  testID="link-card-settings"
+                  style={[s.primaryBtn, { backgroundColor: colors.muted }]}
+                  onPress={() => { onClose(); router.push("/payment-methods" as never); }}
+                  disabled={processing}
+                >
+                  <Text style={[s.primaryBtnText, { color: colors.foreground }]}>Open card settings</Text>
+                </Pressable>
               )}
 
               {/* CTA */}

@@ -125,12 +125,12 @@ function baseLane(input: LaneInput, viewerId: number, otherParty: string, now: D
       }
       if (kind === "SWAP") return progress(`Arrange the exchange with ${otherParty}`);
       return isBorrower
-        ? action(kind === "RENT" ? "Pay rental & place deposit hold" : "Place deposit hold", `Accepted by ${otherParty}`)
-        : progress(`Waiting on ${otherParty} to place the deposit hold`);
+        ? action(kind === "RENT" ? "Pay rental & deposit" : "Pay deposit", `Accepted by ${otherParty}`)
+        : progress(`Waiting on ${otherParty} to pay the deposit`);
 
     case "DEPOSIT_PENDING":
       return isBorrower
-        ? action("Finish deposit payment", "Your deposit hold is not complete")
+        ? action("Finish deposit payment", "Your deposit payment is not complete")
         : progress(`Waiting on ${otherParty} to finish the deposit payment`);
 
     case "DEPOSIT_CONFIRMED":

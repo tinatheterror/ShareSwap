@@ -40,11 +40,11 @@ describe("deposit band comes from the value, not from condition or ShareCoin tie
   });
 });
 
-// The borrow deposit: held for 1-4 days (no fee), charged for 5 days or more with Stripe's cost + 25% as a processing fee (one payment).
+// The borrow deposit: held for 1-3 days (no fee), charged for 4 days or more with Stripe's cost + 25% as a processing fee (one payment).
 describe("borrow deposit rule and processing fee, as the server charges them", () => {
-  it("1 to 4 days is a hold, 5 or more a refundable charge, and null until the numbers load", () => {
-    expect([1, 2, 3, 4].map((d) => borrowDepositMode(bands, d))).toEqual(["authorization", "authorization", "authorization", "authorization"]);
-    expect([5, 6, 14].map((d) => borrowDepositMode(bands, d))).toEqual(["refundable_charge", "refundable_charge", "refundable_charge"]);
+  it("1 to 3 days is a hold, 4 or more a refundable charge, and null until the numbers load", () => {
+    expect([1, 2, 3].map((d) => borrowDepositMode(bands, d))).toEqual(["authorization", "authorization", "authorization"]);
+    expect([4, 5, 6, 14].map((d) => borrowDepositMode(bands, d))).toEqual(["refundable_charge", "refundable_charge", "refundable_charge", "refundable_charge"]);
     expect(borrowDepositMode(null, 3)).toBeNull();
   });
   it("counts the days the way the server does: both ends, from now when there is no start", () => {

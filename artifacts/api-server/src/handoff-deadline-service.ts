@@ -5,12 +5,13 @@ import {
   messages,
   notifications,
 } from "@workspace/db";
+import { isHoldBorrow } from "./deposit-timing";
 import { and, eq, gte, inArray, lt } from "drizzle-orm";
 import * as depositCopy from "./deposit-copy";
 
 // Handoff deadline transition, shared by the web-polled endpoint
 // (POST /api/requests/check-handoff-deadlines) and the server interval:
-//   - ACCEPTED, in-app deposit unpaid 48h after acceptance -> CANCELLED
+//   - ACCEPTED, in-app deposit unpaid 48h after acceptance -> CANCELLED (not a borrow with a deposit HOLD: that cannot be paid until the day before it starts)
 // A handoff is confirmed by the code alone, so there is no auto-confirm and no flagging: a request nobody handed over expires
 // at its handoff cutoff (request-expiry-service.ts).
 //
@@ -99,7 +100,7 @@ export async function processHandoffDeadlines(
     ? new Date(earliestDeadline.getTime() - DEPOSIT_PAYMENT_TIMEOUT_MS)
     : null;
   const depositTypes = (["RENT", "BORROW"] as const).filter((t) => !options.requestTypes || options.requestTypes.includes(t));
-  const depositExpired = depositTypes.length === 0 ? [] : await db
+  const depositExpiredAll = depositTypes.length === 0 ? [] : await db
     .select()
     .from(itemRequests)
     .innerJoin(items, eq(items.id, itemRequests.itemId))
@@ -113,6 +114,9 @@ export async function processHandoffDeadlines(
         ...scope,
       ),
     );
+  // A borrow whose deposit is a HOLD cannot be paid until the day before it starts (deposit-timing.ts), so waiting 48 hours from
+  // acceptance would cancel most of them before the button opens. They are not timed out here; the handoff cutoff still ends them.
+  const depositExpired = depositExpiredAll.filter((row) => !isHoldBorrow(row.item_requests));
 
   for (const row of depositExpired) {
     const reqId = row.item_requests.id;

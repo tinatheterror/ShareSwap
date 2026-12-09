@@ -33,5 +33,5 @@ export const TEST_BANDS: PricingBands = {
     byTier: { "1": 5, "2": 10, "3": 20, "4": 40 },
   },
   borrowRentCap: 2000,
-  borrowDeposit: { maxHeldDays: 4, stripePercent: 0.029, stripeFixed: 0.3, markup: 1.25, roundUpTo: 0.05 },
+  borrowDeposit: { maxHeldDays: 3, stripePercent: 0.029, stripeFixed: 0.3, markup: 1.25, roundUpTo: 0.05 },
 };

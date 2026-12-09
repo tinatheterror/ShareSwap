@@ -322,8 +322,9 @@ export function stripeRefundableChargeDescription(requestId: number) {
 export const CHARGE_CONFIRM_LINE = "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.";
 
 export function refundableConsentMessage(_amount: number, kind: "rental" | "borrow", options: { processingFee?: number | null; longBorrow?: boolean } = {}) {
-  // A borrow of 5+ days is always a charge, so the line stands alone; when a hold was expected and could not be placed, say that first.
-  if (options.longBorrow) return CHARGE_CONFIRM_LINE;
+  // A borrow of 4+ days and every rental are always a charge, so the line stands alone; when a hold was expected (a borrow of 3 days or less)
+  // and could not be placed, say that first.
+  if (options.longBorrow || kind === "rental") return CHARGE_CONFIRM_LINE;
   return `A deposit hold isn’t available for this ${kind === "borrow" ? "borrow" : "rental"}. ${CHARGE_CONFIRM_LINE}`;
 }
 

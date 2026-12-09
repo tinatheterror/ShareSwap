@@ -3,7 +3,7 @@ import { db, itemRequests, items, notifications, requestLifecycleEvents, securit
 import { sendPushToUser } from "./push-notifications";
 
 /**
- * The borrower's side of a security claim: they are pushed as soon as the owner opens one ("respond within 72 hours"), and reminded once
+ * The borrower's side of a security claim: they are pushed as soon as the owner opens one ("respond within 48 hours"), and reminded once
  * when 24 hours are left to respond. Both go to the borrower's phone through the "requests" push category and, for the reminder, also into
  * their notifications. The reminder is claimed with a lifecycle event's idempotency key, so the timer and several instances cannot repeat it.
  */
@@ -16,7 +16,7 @@ const shortName = (name: string) => (name.length > 30 ? `${name.slice(0, 30)}…
 
 export const claimResponseReminderKey = (claimId: number) => `claim-response-reminder-${claimId}`;
 
-export function claimOpenedPushCopy(itemName: string, hours = 72) {
+export function claimOpenedPushCopy(itemName: string, hours = 48) {
   return {
     type: "security_claim_opened",
     title: "A claim was opened — you can respond",
@@ -43,7 +43,7 @@ export async function pushClaimOpenedToBorrower(claimId: number, push: typeof se
       .where(eq(securityClaims.id, claimId))
       .limit(1);
     if (!row) return false;
-    const hours = row.deadline && row.openedAt ? Math.max(1, Math.round((row.deadline.getTime() - row.openedAt.getTime()) / HOUR_MS)) : 72;
+    const hours = row.deadline && row.openedAt ? Math.max(1, Math.round((row.deadline.getTime() - row.openedAt.getTime()) / HOUR_MS)) : 48;
     const copy = claimOpenedPushCopy(row.itemName, hours);
     await push(row.borrowerId, { title: copy.title, body: copy.message, data: { requestId: row.requestId, claimId, type: copy.type } }, "requests");
     return true;

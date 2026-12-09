@@ -122,7 +122,7 @@ import {
   type RequestExpirySweepResult,
 } from "../request-expiry-service";
 import { SWEEP_WATCHDOG_EVERY_MS, SWEEP_WATCHDOG_JOB, checkSweepHeartbeats } from "../sweep-watchdog";
-import { holdItemForOpenClaim, releaseItemAfterClaimClosed, setItemAvailableUnlessClaimOpen } from "../item-claim-availability";
+import { openClaimOnRequest, holdItemForOpenClaim, releaseItemAfterClaimClosed, setItemAvailableUnlessClaimOpen } from "../item-claim-availability";
 import { giftedItemIds, isItemPassedOn, ITEM_PASSED_ON_CODE, ITEM_PASSED_ON_MESSAGE, notPassedOnItemSql } from "../passed-on-items";
 import { findReservationConflict, heldItemIdSet, ITEM_ALREADY_COMMITTED_CODE, ITEM_ALREADY_COMMITTED_MESSAGE } from "../swap-reservation";
 import { handoffDeadlineLabel, requestExpiredError, REQUEST_EXPIRED_CODE } from "../request-expiry-copy";
@@ -224,7 +224,11 @@ import {
 import { getTierBand, shareCoinsByTierPayload, shareCoinsForTier } from "../tier-bands";
 import { isOriginalValueRange, ORIGINAL_VALUE_RANGES, shareCoinTierForRange, shareCoinTiersPayload } from "../replacement-value";
 import { rentalPlatformFeeRate } from "../platform-fee";
-import { borrowDays, borrowDepositBase, borrowDepositMode, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, depositProcessingFee, pricingBandsPayload, processingFeeFor, type DepositMode } from "../deposit-bands";
+import { DEPOSIT_OPEN_EVERY_MS, sendDepositOpenNotifications } from "../deposit-open-reminders";
+import { holdClaimDeadline, holdClaimDeadlinePassedMessage, holdClaimState, ownerEscalationMessage, ownerStageMessage } from "../hold-claim-deadline";
+import { CARD_VERIFICATION_MESSAGE, CARD_VERIFICATION_REQUIRED_CODE, isCardVerificationRequired } from "../card-verification";
+import { DEPOSIT_NOT_OPEN_CODE, depositNotOpenMessage, depositNotYetOpen, holdDepositOpensAt, isHoldBorrow, OWNER_CODE_WAITING_FOR_HOLD } from "../deposit-timing";
+import { borrowDays, borrowDepositBase, borrowDepositMode, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, depositProcessingFee, pricingBandsPayload, processingFeeFor, rentalDepositMode, type DepositMode } from "../deposit-bands";
 import {
   BORROW_RENT_CAP_MESSAGE, borrowRentAvailableIn, CANADA_ONLY_CODE, CANADA_ONLY_MESSAGE, exceedsBorrowRentCap, marketForCountry, valuationConfig, VALUATION_CONSENT_FEATURE, verifyValuationSnapshot,
   ValuationUnavailableError, type ValuationInput,
@@ -1019,12 +1023,11 @@ type RentalPaymentHoldStripeClient = {
   };
 };
 
-// The hold covers the scheduled return date plus one day of return processing.
-// There is no additional claim-review buffer: a claim captures the deposit when
-// it is opened, so review is not limited by the authorization window. Both
-// values stay deployment-configurable.
+// The hold covers the scheduled return date plus one day of return processing, plus one day in which the owner can still open a claim: a
+// claim captures the deposit when it is opened, and a claim can only be opened until 24 hours before the hold expires (hold-claim-deadline.ts).
+// A card whose hold would expire sooner than that falls back to the refundable charge. Both values stay deployment-configurable.
 const RETURN_PROCESSING_BUFFER_HOURS = Math.max(0, Number(process.env.DEPOSIT_RETURN_PROCESSING_BUFFER_HOURS ?? 24));
-const CLAIM_REVIEW_BUFFER_HOURS = Math.max(0, Number(process.env.DEPOSIT_CLAIM_REVIEW_BUFFER_HOURS ?? 0));
+const CLAIM_REVIEW_BUFFER_HOURS = Math.max(0, Number(process.env.DEPOSIT_CLAIM_REVIEW_BUFFER_HOURS ?? 24));
 // Extended authorization is opt-in.  Without an explicit provider configuration
 // we only use the ordinary, conservative authorization window for preselection.
 const configuredAuthorizationHours = Number(process.env.STRIPE_EXTENDED_AUTHORIZATION_WINDOW_HOURS);
@@ -1122,11 +1125,14 @@ export async function createRentalPaymentHold({
   userId,
   confirmIfSaved,
   stripeClient = stripe,
+  depositMode = rentalDepositMode(),
 }: {
   requestId: number;
   userId: number;
   confirmIfSaved?: boolean;
   stripeClient?: RentalPaymentHoldStripeClient;
+  /** Always a refundable charge in production (rentalDepositMode); "authorization" only lets the tests exercise the old hold mechanics. */
+  depositMode?: DepositMode;
 }): Promise<{ status: number; body: any }> {
   // A stored card Stripe no longer has (or that sits on another customer) is cleared here, before any lock or charge.
   if (!(await cardIsUsableBeforeCharge(stripeClient as any, dbCardStore, userId))) {
@@ -1173,10 +1179,9 @@ export async function createRentalPaymentHold({
     // A request beyond even our configured authorization capability must not
     // create a speculative hold. The UI must obtain explicit refundable-charge
     // consent instead.
-    // A rental follows the borrow rule: 5 days or more (MAX_HELD_BORROW_DAYS) takes the deposit as a refundable charge in the same payment as
-    // the rental and fee, decided by the dates alone, before any card is touched. The capture_before check below stays as the fallback for a
-    // shorter rental whose card's authorization window is too short.
-    const longRental = borrowDepositMode(borrowDays(request.startDate, request.endDate)) === "refundable_charge";
+    // Every rental, of any length, takes the deposit as a refundable charge in the same payment as the rental and fee (rentalDepositMode),
+    // decided before any card is touched. Only borrows of 3 days or less are held. The hold branch below is kept only as the old path.
+    const longRental = depositMode === "refundable_charge";
     if (longRental || (requiredProtectionEnd && requiredProtectionEnd.getTime() > Date.now() + PRECHECK_AUTHORIZATION_WINDOW_HOURS * 60 * 60 * 1000)) {
       const reason = longRental ? "rental_exceeds_hold_length" : "request_exceeds_authorization_window";
       await tx.update(itemRequests).set({
@@ -6944,6 +6949,10 @@ Respond with ONLY the category name, nothing else.`
       ...returnTiming(r, listNow),
       // The start day is still ahead (a rental's pickup has not come yet); startDatePassed says it is behind.
       isBeforeStart: isStartDateUpcoming(r, listNow),
+      // For a borrow with a deposit hold: when the Pay deposit button opens (12:00 AM Vancouver time the day before the start), and
+      // whether it is still shut. Null for any other request, which can pay at once.
+      depositOpensAt: holdDepositOpensAt(r)?.toISOString() ?? null,
+      depositNotYetOpen: depositNotYetOpen(r, listNow),
       swapOfferedItems: r.requestType === "SWAP"
         ? (r.swapOfferedItemIds ?? []).map(id => offeredItemsMap.get(id)).filter(Boolean)
         : [],
@@ -8022,9 +8031,14 @@ Respond with ONLY the category name, nothing else.`
         if (row.request.requesterId !== req.user.id || row.request.requestType !== "BORROW" || row.request.status !== "ACCEPTED") {
           return { status: 403, body: { error: "Only the accepted borrower may prepare this deposit" } };
         }
+        // A hold is placed late (it lasts about a week): the button opens at 12:00 AM Vancouver time the day before the start date.
+        if (depositNotYetOpen(row.request)) {
+          const opensAt = holdDepositOpensAt(row.request)!;
+          return { status: 409, body: { code: DEPOSIT_NOT_OPEN_CODE, error: depositNotOpenMessage(opensAt), opensAt: opensAt.toISOString() } };
+        }
         const calculation = computeAuthoritativeBorrowDeposit(row.item, row.reputation);
         const protectionEnd = requiredDepositProtectionEnd(row.request.endDate);
-        // A borrow of 5 days or more takes its deposit as a refundable charge, not a hold (deposit-bands.ts, MAX_HELD_BORROW_DAYS).
+        // A borrow of 4 days or more takes its deposit as a refundable charge, not a hold (deposit-bands.ts, MAX_HELD_BORROW_DAYS).
         const longBorrow = borrowDepositMode(borrowDays(row.request.startDate, row.request.endDate)) === "refundable_charge";
         if (longBorrow || (protectionEnd && protectionEnd.getTime() > Date.now() + PRECHECK_AUTHORIZATION_WINDOW_HOURS * 3600000)) {
           await tx.update(itemRequests).set({ depositMode: "refundable_charge", depositSelectionState: "consent_required", depositSelectionReason: longBorrow ? "borrow_exceeds_hold_length" : "request_exceeds_authorization_window", depositRequiredProtectionEnd: protectionEnd }).where(eq(itemRequests.id, requestId));
@@ -8075,8 +8089,18 @@ Respond with ONLY the category name, nothing else.`
         } catch (error: any) {
           // Commit the known attempt even after an indeterminate provider error.
           // A retry must inspect/replay that attempt, not create a second hold.
+          if (isCardVerificationRequired(error)) {
+            req.log.warn({ requestId, userId: req.user.id, stripeCode: error?.code ?? error?.raw?.code }, "deposit hold needs bank verification (3D Secure)");
+            return { status: 402, body: { code: CARD_VERIFICATION_REQUIRED_CODE, error: CARD_VERIFICATION_MESSAGE } };
+          }
           req.log.error({ err: error, requestId }, "Error preparing borrow deposit");
           return { status: 500, body: publicPaymentFailure(error) };
+        }
+        if (paymentIntent.status === "requires_action") {
+          // The bank wants the cardholder to authenticate: not a short hold window, so no fallback to a charge. Release the attempt.
+          try { await dealStripe.paymentIntents.cancel(paymentIntent.id); } catch (_) {}
+          req.log.warn({ requestId, userId: req.user.id }, "deposit hold needs bank verification (3D Secure)");
+          return { status: 402, body: { code: CARD_VERIFICATION_REQUIRED_CODE, error: CARD_VERIFICATION_MESSAGE } };
         }
         const captureBefore = getPaymentIntentCaptureBefore(paymentIntent);
         if (paymentIntent.status !== "requires_capture" || !captureBefore || (protectionEnd && captureBefore < protectionEnd)) {
@@ -8640,6 +8664,10 @@ Respond with ONLY the category name, nothing else.`
       if (request.item_requests.status !== "ACCEPTED") {
         return res.status(400).json({ error: "Request must be accepted before paying deposit" });
       }
+      if (paymentIntentId && depositNotYetOpen(request.item_requests)) {
+        const opensAt = holdDepositOpensAt(request.item_requests)!;
+        return res.status(409).json({ code: DEPOSIT_NOT_OPEN_CODE, error: depositNotOpenMessage(opensAt), opensAt: opensAt.toISOString() });
+      }
       const borrowCalculation = request.item_requests.requestType === "BORROW"
         ? computeAuthoritativeBorrowDeposit(request.items, request.users?.trustScore ?? null)
         : null;
@@ -9032,6 +9060,11 @@ Respond with ONLY the category name, nothing else.`
       const pinUsed = (request.item_requests as any).pinUsed;
 
       if (!pin) return res.status(404).json({ error: "No PIN generated for this request" });
+
+      // For an in-app borrow with a deposit HOLD, the owner's code stays hidden until the borrower has placed the hold.
+      if (request.item_requests.status === "ACCEPTED" && isHoldBorrow(request.item_requests)) {
+        return res.json({ pin: null, pinExpiresAt, pinUsed, expired: false, waitingForDeposit: true, message: OWNER_CODE_WAITING_FOR_HOLD });
+      }
 
       const expired = pinExpiresAt && new Date(pinExpiresAt) < new Date();
       return res.json({ pin: expired ? null : pin, pinExpiresAt, pinUsed, expired: !!expired });
@@ -9807,7 +9840,7 @@ Respond with ONLY the category name, nothing else.`
               evidence: disputePhotoUrl ? [disputePhotoUrl] : [], requestedAmount: requestedAmount.toFixed(2),
               depositPaymentIntentId: currentRequest.depositPaymentIntentId,
               status: "CUSTOMER_RESPONSE_PENDING", borrowerNotifiedAt: new Date(),
-              responseDeadlineAt: new Date(Date.now() + 72 * 3_600_000),
+              responseDeadlineAt: new Date(Date.now() + OVERDUE_POLICY.borrowerResponseHours * 3_600_000),
             }).returning({ id: securityClaims.id });
             disputeClaimId = disputeClaim.id;
           }
@@ -10489,13 +10522,19 @@ Respond with ONLY the category name, nothing else.`
     try {
       const claim = await db.transaction(async tx => {
         await tx.execute(sql`SELECT 1 FROM ${itemRequests} WHERE ${itemRequests.id} = ${requestId} FOR UPDATE`);
-        const [row] = await tx.select({ ownerId: items.ownerId, borrowerId: itemRequests.requesterId, deposit: itemRequests.trustDepositAmount, maxLiability: itemRequests.maxLiabilityAmount, endDate: itemRequests.endDate, returnDeadlineAt: itemRequests.returnDeadlineAt, pi: itemRequests.depositPaymentIntentId, depositMethod: itemRequests.depositMethod, depositStatus: itemRequests.depositStatus, depositOperation: itemRequests.depositRenewalStatus, stage: itemRequests.overdueStage, requestStatus: itemRequests.status, expires: itemRequests.depositAuthorizationExpiresAt })
+        const [row] = await tx.select({ ownerId: items.ownerId, borrowerId: itemRequests.requesterId, deposit: itemRequests.trustDepositAmount, maxLiability: itemRequests.maxLiabilityAmount, endDate: itemRequests.endDate, returnDeadlineAt: itemRequests.returnDeadlineAt, pi: itemRequests.depositPaymentIntentId, depositMethod: itemRequests.depositMethod, depositStatus: itemRequests.depositStatus, depositOperation: itemRequests.depositRenewalStatus, stage: itemRequests.overdueStage, requestStatus: itemRequests.status, expires: itemRequests.depositAuthorizationExpiresAt, mode: itemRequests.depositMode })
           .from(itemRequests).innerJoin(items, eq(items.id, itemRequests.itemId)).where(eq(itemRequests.id, requestId)).limit(1);
         if (!row) throw Object.assign(new Error("Request not found"), { status: 404 });
         if (row.ownerId !== req.user.id) throw Object.assign(new Error("Only the owner can open a claim"), { status: 403 });
         if (row.depositMethod === "in_person") throw Object.assign(new Error(depositCopy.IN_PERSON_DEPOSIT_NO_CLAIM), { status: 409 });
         if (!row.pi || row.depositOperation === "terminal_action" || !["authorized", "held", "disputed", "SECURED_REFUNDABLE", "secured_refundable"].includes(row.depositStatus || ""))
           throw Object.assign(new Error("No deposit hold or charged deposit is available for this request"), { status: 409 });
+        // A claim on a deposit HOLD can only be opened until 24 hours before the hold expires: a claim captures the deposit, and the capture
+        // needs time before the hold lapses. After that the hold is released and the owner is not covered.
+        const isHold = row.mode === "authorization";
+        const holdDeadline = isHold ? holdClaimDeadline({ depositMode: row.mode, depositAuthorizationExpiresAt: row.expires }) : null;
+        if (holdDeadline && currentTime().getTime() > holdDeadline.getTime())
+          throw Object.assign(new Error(holdClaimDeadlinePassedMessage(holdDeadline)), { status: 409, code: "HOLD_CLAIM_DEADLINE_PASSED" });
         // The stored stage only moves when the overdue sweep runs, so read the stage off the deadline now:
         // the deadline is the end of the due day in the request's zone, and claims open 24 hours after it.
         const deadlineInstant = returnDeadlineInstant(row);
@@ -10503,10 +10542,10 @@ Respond with ONLY the category name, nothing else.`
         const nonReturn = ["non_return", "lost"].includes(claimType);
         if (nonReturn && row.requestStatus === "RETURN_REQUESTED")
           throw Object.assign(new Error("The borrower says the item was returned. Confirm the return, or tell them it was not received, before opening a non-return claim."), { status: 409 });
-        if (nonReturn && !claimAllowedAtStage(claimType, claimStage))
-          throw Object.assign(new Error("Non-return claims require the item to be at least 24 hours overdue"), { status: 409 });
-        if (!nonReturn && !claimAllowedAtStage(claimType, claimStage))
-          throw Object.assign(new Error("Damage/missing claims require return review or the item to be at least 24 hours overdue"), { status: 409 });
+        if (nonReturn && !claimAllowedAtStage(claimType, claimStage, { hold: isHold }))
+          throw Object.assign(new Error(isHold ? "Non-return claims open once the return deadline has passed" : "Non-return claims require the item to be at least 24 hours overdue"), { status: 409 });
+        if (!nonReturn && !claimAllowedAtStage(claimType, claimStage, { hold: isHold }))
+          throw Object.assign(new Error(isHold ? "Damage/missing claims require return review or the return deadline to have passed" : "Damage/missing claims require return review or the item to be at least 24 hours overdue"), { status: 409 });
         // Damage, missing-parts and other claims are capped at the deposit. A non-return or lost claim may go up to the maximum the
         // borrower acknowledged when they requested the item (the deposit is the ceiling when none was recorded).
         const ceiling = claimCeiling(claimType, Number(row.deposit || 0), row.maxLiability != null ? Number(row.maxLiability) : null);
@@ -10517,7 +10556,7 @@ Respond with ONLY the category name, nothing else.`
         const [created] = await tx.insert(securityClaims).values({
           requestId, ownerId: row.ownerId!, borrowerId: row.borrowerId, claimType, reason: req.body.reason.trim(), evidence: req.body.evidence,
           requestedAmount: requestedAmount.toFixed(2), depositPaymentIntentId: row.pi, status: "CUSTOMER_RESPONSE_PENDING",
-          borrowerNotifiedAt: now, responseDeadlineAt: new Date(now.getTime() + 72 * 3600_000),
+          borrowerNotifiedAt: now, responseDeadlineAt: new Date(now.getTime() + OVERDUE_POLICY.borrowerResponseHours * 3600_000),
         }).returning();
         if (row.expires) {
           const decisionDeadline = new Date(row.expires.getTime() - OVERDUE_POLICY.claimDecisionBufferHours * 3600_000);
@@ -11181,6 +11220,10 @@ Respond with ONLY the category name, nothing else.`
         // The return deadline is the END of the due day in the request's zone (not UTC midnight, which is 5 PM the evening before in Vancouver).
         const returnDeadline = returnDeadlineInstant(request)!;
         const nextStage = currentOverdueStage(request, now);
+        // A borrow with a deposit HOLD: the owner's messages say by when a claim can still be opened (hold-claim-deadline.ts).
+        const holdState = request.requestType === "BORROW" && request.depositMode === "authorization"
+          ? holdClaimState(request, now, await openClaimOnRequest(db, request.id))
+          : ({ kind: "none" } as const);
         if (nextStage !== (request.overdueStage || "ACTIVE")) {
           const transitionKey = `overdue-stage-${request.id}-${nextStage}-${returnDeadline.toISOString()}`;
           const transitioned = await db.transaction(async tx => {
@@ -11222,7 +11265,7 @@ Respond with ONLY the category name, nothing else.`
             const copy = stageCopy[nextStage];
             if (copy) await Promise.all([
               createReminder(request.requesterId, owner.id, request.id, item.id, `return_stage_${nextStage.toLowerCase()}_borrower`, copy.borrowerTitle ?? copy.title, copy.borrower),
-              createReminder(owner.id, request.requesterId, request.id, item.id, `return_stage_${nextStage.toLowerCase()}_owner`, copy.ownerTitle ?? copy.title, copy.owner),
+              createReminder(owner.id, request.requesterId, request.id, item.id, `return_stage_${nextStage.toLowerCase()}_owner`, copy.ownerTitle ?? copy.title, ownerStageMessage(nextStage, item.name, copy.owner, holdState, request.trustDepositAmount)),
             ]);
           }
         }
@@ -11301,9 +11344,12 @@ Respond with ONLY the category name, nothing else.`
               item.id,
               reminderType,
               ownerTitle,
-              serious
-                ? `"${item.name}" is seriously overdue with ${borrowerName}. Please coordinate an immediate return.`
-                : `"${item.name}" is ${daysOverdue} days overdue with ${borrowerName}. Please arrange its return.`,
+              ownerEscalationMessage(
+                serious
+                  ? `"${item.name}" is seriously overdue with ${borrowerName}. Please coordinate an immediate return.`
+                  : `"${item.name}" is ${daysOverdue} days overdue with ${borrowerName}. Please arrange its return.`,
+                holdState,
+              ),
             ),
           ]);
           continue;
@@ -11531,6 +11577,19 @@ Respond with ONLY the category name, nothing else.`
       });
       void runClaimResponseReminders();
       backgroundJobs.setInterval(() => void runClaimResponseReminders(), CLAIM_RESPONSE_REMINDER_EVERY_MS);
+
+      // Tells a borrower "You can now pay the deposit" when the Pay deposit button opens for a borrow with a deposit hold. No dry run.
+      const runDepositOpenNotifications = guardedJob({
+        name: "deposit-open-notifications",
+        envMode: "live",
+        supportsDryRun: false,
+        run: async () => {
+          const sent = await sendDepositOpenNotifications(currentTime());
+          return `notified=${sent}`;
+        },
+      });
+      void runDepositOpenNotifications();
+      backgroundJobs.setInterval(() => void runDepositOpenNotifications(), DEPOSIT_OPEN_EVERY_MS);
 
       // Daily: members whose saved card expires within 30 days are told, and members whose card has expired lose the Verified badge and are
       // told (card-expiry-service.ts). The card is refreshed from Stripe first. A dry-run switch only counts; "off" skips the tick.

@@ -12,7 +12,7 @@ import { format } from "date-fns";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { getStripePromise } from "@/lib/stripe-client";
 import { paymentErrorMessage } from "@/lib/payment-error";
-import { HOLD_CONFIRM_LINE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, NOT_CHARGED_UNLESS_CLAIM, formatMoney } from "@/lib/deposit-copy";
+import { CARD_VERIFICATION_MESSAGE, CARD_VERIFICATION_REQUIRED_CODE, HOLD_CONFIRM_LINE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, NOT_CHARGED_UNLESS_CLAIM, formatMoney } from "@/lib/deposit-copy";
 
 const stripePromise = getStripePromise();
 
@@ -95,6 +95,8 @@ export function TrustDepositModal({
   const [successData, setSuccessData] = useState<{ nextStep: string } | null>(null);
   const [consent, setConsent] = useState<DepositConsent | null>(null);
   const [authenticationClientSecret, setAuthenticationClientSecret] = useState<string | null>(null);
+  // The bank wants extra verification (3D Secure) for this card, which a deposit hold can't show: say so, with a way to change the card.
+  const [cardVerificationNeeded, setCardVerificationNeeded] = useState(false);
 
   const bands = usePricingBands();
   // The item's replacement value sets the deposit (its deposit band's share, less the trust discount), not its price range or ShareCoin tier.
@@ -111,7 +113,7 @@ export function TrustDepositModal({
   })();
 
   const depositAmount = depositCalc?.finalDeposit ?? 0;
-  // A borrow of 5 days or more (the accepted dates) takes its deposit as a refundable charge, not a hold: say so before the borrower taps.
+  // A borrow of 4 days or more (the accepted dates) takes its deposit as a refundable charge, not a hold: say so before the borrower taps.
   const isCharge = !isRental && borrowDepositMode(bands, borrowRuleDays(request.startDate, request.endDate)) === "refundable_charge";
   // The one button carries the fee with the deposit: "Authorize $50 Deposit Hold", or for a charge "Pay $1.50 fee + Place $50 deposit" A hold has no fee; a charge always does.
   const processingFee = isCharge ? borrowDepositFee(bands, depositAmount, borrowRuleDays(request.startDate, request.endDate)) : null;
@@ -122,6 +124,7 @@ export function TrustDepositModal({
   const payDepositMutation = useMutation({
     mutationFn: async () => {
       setIsProcessing(true);
+      setCardVerificationNeeded(false);
       // Establish the deposit mode first. A 409 requires visible consent before
       // any fee endpoint is called.
       const holdRes = await apiRequest("POST", "/api/stripe/create-deposit-hold", {
@@ -129,7 +132,7 @@ export function TrustDepositModal({
       });
       const holdData = await holdRes.json();
       if (!holdData.paymentIntentId) throw new Error(holdData.error || "Failed to create deposit hold");
-      // A held deposit (up to 4 days) has no processing fee. A refundable charge (5 days or more) carries its fee in the same payment, shown at
+      // A held deposit (3 days or less) has no processing fee. A refundable charge (4 days or more) carries its fee in the same payment, shown at
       // the consent step; the fee is the server's and is never sent from here.
       const response = await apiRequest(
         "POST",
@@ -153,10 +156,14 @@ export function TrustDepositModal({
     },
     onError: (error: any) => {
       setIsProcessing(false);
+      if (error?.code === CARD_VERIFICATION_REQUIRED_CODE) {
+        setCardVerificationNeeded(true);
+        return;
+      }
       if (error?.status === 409 && error?.consentRequired && error?.consentEndpoint) {
         const next = { consentMessage: error.consentMessage, depositAmount: Number(error.depositAmount), consentEndpoint: error.consentEndpoint, processingFee: Number(error.processingFee ?? 0) };
         setConsent(next);
-        // A 5+ day borrow's sheet already showed the charge and its consent wording: tapping the button pays, with no second sheet. If the sheet
+        // A borrow of 4 days or more: its sheet already showed the charge and its consent wording: tapping the button pays, with no second sheet. If the sheet
         // showed a hold and the card's window was too short for it, the charge is news and gets its own confirmation below.
         if (isCharge) confirmRefundableMutation.mutate(next.consentEndpoint);
         return;
@@ -342,6 +349,13 @@ export function TrustDepositModal({
                 <Coins className="h-3 w-3 flex-shrink-0 text-yellow-500" />
                 {Math.round(shareCoinAmount)} ShareCoins charged at pickup
               </p>
+            )}
+
+            {cardVerificationNeeded && (
+              <div className="text-center text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3" data-testid="text-card-verification-needed" role="alert">
+                <p>{CARD_VERIFICATION_MESSAGE}</p>
+                <a href="/settings" className="underline font-medium" data-testid="link-card-settings">Go to card settings</a>
+              </div>
             )}
 
             <Button

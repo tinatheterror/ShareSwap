@@ -74,7 +74,7 @@ import { getStripePromise } from "@/lib/stripe-client";
 import { RequestLifecyclePanel } from "@/components/request-lifecycle-panel";
 import {
   claimOpenedExplainer, claimOpenedHeadline, CLAIM_OPENED_REFUND_NOTE, CLAIM_OPENED_TITLE, CLAIM_RESOLVED_PREVIOUSLY_CHARGED,
-  EVENT_ICONS, claimOpenedChargedLine, claimOpenedOwnerLine, depositConfirmedStampLabel, depositReleasedStampLabel, inPersonDepositReminder, returnStampForViewer, toAmount,
+  EVENT_ICONS, payDepositButton, claimOpenedChargedLine, claimOpenedOwnerLine, depositConfirmedStampLabel, depositReleasedStampLabel, inPersonDepositReminder, returnStampForViewer, toAmount,
 } from "@/lib/deposit-copy";
 
 const stripePromise = getStripePromise();
@@ -2415,15 +2415,20 @@ export function ChatWidget() {
                     !(pr.depositMethod === "in_person")
                   ) {
                     const dc = calculateSecurityDeposit(Number(pr.item.replacementValue), bt, pricingBands);
+                    // A borrow with a deposit HOLD opens for payment at 12:00 AM Vancouver time the day before it starts (the server sends
+                    // depositOpensAt and depositNotYetOpen, and enforces it). Until then the button is greyed out and says when it opens.
+                    const payButton = payDepositButton(pr as any, dc ? `Pay $${dc.finalDeposit} deposit` : "Pay deposit");
                     return (
                       <div className="px-3 py-2 border-t border-teal-100 bg-teal-50">
                         <Button className="w-full h-10 bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium rounded-xl"
+                          disabled={payButton.disabled}
+                          data-testid="button-pay-deposit"
                           onClick={() => {
                             setSelectedRequest(pr);
                             setShowTrustDepositModal(true);
                           }}>
                           <Shield className="h-4 w-4 mr-2" />
-                          {dc ? `Pay $${dc.finalDeposit} deposit` : "Pay deposit"}
+                          {payButton.label}
                         </Button>
                       </div>
                     );

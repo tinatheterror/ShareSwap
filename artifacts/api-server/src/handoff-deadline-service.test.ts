@@ -172,6 +172,22 @@ test("the deposit timeout only covers in-app RENT/BORROW requests older than 48h
   assert.deepEqual(await Promise.all(all.map((r) => snapshot(r.id, r.itemId))), before);
 });
 
+test("a borrow whose deposit is a hold (3 days or less) is not timed out: it cannot be paid until the day before it starts", async () => {
+  const day = (offset: number) => new Date(Date.now() + offset * DAY);
+  // 3 days (a hold), accepted 5 days ago, not yet payable; and 4 days (a charge), same age: only the charge is timed out.
+  const hold = await unpaid({ acceptedAt: new Date(Date.now() - 5 * DAY), startDate: day(10), endDate: day(12) });
+  const charge = await unpaid({ acceptedAt: new Date(Date.now() - 5 * DAY), startDate: day(10), endDate: day(13) });
+  const rental = await unpaid({ requestType: "RENT", acceptedAt: new Date(Date.now() - 5 * DAY), startDate: day(10), endDate: day(11) });
+  const holdBefore = await snapshot(hold.id, hold.itemId);
+
+  const result = await run([hold.id, charge.id, rental.id]);
+  assert.equal(result.depositExpiredCount, 2, "only the charged borrow and the rental are cancelled");
+  assert.deepEqual(await snapshot(hold.id, hold.itemId), holdBefore);
+  assert.equal((await snapshot(hold.id, hold.itemId)).status, "ACCEPTED");
+  assert.equal((await snapshot(charge.id, charge.itemId)).status, "CANCELLED");
+  assert.equal((await snapshot(rental.id, rental.itemId)).status, "CANCELLED");
+});
+
 test("an awaiting-confirmation request with a passed deadline is left alone: nothing auto-confirms or flags it", async () => {
   const silent = await newRequest();
   const denied = await newRequest({ ownerConfirmedHandoff: false, ownerDeniedHandoff: true });

@@ -14,7 +14,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { paymentErrorMessage } from "@/lib/payment-error";
 import { Tag, Shield, Truck, Loader2, CreditCard, Info, RefreshCw } from "lucide-react";
 import { calculateRentalDeposit, calculateRentalRate, calculateRentalPrice, getDiscountLabel } from "@/lib/rental-calculator";
-import { borrowDepositMode, borrowRuleDays, processingFeeFor, usePricingBands } from "@/lib/pricing-bands";
+import { processingFeeFor, usePricingBands } from "@/lib/pricing-bands";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import { getStripePromise } from "@/lib/stripe-client";
 import { HOLD_CONFIRM_LINE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, PROCESSING_FEE_NOT_REFUNDABLE, formatMoney } from "@/lib/deposit-copy";
@@ -57,7 +57,7 @@ interface FormProps {
   processingFee: number;
   deliveryFee: number;
   days: number;
-  /** The deposit is a refundable charge (5+ days), in the same payment as the rental and fee, not a hold. */
+  /** The deposit is a refundable charge (every rental), in the same payment as the rental and fee, not a hold. */
   isCharge?: boolean;
 }
 
@@ -215,7 +215,7 @@ function BreakdownRows({ rentalPrice, rentalSubtotal, discountPct, discountAmoun
   );
 }
 
-// A rental of 5+ days takes its deposit as a refundable charge: one payment of rental + deposit + fee, paid by the one button (no second sheet).
+// A rental takes its deposit as a refundable charge: one payment of rental + deposit + fee, paid by the one button (no second sheet).
 function ChargeConfirmForm({ onPay, onCancel, isPending, rentalPrice, rentalSubtotal, discountPct, discountAmount, depositAmount, processingFee, deliveryFee, days }: {
   onPay: () => void; onCancel: () => void; isPending: boolean;
   rentalPrice: number; rentalSubtotal: number; discountPct: number; discountAmount: number; depositAmount: number; processingFee: number; deliveryFee: number; days: number;
@@ -350,11 +350,10 @@ export function RentalDepositModal({
   const depositAmount = lenderDeposit && lenderDeposit > 0
     ? (itemValue > 0 ? Math.min(lenderDeposit, itemValue) : lenderDeposit)
     : depositCalc?.deposit ?? 0;
-  // The one processing fee (the server charges by the same rule), on what is actually charged: with the deposit held, the rental alone. If the deposit
-  // has to be charged instead, the refundable-payment screen shows the server's higher fee (rental plus deposit) before anything is charged.
-  // The same 5-day rule as borrows: 4 days or fewer holds the deposit; 5 days or more charges it (refundably), in one payment with the rental and fee.
-  const isCharge = borrowDepositMode(bands, borrowRuleDays(request.startDate, request.endDate)) === "refundable_charge";
-  const processingFee = (isCharge ? processingFeeFor(bands, rentalPrice + depositAmount) : processingFeeFor(bands, rentalPrice)) ?? 0;
+  // The one processing fee (the server charges by the same rule), on what is actually charged. EVERY rental, of any length, takes its deposit as a
+  // refundable charge, in one payment with the rental and the fee, so the fee is on rental plus deposit. Only borrows of 3 days or less are held.
+  const isCharge = true;
+  const processingFee = processingFeeFor(bands, rentalPrice + depositAmount) ?? 0;
   const deliveryFee = 0;
 
   const createPaymentHoldMutation = useMutation({

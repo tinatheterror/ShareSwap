@@ -1,24 +1,26 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  DEPOSIT_FEE_MARKUP, MAX_HELD_BORROW_DAYS, STRIPE_FEE_FIXED, STRIPE_FEE_PERCENT, borrowDays, borrowDepositMode, depositProcessingFee, pricingBandsPayload, processingFeeFor,
+  DEPOSIT_FEE_MARKUP, MAX_HELD_BORROW_DAYS, STRIPE_FEE_FIXED, STRIPE_FEE_PERCENT, borrowDays, borrowDepositMode, depositProcessingFee, pricingBandsPayload, processingFeeFor, rentalDepositMode,
 } from "./deposit-bands.js";
 import { CHARGE_CONFIRM_LINE, PROCESSING_FEE_NOT_REFUNDABLE, refundableConsentMessage } from "./deposit-copy.js";
 import { computeAuthoritativeRentalPricing } from "./rental-pricing.js";
 import { depositRefundAmount, refundableDepositCents } from "./deposit-charge.js";
 
-// The borrow deposit: held for 1-4 days (no fee), charged and refunded for 5 days or more (the borrower pays Stripe's cost plus 25%).
+// The borrow deposit: held for 1-3 days (no fee), charged and refunded for 4 days or more (the borrower pays Stripe's cost plus 25%). Every rental is charged.
 
-test("borrows of 1 to 4 days are held, 5 days or more are charged", () => {
-  assert.equal(MAX_HELD_BORROW_DAYS, 4);
-  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 14, 30].map(borrowDepositMode), ["authorization", "authorization", "authorization", "authorization", "refundable_charge", "refundable_charge", "refundable_charge", "refundable_charge", "refundable_charge"]);
+test("borrows of 1 to 3 days are held, 4 days or more are charged, and every rental is charged", () => {
+  assert.equal(MAX_HELD_BORROW_DAYS, 3);
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 14, 30].map(borrowDepositMode), ["authorization", "authorization", "authorization", "refundable_charge", "refundable_charge", "refundable_charge", "refundable_charge", "refundable_charge", "refundable_charge"]);
+  assert.equal(rentalDepositMode(), "refundable_charge", "a rental of any length");
 });
 
 test("a borrow's days count both ends, and a missing start counts from now", () => {
   const start = new Date("2026-10-05T12:00:00.000Z");
   const day = (n: number) => new Date(start.getTime() + n * 86_400_000);
   assert.equal(borrowDays(start, day(0)), 1);
-  assert.equal(borrowDays(start, day(3)), 4, "Oct 5 to Oct 8 is 4 days: held");
+  assert.equal(borrowDays(start, day(2)), 3, "Oct 5 to Oct 7 is 3 days: held");
+  assert.equal(borrowDays(start, day(3)), 4, "Oct 5 to Oct 8 is 4 days: charged");
   assert.equal(borrowDays(start, day(4)), 5, "Oct 5 to Oct 9 is 5 days: charged");
   assert.equal(borrowDays(start, day(3).toISOString()), 4, "dates may be strings");
   assert.equal(borrowDays(start, null), 1);
@@ -50,7 +52,7 @@ test("the fee always covers what Stripe takes on the one payment (deposit + fee,
 });
 
 test("the apps are given the rule and the rates, so what they show is what the server charges", () => {
-  assert.deepEqual(pricingBandsPayload().borrowDeposit, { maxHeldDays: 4, stripePercent: 0.029, stripeFixed: 0.3, markup: 1.25, roundUpTo: 0.05 });
+  assert.deepEqual(pricingBandsPayload().borrowDeposit, { maxHeldDays: 3, stripePercent: 0.029, stripeFixed: 0.3, markup: 1.25, roundUpTo: 0.05 });
 });
 
 test("the consent message is the one short line; when a hold was expected and could not be placed it says so first", () => {
@@ -59,7 +61,7 @@ test("the consent message is the one short line; when a hold was expected and co
   assert.equal(refundableConsentMessage(63, "borrow", { processingFee: 3.15, longBorrow: true }), LINE);
   assert.equal(refundableConsentMessage(63, "rental", { processingFee: 3.15, longBorrow: true }), LINE);
   assert.equal(refundableConsentMessage(63, "borrow", { processingFee: 0, longBorrow: false }), `A deposit hold isn’t available for this borrow. ${LINE}`);
-  assert.equal(refundableConsentMessage(105, "rental"), `A deposit hold isn’t available for this rental. ${LINE}`);
+  assert.equal(refundableConsentMessage(105, "rental"), LINE, "a rental is always a charge, so there is no hold to apologise for");
 });
 
 test("a refundable charge refunds the deposit only: the fee in the same payment stays", () => {

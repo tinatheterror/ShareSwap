@@ -6,7 +6,7 @@ export const OVERDUE_POLICY = {
   overdueHours: 72,
   seriousOverdueHours: 7 * 24,
   nonReturnReviewHours: 15 * 24,
-  borrowerResponseHours: 72,
+  borrowerResponseHours: 48,
   // No claim-review buffer: opening a claim captures the deposit, so review is
   // not constrained by the authorization window.
   claimDecisionBufferHours: 0,
@@ -45,10 +45,15 @@ export function overdueStageAt(deadline: Date | null | undefined, now: Date, inp
 
 const OVERDUE_CLAIM_STAGES: readonly string[] = ["OVERDUE_GRACE", "OVERDUE", "SERIOUSLY_OVERDUE", "NON_RETURN_REVIEW"];
 
-/** Owners may open a claim once the item is 24+ hours overdue; damage/missing claims are also allowed after a return. */
-export function claimAllowedAtStage(claimType: string, stage: string | null | undefined): boolean {
+/**
+ * Owners may open a claim once the item is 24+ hours overdue; damage/missing claims are also allowed after a return. On a deposit HOLD
+ * (`hold`) a claim may be opened earlier, as soon as the return deadline has passed (RETURN_DUE): the hold only lasts about a week, so the
+ * owner cannot be made to wait a day for it.
+ */
+export function claimAllowedAtStage(claimType: string, stage: string | null | undefined, options: { hold?: boolean } = {}): boolean {
   const s = stage || "";
   if (OVERDUE_CLAIM_STAGES.includes(s)) return true;
+  if (options.hold && s === "RETURN_DUE") return true;
   return !["non_return", "lost"].includes(claimType) && s === "RETURNED_PENDING_REVIEW";
 }
 

@@ -136,17 +136,43 @@ export function depositMethodSummaryLine(method: "in_app" | "in_person", amount:
 }
 
 // ── Hold explainer constants / builders ─────────────────────────────────────
+/** "Dec 7": the day the Pay deposit button opens for a deposit hold (12:00 AM Vancouver time the day before the start), as the greyed-out button shows it. */
+export function depositOpensDayLabel(opensAtIso: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: "America/Vancouver", month: "short", day: "numeric" }).format(new Date(opensAtIso));
+}
+
+/**
+ * The borrower's Pay deposit button. A borrow with a deposit HOLD can only be paid from 12:00 AM (Vancouver time) the day before it starts: until
+ * then the button is greyed out and says when it opens ("Pay deposit (opens Dec 7)"); once open it reads "Pay deposit". The server sends
+ * depositOpensAt (only for a hold) and depositNotYetOpen. Any other deposit can be paid at once (`chargedLabel` is its existing label).
+ */
+export function payDepositButton(
+  request: { depositOpensAt?: string | null; depositNotYetOpen?: boolean },
+  chargedLabel: string = "Pay deposit",
+): { label: string; disabled: boolean } {
+  if (!request.depositOpensAt) return { label: chargedLabel, disabled: false };
+  if (request.depositNotYetOpen) return { label: `Pay deposit (opens ${depositOpensDayLabel(request.depositOpensAt)})`, disabled: true };
+  return { label: "Pay deposit", disabled: false };
+}
+
+/** What the owner sees in place of the handoff code until the borrower's deposit hold is placed. */
+export const OWNER_CODE_WAITING_FOR_HOLD = "Code will be available once the borrower authorizes the deposit hold.";
+
+/** A deposit hold that fails because the card's bank wants extra verification (3D Secure). */
+export const CARD_VERIFICATION_REQUIRED_CODE = "CARD_VERIFICATION_REQUIRED";
+export const CARD_VERIFICATION_MESSAGE = "Your bank needs extra verification for this card. Try a different card.";
+
 export const HOLD_NOT_A_CHARGE = "This is a deposit hold, not a charge.";
 export const NOT_CHARGED_UNLESS_CLAIM = "Not charged unless a claim is opened.";
 /** The line shown wherever a processing fee is charged (borrow and rental checkout); the server's consent text ends with the same sentence. */
 export const PROCESSING_FEE_NOT_REFUNDABLE = "The processing fee isn't refundable if you cancel.";
 
 /**
- * The one line on the borrow and rent confirm sheets (and their success views) when the deposit is a refundable charge (5+ days).
+ * The one line on the borrow and rent confirm sheets (and their success views) when the deposit is a refundable charge (4+ days, and every rental).
  * Tapping the one button is the consent; the server's consent message is the same words. "Learn more" opens the FAQ deposit section.
  */
 export const CHARGE_CONFIRM_LINE = "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.";
-/** The sub-line under the deposit row: a hold (under 5 days) or a charge (5+ days). */
+/** The sub-line under the deposit row: a hold (under 5 days) or a charge (4+ days, and every rental). */
 export const DEPOSIT_SUBLINE_HOLD = "Authorized hold, not charged";
 export const DEPOSIT_SUBLINE_CHARGE = "Refundable charge";
 export const HOLD_COVERAGE_NOTE = "The hold covers your return date plus one extra day for return processing.";

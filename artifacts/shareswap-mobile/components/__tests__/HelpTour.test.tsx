@@ -66,7 +66,7 @@ test("when the tour cannot be restarted it says so", async () => {
 });
 
 test("opened with open=deposits (the confirm sheets' Learn more), the deposit answer is already open", async () => {
-  const hold = "The hold covers your scheduled return date plus one extra day for return processing";
+  const hold = "The hold covers your scheduled return date plus two extra days";
   const closed = JSON.stringify((await mount()).toJSON());
   expect(closed).not.toContain(hold);
   mockParams = { open: "deposits" };
@@ -83,8 +83,8 @@ test("opened with open=fee (the charge case's Learn more), the processing fee an
   const tree = await mount();
   const opened = JSON.stringify(tree.toJSON());
   expect(opened).toContain("The processing fee covers card processing and payment handling.");
-  expect(opened).toContain("Borrows of 4 days or fewer use a hold, so they have no processing fee.");
+  expect(opened).toContain("Borrows of 3 days or less use a hold, so they have no processing fee.");
   expect(opened).toContain("If you cancel, the processing fee isn't refunded");
-  expect(opened).not.toContain("The hold covers your scheduled return date plus one extra day");
+  expect(opened).not.toContain("The hold covers your scheduled return date plus two extra days");
   act(() => tree.unmount());
 });

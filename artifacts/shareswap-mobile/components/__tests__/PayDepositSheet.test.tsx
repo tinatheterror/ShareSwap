@@ -59,7 +59,7 @@ const consentError = (processingFee: number) => Object.assign(new Error("consent
 afterEach(() => { act(() => { for (const t of trees.splice(0)) t.unmount(); }); jest.mocked(apiPost).mockReset(); });
 
 test("a held deposit shows no fee, places only the hold and sends the server no fee", async () => {
-  expect(BANDS.borrowDeposit.maxHeldDays).toBe(4);
+  expect(BANDS.borrowDeposit.maxHeldDays).toBe(3);
   jest.mocked(apiPost).mockResolvedValueOnce({ paymentIntentId: "pi_hold" } as never).mockResolvedValueOnce({} as never);
   const tree = renderSheet();
   const text = json(tree);
@@ -99,9 +99,9 @@ test("a card that needs authentication keeps the borrower on the one sheet with 
   expect(json(tree)).not.toContain("Confirm refundable deposit");
 });
 
-test("fallback: a 4-day borrow shown as a hold whose card cannot hold it gets its own confirmation, not a silent charge", async () => {
+test("fallback: a 3-day borrow shown as a hold whose card cannot hold it gets its own confirmation, not a silent charge", async () => {
   jest.mocked(apiPost).mockRejectedValueOnce(consentError(2.75)).mockResolvedValueOnce({ selectionState: "confirmed" } as never);
-  const tree = renderSheet({ startDate: "2026-12-01", endDate: "2026-12-04" });
+  const tree = renderSheet({ startDate: "2026-12-01", endDate: "2026-12-03" });
   await press(tree, hasText("Authorize "));
   expect(jest.mocked(apiPost)).toHaveBeenCalledTimes(1);
   expect(json(tree)).toContain("Your card can’t hold this deposit");
@@ -126,7 +126,7 @@ test("the deposit comes from the item's replacement value, not $0", () => {
   expect(cta.length).toBeGreaterThan(0);
 });
 
-test("a 5-day or longer borrow (accepted dates Dec 3-8) shows a refundable charge, not a hold", () => {
+test("a borrow of 4 days or more (Dec 3-8) shows a refundable charge, not a hold", () => {
   const text = json(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-08" }));
   expect(text).toContain("Refundable charge");
   expect(text).toContain("Trust deposit");
@@ -135,14 +135,14 @@ test("a 5-day or longer borrow (accepted dates Dec 3-8) shows a refundable charg
   expect(text).not.toContain("deposit hold, not a charge");
 });
 
-test("a borrow of up to 4 days still shows a hold", () => {
-  const text = json(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-06" }));
+test("a borrow of up to 3 days shows a hold", () => {
+  const text = json(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-05" }));
   expect(text).toContain("Authorize $60 Deposit Hold");
   expect(text).not.toMatch(/fee \+ Place/);
 });
 
 test("a hold shows one short line with a Learn more link to the FAQ deposit answer, and the row is Trust deposit with an authorized-hold sub-line", () => {
-  const tree = renderSheet({ startDate: "2026-12-03", endDate: "2026-12-06" });
+  const tree = renderSheet({ startDate: "2026-12-03", endDate: "2026-12-05" });
   const text = json(tree);
   expect(text).toContain("Trust deposit");
   expect(text).toContain("Authorized hold, not charged");
@@ -154,7 +154,7 @@ test("a hold shows one short line with a Learn more link to the FAQ deposit answ
 
 test("Learn more opens the deposit answer for a hold and the processing fee answer for a charge", async () => {
   mockPush.mockClear();
-  await press(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-06" }), (n) => n.props.testID === "deposit-hold-learn-more");
+  await press(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-05" }), (n) => n.props.testID === "deposit-hold-learn-more");
   expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/help", params: { open: "deposits" } });
   await press(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-08" }), (n) => n.props.testID === "deposit-hold-learn-more");
   expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/help", params: { open: "fee" } });
@@ -163,7 +163,7 @@ test("Learn more opens the deposit answer for a hold and the processing fee answ
 test("a charge always carries the processing fee in its button, a hold never does: nothing is waived", () => {
   const charge = json(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-08" }));
   expect(charge).toMatch(/Pay \$\d+(\.\d\d)? fee \+ Place \$60 deposit/);
-  const hold = json(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-06" }));
+  const hold = json(renderSheet({ startDate: "2026-12-03", endDate: "2026-12-05" }));
   expect(hold).toContain("Authorize $60 Deposit Hold");
   expect(hold).not.toMatch(/fee \+ Place/);
 });
@@ -173,7 +173,7 @@ test("the processing fee shows in the breakdown under the trust deposit for a ch
   const fee = charge.root.findByProps({ testID: "deposit-processing-fee" });
   expect(textOf(fee)).toMatch(/^\$\d+\.\d\d$/);
   expect(json(charge)).toContain("Processing fee");
-  const hold = renderSheet({ startDate: "2026-12-03", endDate: "2026-12-06" });
+  const hold = renderSheet({ startDate: "2026-12-03", endDate: "2026-12-05" });
   expect(hold.root.findAllByProps({ testID: "deposit-processing-fee" })).toHaveLength(0);
   expect(json(hold)).not.toContain("Processing fee");
 });

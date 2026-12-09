@@ -35,47 +35,37 @@ const renderModal = (dates: { startDate: string; endDate: string } = { startDate
 );
 const consentError = (processingFee: number) => Object.assign(new Error("consent"), {
   status: 409, consentRequired: true, consentEndpoint: "/api/requests/42/confirm-refundable-deposit",
-  consentMessage: "A deposit hold isn't available for this rental. Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.", depositAmount: DEPOSIT, processingFee,
+  consentMessage: "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.", depositAmount: DEPOSIT, processingFee,
 });
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("RentalDepositModal: the processing fee is on what is actually charged", () => {
-  it("asks for the hold with the fee on the rental alone", async () => {
-    mocks.apiRequest.mockRejectedValueOnce(consentError(0));
-    renderModal();
-    await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledTimes(1));
-    const body = mocks.apiRequest.mock.calls[0][2];
-    expect(body.rentalAmount).toBe(RENTAL);
-    expect(body.processingFee).toBe(processingFeeFor(TEST_BANDS, RENTAL));
-    expect(body.processingFee).toBeLessThan(processingFeeFor(TEST_BANDS, RENTAL + DEPOSIT) as number);
-  });
-
-  it("fallback: a short rental whose card cannot hold the deposit gets its own confirmation with the server fee and total, then confirms", async () => {
+  it("a rental of any length is one charge: the fee is on rental + deposit, and nothing is set up until Pay", async () => {
     const chargedFee = processingFeeFor(TEST_BANDS, RENTAL + DEPOSIT) as number;
     mocks.apiRequest.mockRejectedValueOnce(consentError(chargedFee)).mockResolvedValueOnce(ok({ selectionState: "confirmed", nextStep: "await_handoff" }));
-    renderModal();
-    expect(await screen.findByTestId("screen-rental-refundable-deposit-consent")).toBeInTheDocument();
-    expect(screen.getByTestId("text-rental-refundable-rental")).toHaveTextContent(`$${RENTAL.toFixed(2)}`);
-    expect(screen.getByTestId("text-rental-refundable-processing-fee")).toHaveTextContent(`$${chargedFee.toFixed(2)}`);
-    const total = (DEPOSIT + RENTAL + chargedFee).toFixed(2);
-    expect(screen.getByTestId("text-rental-refundable-total")).toHaveTextContent(`$${total}`);
-    expect(screen.getByTestId("text-processing-fee-not-refundable-consent")).toHaveTextContent("The processing fee isn't refundable if you cancel.");
-    const confirm = screen.getByTestId("button-confirm-rental-refundable-payment");
-    expect(confirm).toHaveTextContent(`Pay $${total}`);
-    fireEvent.click(confirm);
-    await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledWith("POST", "/api/requests/42/confirm-refundable-deposit", {}));
-  });
-
-  it("the 5-day rule: 4 days is a hold (set up on open), 5 days is a charge (nothing is set up until Pay)", async () => {
-    mocks.apiRequest.mockRejectedValue(consentError(0));
-    renderModal({ startDate: "2026-12-01", endDate: "2026-12-04" });
-    await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledTimes(1));
-    cleanup();
-    mocks.apiRequest.mockReset();
-    renderModal({ startDate: "2026-12-01", endDate: "2026-12-05" });
+    renderModal(); // 3 days
     expect(await screen.findByTestId("form-rental-charge-confirm")).toBeInTheDocument();
     expect(mocks.apiRequest).not.toHaveBeenCalled();
+    expect(screen.getByTestId("text-rental-deposit-charge-note")).toHaveTextContent("Refundable charge");
+    expect(screen.queryByText("Authorized hold, not charged")).toBeNull();
+    const pay = screen.getByTestId("button-pay-rental-charge");
+    expect(pay).toHaveTextContent(`Pay $${(RENTAL + chargedFee + DEPOSIT).toFixed(2)}`);
+    fireEvent.click(pay);
+    await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledWith("POST", "/api/requests/42/confirm-refundable-deposit", {}));
+    const body = mocks.apiRequest.mock.calls[0][2];
+    expect(body.rentalAmount).toBe(RENTAL);
+    expect(body.processingFee).toBe(chargedFee);
+    expect(body.processingFee).toBeGreaterThan(processingFeeFor(TEST_BANDS, RENTAL) as number);
+  });
+
+  it("every rental is a charge, 1 day or 5: nothing is set up on open", async () => {
+    for (const endDate of ["2026-12-01", "2026-12-03", "2026-12-04", "2026-12-05"]) {
+      renderModal({ startDate: "2026-12-01", endDate });
+      expect(await screen.findByTestId("form-rental-charge-confirm"), endDate).toBeInTheDocument();
+      expect(mocks.apiRequest).not.toHaveBeenCalled();
+      cleanup();
+    }
   });
 
   it("a 5-day rental shows a refundable deposit with the fee on rental + deposit, and one Pay pays it with no second sheet", async () => {
@@ -99,14 +89,12 @@ describe("RentalDepositModal: the processing fee is on what is actually charged"
     expect(screen.queryByTestId("screen-rental-refundable-deposit-consent")).toBeNull();
   });
 
-  it("a short rental shows the hold wording, not the charge", async () => {
-    mocks.apiRequest.mockResolvedValueOnce(ok({ clientSecret: "cs", hasSavedCard: true, paymentIntentId: "pi_1" }));
+  it("a short rental shows the charge wording, never the hold's", async () => {
     renderModal();
-    expect(await screen.findByText("Authorized hold, not charged")).toBeInTheDocument();
-    expect(screen.getByTestId("text-hold-confirm-line")).toHaveTextContent("Not a charge. Released after return unless there's a claim. Learn more");
-    expect(screen.getByTestId("link-hold-learn-more")).toHaveAttribute("href", "/faq#deposits-coverage");
-    expect(screen.queryByText(/one extra day|pending or temporarily/)).toBeNull();
-    expect(screen.queryByText("Refundable deposit")).toBeNull();
+    expect(await screen.findByTestId("text-rental-refundable-consent")).toHaveTextContent("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable. Learn more");
+    expect(screen.queryByTestId("text-hold-confirm-line")).toBeNull();
+    expect(screen.queryByText("Authorized hold, not charged")).toBeNull();
+    expect(screen.queryByText(/Plus a separate/)).toBeNull();
     expect(screen.getByText("Security deposit")).toBeInTheDocument();
   });
 });

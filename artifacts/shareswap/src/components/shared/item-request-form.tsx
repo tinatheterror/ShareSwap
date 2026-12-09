@@ -612,7 +612,7 @@ export function ItemRequestForm({
                           </div>
                           <div className="flex justify-between text-gray-500 text-xs">
                             <span>Processing fee (not refundable if you cancel)</span>
-                            <span data-testid="text-rental-request-processing-fee">${(processingFeeFor(bands, pricing.total) ?? 0).toFixed(2)}</span>
+                            <span data-testid="text-rental-request-processing-fee">${(processingFeeFor(bands, pricing.total + deposit) ?? 0).toFixed(2)}</span>
                           </div>
                           <div className="border-t border-gray-200 pt-1.5 mt-0.5">
                             <div className="flex justify-between">
@@ -625,7 +625,7 @@ export function ItemRequestForm({
                               </span>
                             </div>
                             <p className="text-[10px] text-gray-400 mt-0.5">
-                              Authorization hold only
+                              Refundable charge: taken with the rental, refunded after a normal return
                             </p>
                           </div>
                         </div>
@@ -744,14 +744,14 @@ export function ItemRequestForm({
                                 </p>
                               )}
                               {(() => {
-                                // Up to 4 days: a hold, no fee. 5 days or more: the deposit is charged (and refunded after return) with a processing fee.
+                                // 3 days or less: a hold, no fee. 4 days or more: the deposit is charged (and refunded after return) with a processing fee.
                                 const days = borrowRuleDays(watchedStart, watchedEnd);
                                 const mode = borrowDepositMode(bands, days);
                                 const fee = borrowDepositFee(bands, depositCalc.finalDeposit, days);
                                 return mode === "refundable_charge" ? (
                                   <>
                                     <p className="text-[10px] text-gray-400 mt-0.5">
-                                      ${depositCalc.finalDeposit} charged now and refunded after the item is returned (a deposit hold isn't used for borrows of 5 days or more)
+                                      ${depositCalc.finalDeposit} charged now and refunded after the item is returned (a deposit hold isn't used for borrows of 4 days or more)
                                     </p>
                                     {!!fee && (
                                       <p className="text-[10px] text-muted-foreground mt-0.5" data-testid="text-borrow-processing-fee">

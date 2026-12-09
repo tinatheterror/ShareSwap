@@ -61,7 +61,7 @@ export function HandoffConfirmationModal({
   const [pinDigits, setPinDigits] = useState(["", "", "", ""]);
   const [view, setView] = useState<BorrowerView>("pin");
   const [attemptsRemaining, setAttemptsRemaining] = useState<number | null>(null);
-  const [ownerPin, setOwnerPin] = useState<{ pin: string | null; pinExpiresAt: string | null; pinUsed: boolean; expired: boolean } | null>(null);
+  const [ownerPin, setOwnerPin] = useState<{ pin: string | null; pinExpiresAt: string | null; pinUsed: boolean; expired: boolean; waitingForDeposit?: boolean; message?: string } | null>(null);
   const [ownerPinLoading, setOwnerPinLoading] = useState(false);
   const [ownerPinError, setOwnerPinError] = useState<string | null>(null);
   const [info, setInfo] = useState<HandoffInfo | null>(null);
@@ -228,6 +228,10 @@ export function HandoffConfirmationModal({
                   You can show this in person or send it in chat once you&apos;ve handed the item over.
                 </p>
               </>
+            ) : ownerPin?.waitingForDeposit ? (
+              <div data-testid="handoff-code-waiting-for-deposit" className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-3 text-sm text-amber-800">
+                {ownerPin.message || "Code will be available once the borrower authorizes the deposit hold."}
+              </div>
             ) : ownerPin?.pinUsed ? (
               <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-3 text-sm text-emerald-700">
                 This handoff code has already been used.

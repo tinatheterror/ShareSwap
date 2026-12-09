@@ -60,16 +60,15 @@ describe("Take the app tour on Help & FAQ", () => {
   });
 });
 
-describe("FAQ deposit section: the 5-day rule covers borrows and rentals", () => {
+describe("FAQ deposit section: holds are for borrows of 3 days or less, every rental is a charge", () => {
   it("says so in both the borrowing and the renting deposit answers", () => {
     mount();
     // The accordion opens one answer at a time.
     for (const [question, id] of [["What is a trust deposit for borrowing?", "text-faq-five-day-rule-borrow"], ["What is the security deposit for renting?", "text-faq-five-day-rule-rental"]]) {
       fireEvent.click(screen.getByText(question));
       const text = screen.getByTestId(id).textContent ?? "";
-      expect(text).toContain("5-day rule applies to borrows and rentals");
-      expect(text).toContain("4 days or fewer the deposit is a hold");
-      expect(text).toContain("5 days or more it is a refundable charge");
+      expect(text).toContain("Borrows of 3 days or less use a deposit hold, not a charge");
+      expect(text).toContain("Borrows of 4 days or more, and every rental, use a refundable charge");
     }
   });
 });

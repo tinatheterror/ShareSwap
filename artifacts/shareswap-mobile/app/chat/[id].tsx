@@ -49,7 +49,7 @@ import { moderationErrorMessage } from "@/lib/moderation";
 import {
   resolveDepositPhase, depositSummaryLine, depositMethodSummaryLine, depositConfirmedStamp, claimOpenedBorrowerCopy, claimResolvedCardView,
   claimOpenedOwnerLine, claimResolvedOwnerLine, depositReleasedStamp, CLAIM_REVIEW_TOP, claimReviewChargedLabel,
-  formatMoney, depositPhaseDescription, returnStampForViewer, returnReviewSettled, showReturnDeadline,
+  formatMoney, depositPhaseDescription, returnStampForViewer, returnReviewSettled, showReturnDeadline, payDepositButton, OWNER_CODE_WAITING_FOR_HOLD,
 } from "@/lib/depositCopy";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -1256,13 +1256,14 @@ export default function ChatScreen() {
             {/* ACCEPTED + in_app deposit: borrower pays deposit */}
             {showDepositNeeded && (
               <Pressable
-                style={[card.btn, { backgroundColor: "#0d9488", borderColor: "#0d9488" }]}
+                style={[card.btn, { backgroundColor: "#0d9488", borderColor: "#0d9488" }, payDepositButton(request as any).disabled && { opacity: 0.5 }]}
                 onPress={() => setShowDepositSheet(true)}
-                disabled={anyMutating}
+                disabled={anyMutating || payDepositButton(request as any).disabled}
+                testID="button-pay-deposit"
               >
                 <Shield size={14} color="#fff" strokeWidth={2} />
                 <Text style={[card.btnLabel, { color: "#fff" }]}>
-                  Pay Deposit
+                  {payDepositButton(request as any, "Pay Deposit").label}
                 </Text>
               </Pressable>
             )}
@@ -1271,7 +1272,7 @@ export default function ChatScreen() {
             {isOwner && status === "ACCEPTED" && takesInAppDeposit && (
               <View style={[card.infoBanner, { backgroundColor: colors.muted, borderColor: colors.border }]}>
                 <Text style={[card.infoBannerText, { color: colors.mutedForeground }]}>
-                  Waiting for the borrower to place their deposit hold.
+                  {(request as any).depositOpensAt ? OWNER_CODE_WAITING_FOR_HOLD : "Waiting for the borrower to pay their deposit."}
                 </Text>
               </View>
             )}

@@ -81,9 +81,9 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
     expect(screen.queryByTestId("row-processing-fee-charged")).toBeNull();
   });
 
-  it("fallback: a 4-day borrow shown as a hold whose card cannot hold it gets its own confirmation, not a silent charge", async () => {
+  it("fallback: a 3-day borrow shown as a hold whose card cannot hold it gets its own confirmation, not a silent charge", async () => {
     mocks.apiRequest.mockRejectedValueOnce(consentError(2.75)).mockResolvedValueOnce(ok({ selectionState: "confirmed", nextStep: "await_handoff" }));
-    renderModal({ startDate: "2026-12-01", endDate: "2026-12-04" });
+    renderModal({ startDate: "2026-12-01", endDate: "2026-12-03" });
     fireEvent.click(screen.getByTestId("button-authorize-deposit"));
     expect(await screen.findByTestId("screen-refundable-deposit-consent")).toBeInTheDocument();
     expect(screen.getByText("Your card can’t hold this deposit")).toBeInTheDocument();
@@ -113,16 +113,16 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
     expect((screen.getByTestId("button-authorize-deposit") as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("a 5-day or longer borrow (Dec 3-8) shows a refundable charge, not a hold", () => {
-    renderModal({ startDate: "2026-12-03", endDate: "2026-12-08" });
+  it("a borrow of 4 days or more (Dec 3-6 is 4 days) shows a refundable charge, not a hold", () => {
+    renderModal({ startDate: "2026-12-03", endDate: "2026-12-06" });
     expect(screen.getByText("Refundable charge")).toBeTruthy();
     expect(screen.getByTestId("button-authorize-deposit").textContent).toMatch(/^Pay \$\d+(\.\d\d)? fee \+ Place \$60 deposit$/);
     expect(screen.queryByTestId("text-hold-confirm-line")).toBeNull();
     expect(screen.getByText("Trust deposit")).toBeTruthy();
   });
 
-  it("a borrow of up to 4 days still shows a hold", () => {
-    renderModal({ startDate: "2026-12-03", endDate: "2026-12-06" });
+  it("a borrow of up to 3 days shows a hold", () => {
+    renderModal({ startDate: "2026-12-03", endDate: "2026-12-05" });
     expect(screen.getByTestId("button-authorize-deposit").textContent).toBe("Authorize $60 Deposit Hold");
     const line = screen.getByTestId("text-hold-confirm-line");
     expect(line).toHaveTextContent("Not a charge. Released after return unless there's a claim. Learn more");
@@ -138,7 +138,18 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
     expect(screen.getByTestId("text-deposit-processing-fee").textContent).toMatch(/^\$\d+\.\d\d$/);
     expect(screen.getByText("Processing fee")).toBeTruthy();
     cleanup();
-    renderModal({ startDate: "2026-12-03", endDate: "2026-12-06" });
+    renderModal({ startDate: "2026-12-03", endDate: "2026-12-05" });
     expect(screen.queryByTestId("row-deposit-processing-fee")).toBeNull();
+  });
+
+  it("a hold the bank wants to verify (3D Secure) says so, with a link to card settings, and does not fall back to a charge", async () => {
+    mocks.apiRequest.mockRejectedValueOnce(Object.assign(new Error("verify"), { status: 402, code: "CARD_VERIFICATION_REQUIRED" }));
+    renderModal({ startDate: "2026-12-03", endDate: "2026-12-05" });
+    fireEvent.click(screen.getByTestId("button-authorize-deposit"));
+    const box = await screen.findByTestId("text-card-verification-needed");
+    expect(box).toHaveTextContent("Your bank needs extra verification for this card. Try a different card.");
+    expect(screen.getByTestId("link-card-settings")).toHaveAttribute("href", "/settings");
+    expect(screen.queryByTestId("screen-refundable-deposit-consent")).toBeNull();
+    expect(mocks.apiRequest).toHaveBeenCalledTimes(1);
   });
 });

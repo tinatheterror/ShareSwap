@@ -230,6 +230,7 @@ test("the column exists with a USD default, so existing rows stay USD", async ()
 });
 
 // ── Rental deposit hold and rental charge ────────────────────────────────────
+// (A rental's deposit is always charged now; these two tests pass depositMode "authorization" to keep covering the old hold mechanics' currency stamping.)
 
 test("a new rental: the deposit hold and the rental charge are created in CAD, and the request records it", async () => {
   const renter = await newBorrower("renter");
@@ -237,7 +238,7 @@ test("a new rental: the deposit hold and the rental charge are created in CAD, a
   assert.equal(request.paymentCurrency, "usd", "the column default before anything is charged");
   const stripe = fakeStripe();
 
-  const hold = await createRentalPaymentHold({ requestId: request.id, userId: renter.id, confirmIfSaved: true, stripeClient: stripe as any });
+  const hold = await createRentalPaymentHold({ requestId: request.id, userId: renter.id, confirmIfSaved: true, stripeClient: stripe as any, depositMode: "authorization" });
   assert.equal(hold.status, 200, JSON.stringify(hold.body));
   assert.equal(stripe.calls.create.length, 1);
   assert.equal(stripe.calls.create[0].params.currency, "cad");
@@ -254,7 +255,7 @@ test("a USD rental already in progress: a new attempt, and the rental charge, ar
   const stripe = fakeStripe();
   stripe.seedCancelled(`pi_${UNIQUE}_old_usd`, "usd");
 
-  const hold = await createRentalPaymentHold({ requestId: request.id, userId: renter.id, confirmIfSaved: true, stripeClient: stripe as any });
+  const hold = await createRentalPaymentHold({ requestId: request.id, userId: renter.id, confirmIfSaved: true, stripeClient: stripe as any, depositMode: "authorization" });
   assert.equal(hold.status, 200, JSON.stringify(hold.body));
   assert.equal(stripe.calls.create[0].params.currency, "usd");
   assert.equal((await load(request.id)).paymentCurrency, "usd", "never flipped to CAD mid-request");
@@ -431,13 +432,13 @@ test("borrow deposit hold and platform fee: CAD for a new request, USD for a USD
   }
 });
 
-test("borrows of 1-4 days are held, 5 days or more are charged (consent first, with the fee shown), and the app never sets the fee", async () => {
+test("borrows of 1-3 days are held, 4 days or more are charged (consent first, with the fee shown), and the app never sets the fee", async () => {
   await startRoutes();
   try {
       const start = new Date(Date.now() + 3_600_000);
     const days = (n: number) => new Date(start.getTime() + (n - 1) * 86_400_000);
 
-    for (const n of [1, 2, 4]) {
+    for (const n of [1, 2, 3]) {
       const short = await newRequest(routeUser.id, { requestType: "BORROW", startDate: start, endDate: days(n) });
       const before = routeStripe.calls.create.length;
       const hold = await call("/api/stripe/create-deposit-hold", { method: "POST", body: JSON.stringify({ requestId: short.id }) });
@@ -447,7 +448,7 @@ test("borrows of 1-4 days are held, 5 days or more are charged (consent first, w
       assert.equal((await load(short.id)).depositMode, "authorization");
     }
 
-    for (const n of [5, 6, 14]) {
+    for (const n of [4, 5, 6, 14]) {
       const long = await newRequest(routeUser.id, { requestType: "BORROW", startDate: start, endDate: days(n) });
       const before = routeStripe.calls.create.length;
       const refused = await call("/api/stripe/create-deposit-hold", { method: "POST", body: JSON.stringify({ requestId: long.id }) });

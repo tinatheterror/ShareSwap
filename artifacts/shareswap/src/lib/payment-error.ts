@@ -6,6 +6,7 @@ const messages: Record<string, string> = {
   invalid_cvc: "Please check your card’s security code and try again.",
   incorrect_number: "Please check your card number and try again.",
   invalid_number: "Please check your card number and try again.",
+  CARD_VERIFICATION_REQUIRED: "Your bank needs extra verification for this card. Try a different card.",
   authentication_required: "Your card needs additional authentication. Authenticate or update your card in Payment Settings, then try again.",
 };
 

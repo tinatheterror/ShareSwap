@@ -6426,7 +6426,7 @@ Respond with ONLY the category name, nothing else.`
 
     // Free plan borrow limits (borrow-allowance.ts). A borrow counts against the monthly limit when it is ACCEPTED, not when
     // it is sent, so a request nobody answers never uses one up; sending only refuses a request that could not be accepted
-    // because the month is already used up. At most 3 borrow requests may wait for an answer at once.
+    // because the month is already used up. At most 5 borrow requests may wait for an answer at once.
     if (requestType === "BORROW") {
       const blockedBorrow = await getBlockingOverdueBorrow(req.user.id);
       if (blockedBorrow) {

@@ -209,9 +209,9 @@ test("the Member plan has no limit: accepting never refuses and never counts", a
   assert.equal((await counters(memberId)).n, 9);
 });
 
-// ── At most 3 pending at once ────────────────────────────────────────────────────
+// ── At most 5 pending at once ────────────────────────────────────────────────────
 
-test("a Free-plan member can have 3 pending borrow requests; the 4th is refused with a clear message, until one is answered", async () => {
+test("a Free-plan member can have 5 pending borrow requests; the 6th is refused with a clear message, until one is answered", async () => {
   await setAllowance(requesterId, 0, null);
   await clearPending(requesterId);
   const sent: number[] = [];
@@ -221,11 +221,11 @@ test("a Free-plan member can have 3 pending borrow requests; the 4th is refused 
     sent.push(response.json.id);
     requestIds.push(response.json.id);
   }
-  const fourth = await sendBorrow(requester, (await newItem()).id);
-  assert.equal(fourth.status, 403);
-  assert.equal(fourth.json.code, "PENDING_BORROW_LIMIT");
-  assert.equal(fourth.json.error, PENDING_BORROW_LIMIT_MESSAGE);
-  assert.match(fourth.json.error, /3 borrow requests/);
+  const sixth = await sendBorrow(requester, (await newItem()).id);
+  assert.equal(sixth.status, 403);
+  assert.equal(sixth.json.code, "PENDING_BORROW_LIMIT");
+  assert.equal(sixth.json.error, PENDING_BORROW_LIMIT_MESSAGE);
+  assert.match(sixth.json.error, /5 borrow requests/);
 
   assert.equal((await owner.patch(`/api/requests/${sent[0]}`, { status: "DECLINED" })).status, 200);
   const retry = await sendBorrow(requester, (await newItem()).id);

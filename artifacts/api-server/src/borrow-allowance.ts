@@ -4,10 +4,10 @@ import { db, itemRequests, users } from "@workspace/db";
 // The Free plan's borrow limits (Member and above have none):
 //   - 3 borrows per 30-day window, counted when a borrow is ACCEPTED (not when it is sent), so a request nobody answers
 //     never uses one up. Accepting reserves the slot in the same transaction that accepts.
-//   - 3 pending borrow requests open at once, so a requester cannot send requests to everyone at the same time.
+//   - 5 pending borrow requests open at once, so a requester cannot send requests to everyone at the same time.
 
 export const FREE_MONTHLY_BORROW_LIMIT = 3;
-export const FREE_PENDING_BORROW_LIMIT = 3;
+export const FREE_PENDING_BORROW_LIMIT = 5;
 const WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 export const BORROW_LIMIT_REACHED_CODE = "BORROW_LIMIT_REACHED";

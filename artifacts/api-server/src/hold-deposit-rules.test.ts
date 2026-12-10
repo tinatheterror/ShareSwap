@@ -86,7 +86,7 @@ test("the owner's code is hidden for a borrow of 3 days or less until its deposi
   const body = (await res.json()) as { pin: string | null; waitingForDeposit?: boolean; message?: string };
   assert.equal(body.pin, null);
   assert.equal(body.waitingForDeposit, true);
-  assert.equal(body.message, "Code will be available once the borrower authorizes the deposit hold.");
+  assert.equal(body.message, "Waiting for the borrower to place their deposit hold.");
 });
 
 test("the owner sees the code once the hold is placed (DEPOSIT_CONFIRMED)", async () => {

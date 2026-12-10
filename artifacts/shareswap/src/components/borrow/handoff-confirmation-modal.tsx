@@ -230,7 +230,7 @@ export function HandoffConfirmationModal({
               </>
             ) : ownerPin?.waitingForDeposit ? (
               <div data-testid="handoff-code-waiting-for-deposit" className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-3 text-sm text-amber-800">
-                {ownerPin.message || "Code will be available once the borrower authorizes the deposit hold."}
+                {ownerPin.message || "Waiting for the borrower to place their deposit hold."}
               </div>
             ) : ownerPin?.pinUsed ? (
               <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-3 text-sm text-emerald-700">

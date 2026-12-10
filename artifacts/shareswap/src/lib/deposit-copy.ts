@@ -126,7 +126,7 @@ export function payDepositButton(
 }
 
 /** What the owner sees in place of the handoff code until the borrower's deposit hold is placed. */
-export const OWNER_CODE_WAITING_FOR_HOLD = "Code will be available once the borrower authorizes the deposit hold.";
+export const OWNER_CODE_WAITING_FOR_HOLD = "Waiting for the borrower to place their deposit hold.";
 
 /** A deposit hold that fails because the card's bank wants extra verification (3D Secure). */
 export const CARD_VERIFICATION_REQUIRED_CODE = "CARD_VERIFICATION_REQUIRED";

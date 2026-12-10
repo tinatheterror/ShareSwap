@@ -22,7 +22,7 @@ describe("the Pay deposit button for a borrow with a deposit hold", () => {
 
 describe("the other deposit hold wording", () => {
   it("tells the owner when the code will be available", () => {
-    expect(OWNER_CODE_WAITING_FOR_HOLD).toBe("Code will be available once the borrower authorizes the deposit hold.");
+    expect(OWNER_CODE_WAITING_FOR_HOLD).toBe("Waiting for the borrower to place their deposit hold.");
   });
   it("tells a borrower whose bank wants verification to use a different card", () => {
     expect(CARD_VERIFICATION_MESSAGE).toBe("Your bank needs extra verification for this card. Try a different card.");

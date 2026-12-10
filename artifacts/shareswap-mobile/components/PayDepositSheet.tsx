@@ -83,6 +83,8 @@ export interface PayDepositSheetProps {
   endDate: string | null;
   /** User's reputation score — used to compute the trust discount. */
   trustScore: number;
+  /** An in-app borrow with no recorded maximum charge (switched from in-person by a counter-offer): the borrower must acknowledge it before paying. */
+  maxChargeAckNeeded?: boolean;
 }
 
 // ── Component ──────────────────────────────────────────────────────────────────
@@ -96,6 +98,7 @@ export function PayDepositSheet({
   startDate,
   endDate,
   trustScore,
+  maxChargeAckNeeded = false,
 }: PayDepositSheetProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -110,6 +113,9 @@ export function PayDepositSheet({
   // charge, so it needs its own confirmation. (A borrow of 4 days or more shows the charge up front and pays directly.)
   const [refundableConsent, setRefundableConsent] = useState<{ message: string; endpoint: string; amount: number; processingFee: number } | null>(null);
   const [succeededFee, setSucceededFee] = useState(0);
+  const [maxChargeAcknowledged, setMaxChargeAcknowledged] = useState(false);
+  // Sent with each payment call while the server has no maximum charge on this borrow; it records it then.
+  const ackBody = maxChargeAckNeeded ? { replacementValueAcknowledged: true } : {};
 
   // ── Calculations ─────────────────────────────────────────────────────────────
 
@@ -136,7 +142,7 @@ export function PayDepositSheet({
     try {
       const result = await apiPost<{ selectionState?: string; requiresAction?: boolean }>(
         endpoint,
-        {},
+        { ...ackBody },
       );
       if (result.selectionState === "payment_pending" || result.requiresAction) {
         setError(
@@ -166,7 +172,7 @@ export function PayDepositSheet({
     } finally {
       setProcessing(false);
     }
-  }, [qc, onSuccess]);
+  }, [qc, onSuccess, maxChargeAckNeeded]);
 
 
   const handlePay = useCallback(async () => {
@@ -177,7 +183,7 @@ export function PayDepositSheet({
       // before changing this into a refundable charge.
       const holdData = await apiPost<{ paymentIntentId: string }>(
         "/api/stripe/create-deposit-hold",
-        { depositAmount, requestId },
+        { depositAmount, requestId, ...ackBody },
       );
 
       // A held deposit has no processing fee. (A refundable charge, for 4 days or more, carries its fee in the same payment: see the
@@ -190,6 +196,7 @@ export function PayDepositSheet({
         trustScore,
         paymentIntentId: holdData.paymentIntentId,
         shareCoinAmount: shareCoins,
+        ...ackBody,
       });
 
       qc.invalidateQueries({ queryKey: ["/api/requests"] });
@@ -395,6 +402,30 @@ export function PayDepositSheet({
                 </Text>
               </View>
 
+              {/* Maximum charge acknowledgment: only when the server has no maximum recorded for this borrow */}
+              {maxChargeAckNeeded && Number((item as any).replacementValue) > 0 && (
+                <View testID="box-max-charge-confirm" style={{ gap: 6, marginBottom: 10 }}>
+                  <Text style={[s.breakdownNote, { color: colors.foreground, fontWeight: "600" }]}>
+                    {`Maximum Charge if Item Is Not Returned: $${Number((item as any).replacementValue)}`}
+                  </Text>
+                  <Text style={[s.breakdownNote, { color: colors.mutedForeground }]}>
+                    Only charged if the item is not returned and a claim is approved. Your deposit is applied first, and the total never goes above this amount.
+                  </Text>
+                  <Pressable
+                    testID="checkbox-max-charge-confirm"
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: maxChargeAcknowledged }}
+                    onPress={() => setMaxChargeAcknowledged((v) => !v)}
+                    style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+                  >
+                    <View style={{ width: 18, height: 18, borderRadius: 4, borderWidth: 1.5, borderColor: maxChargeAcknowledged ? PRIMARY : colors.border, backgroundColor: maxChargeAcknowledged ? PRIMARY : "#fff" }} />
+                    <Text style={[s.breakdownNote, { color: colors.foreground, flex: 1 }]}>
+                      {`I understand I may be charged up to $${Number((item as any).replacementValue)} if I don't return the item.`}
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
+
               {/* ShareCoins note */}
               <View style={s.coinRow}>
                 <Coins size={12} color="#0d9488" strokeWidth={2} />
@@ -425,7 +456,7 @@ export function PayDepositSheet({
               <Pressable
                 style={[s.primaryBtn, { backgroundColor: PRIMARY, opacity: processing ? 0.7 : 1 }]}
                 onPress={handlePay}
-                disabled={processing || !pricesReady}
+                disabled={processing || !pricesReady || (maxChargeAckNeeded && !maxChargeAcknowledged)}
               >
                 {processing ? (
                   <ActivityIndicator size="small" color="#fff" />

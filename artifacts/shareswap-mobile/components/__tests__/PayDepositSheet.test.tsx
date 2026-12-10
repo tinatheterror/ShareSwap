@@ -27,7 +27,7 @@ jest.mock("lucide-react-native", () => {
 });
 
 const trees: renderer.ReactTestRenderer[] = [];
-function renderSheet(over: { replacementValue?: number | null; startDate?: string; endDate?: string } = {}) {
+function renderSheet(over: { replacementValue?: number | null; startDate?: string; endDate?: string; maxChargeAckNeeded?: boolean } = {}) {
   let tree!: renderer.ReactTestRenderer;
   act(() => {
     tree = renderer.create(
@@ -35,6 +35,7 @@ function renderSheet(over: { replacementValue?: number | null; startDate?: strin
         visible onClose={jest.fn()} onSuccess={jest.fn()} requestId={42} trustScore={0}
         item={{ name: "Camping stove", tier: 2, originalValue: "$50–$199", shareCoinPrice: 7, replacementValue: "replacementValue" in over ? over.replacementValue : 200 } as never}
         startDate={over.startDate ?? "2026-12-01"} endDate={over.endDate ?? "2026-12-03"}
+        maxChargeAckNeeded={over.maxChargeAckNeeded}
       />,
     );
   });
@@ -176,4 +177,26 @@ test("the processing fee shows in the breakdown under the trust deposit for a ch
   const hold = renderSheet({ startDate: "2026-12-03", endDate: "2026-12-05" });
   expect(hold.root.findAllByProps({ testID: "deposit-processing-fee" })).toHaveLength(0);
   expect(json(hold)).not.toContain("Processing fee");
+});
+
+test("a borrow with no recorded maximum charge shows the box and checkbox, and cannot be paid until it is ticked", async () => {
+  jest.mocked(apiPost).mockResolvedValueOnce({ paymentIntentId: "pi_hold" } as never).mockResolvedValueOnce({} as never);
+  const tree = renderSheet({ maxChargeAckNeeded: true });
+  expect(textOf(tree.root)).toContain("Maximum Charge if Item Is Not Returned: $200");
+  const pay = () => tree.root.findAll((n) => typeof n.props.onPress === "function" && textOf(n).includes("Authorize "))[0];
+  expect(pay().props.disabled).toBe(true);
+  await press(tree, (n) => n.props.testID === "checkbox-max-charge-confirm");
+  expect(pay().props.disabled).toBeFalsy();
+  await press(tree, hasText("Authorize "));
+  const calls = jest.mocked(apiPost).mock.calls;
+  expect(calls[0][1]).toMatchObject({ requestId: 42, replacementValueAcknowledged: true });
+  expect(calls[1][1]).toMatchObject({ replacementValueAcknowledged: true });
+});
+
+test("a borrow whose maximum is already recorded shows no box and sends no acknowledgment", async () => {
+  jest.mocked(apiPost).mockResolvedValueOnce({ paymentIntentId: "pi_hold" } as never).mockResolvedValueOnce({} as never);
+  const tree = renderSheet();
+  expect(textOf(tree.root)).not.toContain("Maximum Charge if Item Is Not Returned");
+  await press(tree, hasText("Authorize "));
+  expect(jest.mocked(apiPost).mock.calls[0][1]).not.toHaveProperty("replacementValueAcknowledged");
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db, itemRequests, items, notifications, pool, requestLifecycleEvents, users } from "@workspace/db";
 import { hashPassword } from "./auth.js";
 import { Client, startApp } from "./auth-test-client.js";
@@ -36,6 +36,8 @@ async function seed(fields: Partial<typeof itemRequests.$inferInsert> & { startO
     itemId: item.id, requesterId: borrowerId, requestType: "BORROW", status: "ACCEPTED", depositMethod: "in_app",
     acceptedAt: new Date(Date.now() - 3 * DAY), startDate: asDate(dayFrom(startOffset)), endDate: asDate(dayFrom(startOffset + days - 1)),
     handoffPin: "4821", pinExpiresAt: new Date(Date.now() + 5 * DAY),
+    // A normal in-app borrow has its maximum charge recorded when it is sent; the tests about a missing one pass null.
+    maxLiabilityAmount: "100.00",
     ...rest,
   } as typeof itemRequests.$inferInsert).returning({ id: itemRequests.id, itemId: itemRequests.itemId });
   requestIds.push(request.id);
@@ -259,4 +261,57 @@ test("8 days late on a hold: the daily reminder adds the claim deadline, or says
   assert.ok(released.message.endsWith("Please arrange its return. The deposit has been released."), released.message);
   const stage = await ownerNotice(lapsed.id, "return_stage_seriously_overdue_owner");
   if (stage.length) assert.ok(stage[0].message.endsWith("The deposit has been released."), stage[0].message);
+});
+
+// ── a borrow switched from in-person to in-app has no recorded maximum charge ────────────────────
+
+const ackFlags = async (client: Client) =>
+  (await (await client.get("/api/requests")).json()) as Array<{ id: number; maxChargeAckNeeded: boolean }>;
+const rowOf = async (id: number) => (await db.select().from(itemRequests).where(eq(itemRequests.id, id)))[0];
+
+test("an in-app borrow with no recorded maximum charge is flagged for the borrower only", async () => {
+  const unrecorded = await seed({ startOffset: 5, days: 2, maxLiabilityAmount: null });
+  const recorded = await seed({ startOffset: 5, days: 2 });
+  const inPerson = await seed({ startOffset: 5, days: 2, depositMethod: "in_person", maxLiabilityAmount: null });
+  const mine = await ackFlags(borrower);
+  assert.equal(mine.find((r) => r.id === unrecorded.id)?.maxChargeAckNeeded, true);
+  assert.equal(mine.find((r) => r.id === recorded.id)?.maxChargeAckNeeded, false);
+  assert.equal(mine.find((r) => r.id === inPerson.id)?.maxChargeAckNeeded, false, "an in-person deposit needs none");
+  assert.equal((await ackFlags(owner)).find((r) => r.id === unrecorded.id)?.maxChargeAckNeeded, false, "the owner sees nothing extra");
+});
+
+test("the borrower cannot start paying until they acknowledge the maximum, and acknowledging records it", async () => {
+  const r = await seed({ startOffset: 5, days: 2, maxLiabilityAmount: null });
+  for (const call of [
+    () => borrower.post("/api/stripe/create-deposit-hold", { requestId: r.id }),
+    () => borrower.post("/api/stripe/create-deposit-hold", { requestId: r.id, replacementValueAcknowledged: "true" }),
+    () => borrower.post(`/api/requests/${r.id}/pay-deposit`, {}),
+    () => borrower.post(`/api/requests/${r.id}/confirm-refundable-deposit`, {}),
+  ]) {
+    const res = await call();
+    assert.equal(res.status, 400);
+    assert.equal(((await res.json()) as { code: string }).code, "REPLACEMENT_VALUE_ACK_REQUIRED");
+  }
+  assert.equal((await rowOf(r.id)).maxLiabilityAmount, null, "nothing is recorded without the tick");
+
+  // With the tick it goes on (here to the hold not being open yet, before any card is touched) and the terms are recorded.
+  const ok = await borrower.post("/api/stripe/create-deposit-hold", { requestId: r.id, replacementValueAcknowledged: true });
+  assert.equal(ok.status, 409);
+  assert.equal(((await ok.json()) as { code: string }).code, DEPOSIT_NOT_OPEN_CODE);
+  const row = await rowOf(r.id);
+  assert.equal(row.maxLiabilityAmount, "100.00");
+  assert.equal(row.maxLiabilityCurrency, "CAD");
+  assert.ok(row.replacementValueAcknowledgedAt);
+  assert.ok(row.offSessionConsentAt);
+  assert.equal((await ackFlags(borrower)).find((x) => x.id === r.id)?.maxChargeAckNeeded, false, "once recorded the box is gone");
+  // A later call no longer asks.
+  const again = await borrower.post("/api/stripe/create-deposit-hold", { requestId: r.id });
+  assert.equal(again.status, 409);
+});
+
+test("only the borrower is asked or recorded: the owner calling the same routes is refused as before", async () => {
+  const r = await seed({ startOffset: 5, days: 2, maxLiabilityAmount: null });
+  const res = await owner.post("/api/stripe/create-deposit-hold", { requestId: r.id, replacementValueAcknowledged: true });
+  assert.equal(res.status, 403);
+  assert.equal((await rowOf(r.id)).maxLiabilityAmount, null);
 });

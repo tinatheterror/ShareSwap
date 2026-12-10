@@ -226,6 +226,7 @@ import { isOriginalValueRange, ORIGINAL_VALUE_RANGES, shareCoinTierForRange, sha
 import { rentalPlatformFeeRate } from "../platform-fee";
 import { DEPOSIT_OPEN_EVERY_MS, sendDepositOpenNotifications } from "../deposit-open-reminders";
 import { holdClaimDeadline, holdClaimDeadlinePassedMessage, releasedHoldNoClaimMessage, holdClaimState, ownerEscalationMessage, ownerStageMessage } from "../hold-claim-deadline";
+import { ensureNonReturnTerms, needsNonReturnTerms } from "../non-return-terms";
 import { CARD_VERIFICATION_MESSAGE, CARD_VERIFICATION_REQUIRED_CODE, isCardVerificationRequired } from "../card-verification";
 import { DEPOSIT_NOT_OPEN_CODE, depositNotOpenMessage, depositNotYetOpen, holdDepositOpensAt, isHoldBorrow, OWNER_CODE_WAITING_FOR_HOLD, OWNER_CODE_WAITING_FOR_PAYMENT } from "../deposit-timing";
 import { borrowDays, borrowDepositBase, borrowDepositMode, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, depositProcessingFee, pricingBandsPayload, processingFeeFor, rentalDepositMode, type DepositMode } from "../deposit-bands";
@@ -6718,6 +6719,7 @@ Respond with ONLY the category name, nothing else.`
         createdAt: itemRequests.createdAt,
         deliveryMethod: itemRequests.deliveryMethod,
         depositMethod: itemRequests.depositMethod,
+        maxLiabilityAmount: itemRequests.maxLiabilityAmount,
         deliveryConfirmed: itemRequests.deliveryConfirmed,
         deliveryConfirmedAt: itemRequests.deliveryConfirmedAt,
         // Trust deposit fields
@@ -6836,6 +6838,9 @@ Respond with ONLY the category name, nothing else.`
       createdAt: r.createdAt,
       deliveryMethod: r.deliveryMethod,
       depositMethod: r.depositMethod,
+      // An in-app borrow with no recorded maximum charge (an in-person one switched to in-app by a counter-offer): the borrower must
+      // acknowledge it on "Confirm your borrow" before paying. Only the borrower is told; the owner sees nothing extra.
+      maxChargeAckNeeded: r.requesterId === req.user.id && r.status === "ACCEPTED" && needsNonReturnTerms(r, { replacementValue: r.itemReplacementValue }),
       deliveryConfirmed: r.deliveryConfirmed,
       deliveryConfirmedAt: r.deliveryConfirmedAt,
       trustDepositAmount: r.trustDepositAmount,
@@ -8023,6 +8028,9 @@ Respond with ONLY the category name, nothing else.`
     try {
       const requestId = Number(req.body?.requestId);
       if (!Number.isInteger(requestId)) return res.status(400).json({ error: "Invalid request ID" });
+      // An in-app borrow with no recorded maximum charge (switched from in-person by a counter-offer) needs the borrower's acknowledgment first.
+      const termsBlock = await ensureNonReturnTerms(requestId, req.user.id, req.body?.replacementValueAcknowledged === true);
+      if (termsBlock) return res.status(termsBlock.status).json(termsBlock.body);
       if (!(await cardIsUsableBeforeCharge(dealStripe as any, dbCardStore, req.user.id))) {
         return res.status(400).json({ error: READD_CARD_MESSAGE, code: "CARD_STALE" });
       }
@@ -8566,6 +8574,8 @@ Respond with ONLY the category name, nothing else.`
         return res.status(400).json({ error: "Invalid request ID" });
       }
       if (await rejectIfHandoffWindowClosed(requestId, res, req.user.id)) return;
+      const termsBlock = await ensureNonReturnTerms(requestId, req.user.id, req.body?.replacementValueAcknowledged === true);
+      if (termsBlock) return res.status(termsBlock.status).json(termsBlock.body);
       const result = await confirmRefundableDeposit({ requestId, userId: req.user.id });
       return res.status(result.status).json(result.body);
     } catch (error: any) {
@@ -8638,6 +8648,10 @@ Respond with ONLY the category name, nothing else.`
     try {
       const requestId = parseInt(req.params.requestId);
       if (await rejectIfHandoffWindowClosed(requestId, res, req.user.id, req.body?.paymentIntentId)) return;
+      {
+        const termsBlock = await ensureNonReturnTerms(requestId, req.user.id, req.body?.replacementValueAcknowledged === true);
+        if (termsBlock) return res.status(termsBlock.status).json(termsBlock.body);
+      }
       const { 
         depositAmount, 
         baseDepositAmount, 

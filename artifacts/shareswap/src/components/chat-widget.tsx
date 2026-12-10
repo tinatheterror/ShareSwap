@@ -2683,6 +2683,7 @@ export function ChatWidget() {
             depositMethod: selectedRequest.depositMethod || "in_app",
             startDate: selectedRequest.startDate,
             endDate: selectedRequest.endDate,
+            maxChargeAckNeeded: !!(selectedRequest as any).maxChargeAckNeeded,
           }}
           item={{
             name: selectedRequest.item.name,

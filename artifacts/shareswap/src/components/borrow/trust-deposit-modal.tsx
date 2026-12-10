@@ -63,6 +63,8 @@ interface TrustDepositModalProps {
     depositMethod: string;
     startDate?: string | null;
     endDate?: string | null;
+    /** An in-app borrow with no recorded maximum charge (switched from in-person by a counter-offer): the borrower must acknowledge it before paying. */
+    maxChargeAckNeeded?: boolean;
   };
   item: {
     name: string;
@@ -97,6 +99,10 @@ export function TrustDepositModal({
   const [authenticationClientSecret, setAuthenticationClientSecret] = useState<string | null>(null);
   // The bank wants extra verification (3D Secure) for this card, which a deposit hold can't show: say so, with a way to change the card.
   const [cardVerificationNeeded, setCardVerificationNeeded] = useState(false);
+  const [maxChargeAcknowledged, setMaxChargeAcknowledged] = useState(false);
+  const needsMaxChargeAck = !isRental && !!request.maxChargeAckNeeded;
+  // Sent with each payment call while the server has no maximum charge on this borrow; it records it then.
+  const ackBody = needsMaxChargeAck ? { replacementValueAcknowledged: true } : {};
 
   const bands = usePricingBands();
   // The item's replacement value sets the deposit (its deposit band's share, less the trust discount), not its price range or ShareCoin tier.
@@ -129,6 +135,7 @@ export function TrustDepositModal({
       // any fee endpoint is called.
       const holdRes = await apiRequest("POST", "/api/stripe/create-deposit-hold", {
         requestId: request.id,
+        ...ackBody,
       });
       const holdData = await holdRes.json();
       if (!holdData.paymentIntentId) throw new Error(holdData.error || "Failed to create deposit hold");
@@ -144,6 +151,7 @@ export function TrustDepositModal({
           trustScore,
           paymentIntentId: holdData.paymentIntentId,
           shareCoinAmount,
+          ...ackBody,
         },
       );
       return response.json();
@@ -179,7 +187,7 @@ export function TrustDepositModal({
   const confirmRefundableMutation = useMutation({
     mutationFn: async (endpoint: string) => {
       setIsProcessing(true);
-      return (await apiRequest("POST", endpoint, {})).json();
+      return (await apiRequest("POST", endpoint, { ...ackBody })).json();
     },
     onSuccess: (data) => {
       setIsProcessing(false);
@@ -332,7 +340,24 @@ export function TrustDepositModal({
               ) : null}
             </div>
 
-            {Number((item as any).replacementValue) > 0 && (
+            {needsMaxChargeAck && Number((item as any).replacementValue) > 0 && (
+              <div className="bg-white border border-gray-200 rounded-lg p-2 mb-3 space-y-1.5 text-left" data-testid="box-max-charge-confirm">
+                <p className="text-sm font-medium text-gray-700">Maximum Charge if Item Is Not Returned: {formatMoney(Number((item as any).replacementValue))}</p>
+                <p className="text-xs text-gray-600">Only charged if the item is not returned and a claim is approved. Your deposit is applied first, and the total never goes above this amount.</p>
+                <label className="flex items-start gap-2 text-xs text-gray-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={maxChargeAcknowledged}
+                    onChange={(e) => setMaxChargeAcknowledged(e.target.checked)}
+                    className="h-3.5 w-3.5 mt-0.5 accent-teal-600"
+                    data-testid="checkbox-max-charge-confirm"
+                  />
+                  <span>I understand I may be charged up to {formatMoney(Number((item as any).replacementValue))} if I don't return the item.</span>
+                </label>
+              </div>
+            )}
+
+            {!needsMaxChargeAck && Number((item as any).replacementValue) > 0 && (
               <p className="text-center text-xs text-gray-600 mb-2" data-testid="text-max-charge">
                 Maximum charge if not returned: <span className="font-semibold">{formatMoney(Number((item as any).replacementValue))}</span>
               </p>
@@ -360,7 +385,7 @@ export function TrustDepositModal({
 
             <Button
               onClick={() => payDepositMutation.mutate()}
-              disabled={isProcessing || !depositReady}
+              disabled={isProcessing || !depositReady || (needsMaxChargeAck && !maxChargeAcknowledged)}
               data-testid="button-authorize-deposit"
               className="w-full h-12 bg-teal-600 hover:bg-teal-700 text-white text-base font-medium rounded-xl mb-2"
             >

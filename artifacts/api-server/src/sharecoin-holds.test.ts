@@ -429,7 +429,7 @@ test("a dispute decided for the borrower (the handoff did not happen) releases t
 // ── The deposit step ──────────────────────────────────────────────────────────────
 
 test("paying the deposit for a borrow that holds nothing reserves the coins by the server's quote, or answers with the modal", async () => {
-  const borrow = await pendingBorrow({ status: "ACCEPTED", depositMethod: "in_app" } as any);
+  const borrow = await pendingBorrow({ status: "ACCEPTED", depositMethod: "in_app", maxLiabilityAmount: "100.00" } as any);
 
   await setCoins(requesterId, 5);
   const short = await requester.post(`/api/requests/${borrow.id}/pay-deposit`, { depositAmount: 20, shareCoinAmount: 1 });

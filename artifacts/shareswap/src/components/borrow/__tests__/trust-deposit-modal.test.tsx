@@ -18,11 +18,11 @@ vi.mock("@stripe/react-stripe-js", () => ({
 import { TrustDepositModal } from "../trust-deposit-modal";
 
 const ok = (body: unknown) => ({ json: async () => body });
-const renderModal = (over: { replacementValue?: number | null; startDate?: string; endDate?: string} = {}) => render(
+const renderModal = (over: { replacementValue?: number | null; startDate?: string; endDate?: string; maxChargeAckNeeded?: boolean } = {}) => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>
     <TrustDepositModal
       isOpen onClose={vi.fn()} requestType="BORROW" ownerId={1} trustScore={0} onSuccess={vi.fn()}
-      request={{ id: 42, itemId: 7, deliveryMethod: "pickup", depositMethod: "in_app", startDate: over.startDate ?? "2026-12-01", endDate: over.endDate ?? "2026-12-03" }}
+      request={{ id: 42, itemId: 7, deliveryMethod: "pickup", depositMethod: "in_app", startDate: over.startDate ?? "2026-12-01", endDate: over.endDate ?? "2026-12-03", maxChargeAckNeeded: over.maxChargeAckNeeded }}
       item={{ name: "Camping stove", tier: 2, replacementValue: "replacementValue" in over ? over.replacementValue : 200, shareCoinPrice: "7", photos: [] }}
     />
   </QueryClientProvider>,
@@ -151,5 +151,37 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
     expect(screen.getByTestId("link-card-settings")).toHaveAttribute("href", "/settings");
     expect(screen.queryByTestId("screen-refundable-deposit-consent")).toBeNull();
     expect(mocks.apiRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("a borrow with no recorded maximum charge shows the box and checkbox, and cannot be paid until it is ticked", async () => {
+    mocks.apiRequest
+      .mockResolvedValueOnce(ok({ paymentIntentId: "pi_hold" }))
+      .mockResolvedValueOnce(ok({ nextStep: "await_handoff" }));
+    renderModal({ maxChargeAckNeeded: true });
+    expect(screen.getByTestId("box-max-charge-confirm")).toHaveTextContent("Maximum Charge if Item Is Not Returned: $200");
+    expect(screen.queryByTestId("text-max-charge")).toBeNull();
+    const button = screen.getByTestId("button-authorize-deposit");
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(mocks.apiRequest).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("checkbox-max-charge-confirm"));
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledTimes(2));
+    // The acknowledgment goes with the payment calls, for the server to record.
+    expect(mocks.apiRequest.mock.calls[0][2]).toMatchObject({ requestId: 42, replacementValueAcknowledged: true });
+    expect(mocks.apiRequest.mock.calls[1][2]).toMatchObject({ replacementValueAcknowledged: true });
+  });
+
+  it("a borrow whose maximum is already recorded shows no box and sends no acknowledgment", async () => {
+    mocks.apiRequest
+      .mockResolvedValueOnce(ok({ paymentIntentId: "pi_hold" }))
+      .mockResolvedValueOnce(ok({ nextStep: "await_handoff" }));
+    renderModal();
+    expect(screen.queryByTestId("box-max-charge-confirm")).toBeNull();
+    expect(screen.getByTestId("text-max-charge")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("button-authorize-deposit"));
+    await waitFor(() => expect(mocks.apiRequest).toHaveBeenCalledTimes(2));
+    expect(mocks.apiRequest.mock.calls[0][2]).not.toHaveProperty("replacementValueAcknowledged");
   });
 });

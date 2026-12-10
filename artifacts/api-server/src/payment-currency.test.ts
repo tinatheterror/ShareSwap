@@ -153,6 +153,8 @@ async function newRequest(requesterId: number, overrides: Partial<typeof itemReq
       status: "ACCEPTED",
       startDate: new Date(Date.now() + 60 * 60 * 1000),
       endDate: new Date(Date.now() + 25 * 60 * 60 * 1000),
+      // A normal in-app request has its maximum charge recorded when it is sent (a borrow without one must be acknowledged before paying).
+      maxLiabilityAmount: "100.00",
       ...overrides,
     })
     .returning();

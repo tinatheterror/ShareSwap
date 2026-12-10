@@ -2093,6 +2093,7 @@ export default function ChatScreen() {
           startDate={request.startDate}
           endDate={request.endDate}
           trustScore={Number((user as any)?.trustScore ?? 0)}
+          maxChargeAckNeeded={!!(request as any).maxChargeAckNeeded}
         />
       )}
 

@@ -408,7 +408,7 @@ export default function VerificationScreen() {
               {[
                 { icon: "check-circle" as const, text: "A verified badge builds instant trust with neighbours" },
                 { icon: "trust-score" as const, text: "Improve your trust score and become a preferred choice for sharing" },
-                { icon: "eye" as const,    text: "Verified users are prioritized in urgent requests and search results" },
+                { icon: "eye" as const,    text: "Verified users appear higher in search results and in owners' request lists" },
               ].map(({ icon, text }) => (
                 <View key={text} style={styles.whyRow}>
                   {icon === "trust-score" ? <TrustScoreIcon size={26} color="#0d9488" /> : <Feather name={icon} size={22} color="#0d9488" />}

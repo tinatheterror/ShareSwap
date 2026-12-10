@@ -580,8 +580,7 @@ export default function VerificationPage() {
                   <div className="flex flex-col sm:flex-row items-center sm:items-start gap-2 sm:gap-3 text-center sm:text-left">
                     <Eye className="h-8 w-8 sm:h-12 sm:w-12 flex-shrink-0 text-teal-600" />
                     <span>
-                      Verified users are prioritized in urgent requests and
-                      search results
+                      Verified users appear higher in search results and in owners' request lists
                     </span>
                   </div>
                 </div>

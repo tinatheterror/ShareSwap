@@ -2128,7 +2128,7 @@ export default function ChatScreen() {
 /** Under the request card of a borrow or rental, until the item is back: the optional pickup photos, kept as evidence for a later claim. */
 function ConditionPhotosLink({ colors, onPress }: { colors: ReturnType<typeof useColors>; onPress: () => void }) {
   return (
-    <View style={{ paddingHorizontal: 12, paddingBottom: 12, gap: 6, alignItems: "center" }}>
+    <View style={{ paddingHorizontal: 12, paddingBottom: 2, gap: 6, alignItems: "center" }}>
       <Pressable testID="add-condition-photos" onPress={onPress} hitSlop={6}>
         <Text style={{ color: colors.primary, fontSize: 12 }}>Add condition photos (optional)</Text>
       </Pressable>

@@ -2019,7 +2019,7 @@ export function ChatWidget() {
                     );
                     if (!partnerRequest) return null;
                     return (
-                      <div className="mb-3">
+                      <div className="mb-1.5">
                         {renderRequestCard(partnerRequest)}
                         <ConditionPhotosLink request={partnerRequest} />
                         {partnerRequest.item.ownerId === user?.id && (

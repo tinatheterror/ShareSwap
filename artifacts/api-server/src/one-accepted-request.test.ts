@@ -298,3 +298,15 @@ test("a user can still make a request for an item that has an accepted one, and 
   // An in-person deposit moves straight on from ACCEPTED to DEPOSIT_CONFIRMED: either way it is accepted now.
   assert.ok(["ACCEPTED", "DEPOSIT_CONFIRMED"].includes(await statusOf(row.id)));
 });
+
+test("accepting an in-person borrow records the agreed deposit, so the get/give-the-deposit reminders can name the amount", async () => {
+  const item = await seedItem({ replacementValue: 100 });
+  const pending = await seedRequest(item);
+  const response = await accept(pending);
+  assert.equal(response.status, 200, await response.clone().text());
+  const [row] = await db.select().from(itemRequests).where(eq(itemRequests.id, pending));
+  assert.equal(row.status, "DEPOSIT_CONFIRMED");
+  assert.ok(Number(row.trustDepositAmount) >= 5, `deposit recorded: ${row.trustDepositAmount}`);
+  assert.equal(Number(row.trustDepositAmount), Number(((await response.json()) as any).trustDepositAmount ?? row.trustDepositAmount));
+  assert.equal(row.depositPaymentIntentId, null, "nothing is charged or held in the app");
+});

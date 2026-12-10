@@ -1108,6 +1108,28 @@ export function computeAuthoritativeBorrowDeposit(item: any, trustScore: number 
 }
 
 /**
+ * The agreed deposit of an in-person borrow, worked out the same way as an in-app one (item value band, less the borrower's trust discount),
+ * so the owner's and borrower's "get / give the deposit" reminders can name the amount. Nothing is paid in the app. Empty when the item has no value.
+ */
+async function inPersonDepositFields(requestId: number) {
+  const [row] = await db
+    .select({ item: items, trustScore: users.trustScore })
+    .from(itemRequests)
+    .innerJoin(items, eq(items.id, itemRequests.itemId))
+    .innerJoin(users, eq(users.id, itemRequests.requesterId))
+    .where(eq(itemRequests.id, requestId))
+    .limit(1);
+  if (!row || !(Number(row.item.replacementValue) > 0)) return {};
+  const calc = computeAuthoritativeBorrowDeposit(row.item, row.trustScore ?? null);
+  return {
+    trustDepositAmount: calc.amount.toString(),
+    trustDepositBaseAmount: calc.base.toString(),
+    trustDiscountPercentage: calc.discount,
+    requesterTrustScoreSnapshot: calc.trust,
+  };
+}
+
+/**
  * Core logic behind POST /api/rentals/create-payment-hold, pulled out of the route
  * handler so it can be exercised directly in tests with an injected Stripe client
  * instead of a live network call. Returns an HTTP-shaped { status, body } pair —
@@ -7168,7 +7190,7 @@ Respond with ONLY the category name, nothing else.`
       ) {
         const [advanced] = await db
           .update(itemRequests)
-          .set({ status: "DEPOSIT_CONFIRMED" })
+          .set({ status: "DEPOSIT_CONFIRMED", ...(await inPersonDepositFields(requestId)) })
           .where(eq(itemRequests.id, requestId))
           .returning();
         if (advanced) {
@@ -7931,7 +7953,7 @@ Respond with ONLY the category name, nothing else.`
       if (inPersonBorrowDeposit) {
         const [advanced] = await db
           .update(itemRequests)
-          .set({ status: "DEPOSIT_CONFIRMED" })
+          .set({ status: "DEPOSIT_CONFIRMED", ...(await inPersonDepositFields(requestId)) })
           .where(eq(itemRequests.id, requestId))
           .returning();
         if (advanced) finalRequest = advanced;

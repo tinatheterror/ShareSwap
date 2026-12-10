@@ -986,6 +986,21 @@ async function finalizeReturn(
       }
     }
 
+    // The lender is asked to review the borrower. The apps also pop a review sheet when they see the return complete, but a return finished
+    // in the background (a stuck release that recovery completes later) happens while nobody is watching, so the ask is also kept here.
+    {
+      const [existingReviewAsk] = await tx.select({ id: notifications.id }).from(notifications).where(and(
+        eq(notifications.requestId, requestId), eq(notifications.userId, row.item.ownerId!), eq(notifications.type, "review_requested"),
+      )).limit(1);
+      if (!existingReviewAsk) {
+        await tx.insert(notifications).values({
+          userId: row.item.ownerId!, requestId, itemId: row.item.id, isRead: false, type: "review_requested",
+          title: "How did the return go?",
+          message: `"${itemName}" is back. Leave a review for the borrower.`,
+        });
+      }
+    }
+
     await tx.update(depositSettlementOperations).set({
       status: "SETTLED",
       error: null,

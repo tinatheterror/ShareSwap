@@ -382,7 +382,7 @@ test("persists the return release operation before Stripe and releases current a
 const missingAtStripe = (id: string) => Object.assign(new Error(`No such payment_intent: '${id}'`), { code: "resource_missing", type: "StripeInvalidRequestError" });
 
 test("a deposit hold that lapsed long ago and that Stripe no longer has does not block the return: nothing is left to release", async (t) => {
-  const { request, stripe } = await fixture(t);
+  const { owner, request, stripe } = await fixture(t);
   await db.update(itemRequests).set({
     depositStatus: "EXPIRED_UNSECURED", depositAuthorizationExpiresAt: new Date(Date.now() - 49 * 24 * 3_600_000),
   }).where(eq(itemRequests.id, request.id));
@@ -395,6 +395,12 @@ test("a deposit hold that lapsed long ago and that Stripe no longer has does not
   const final = await state(request.id);
   assert.equal(final.request.status, "COMPLETED");
   assert.equal(final.operations[0].status, "SETTLED");
+  // The lender is asked to review the borrower, once, even though nobody was watching when recovery finished the return.
+  const asks = await db.select().from(notifications).where(and(eq(notifications.requestId, request.id), eq(notifications.type, "review_requested")));
+  assert.equal(asks.length, 1);
+  assert.equal(asks[0].userId, owner.id);
+  assert.equal(asks[0].title, "How did the return go?");
+  assert.match(asks[0].message, /is back\. Leave a review for the borrower\.$/);
 });
 
 test("a hold still inside its window that Stripe does not know stays pending: the return never guesses about money", async (t) => {

@@ -474,6 +474,42 @@ async function releaseAuthorization(
   return { complete: false, releasedSomething: false };
 }
 
+/** Stripe's answer for a PaymentIntent it has no record of (a hold from another Stripe account or key mode, for instance). */
+const isMissingPaymentIntent = (error: unknown) =>
+  (error as any)?.code === "resource_missing" || /No such payment_?intent/i.test(String((error as any)?.message ?? ""));
+
+/**
+ * True when this PaymentIntent is a deposit HOLD that has already lapsed and Stripe no longer has it, so a return has nothing to release and
+ * must not stay stuck "being reconciled". Anything else (a charge, a hold still within its window, any other Stripe error) is left to the
+ * normal release, which never guesses about money.
+ */
+async function lapsedHoldIsGone(
+  database: RecoveryDatabase,
+  stripeClient: ReturnRecoveryStripeClient,
+  requestId: number,
+  paymentIntentId: string,
+  snapshot: OperationSnapshot,
+  beforeStripeCall: () => Promise<void>,
+): Promise<boolean> {
+  const mode = snapshot.paymentIntentModes[paymentIntentId]
+    ?? (paymentIntentId === snapshot.currentPaymentIntentId ? snapshot.depositMode : null);
+  if (mode !== "authorization") return false;
+  const [request] = await database.select().from(itemRequests).where(eq(itemRequests.id, requestId)).limit(1);
+  if (!request || paymentIntentId !== request.depositPaymentIntentId) return false;
+  const expiresAt = request.depositAuthorizationExpiresAt ? new Date(request.depositAuthorizationExpiresAt).getTime() : null;
+  const lapsed = request.depositStatus === "EXPIRED_UNSECURED" || (expiresAt !== null && expiresAt < Date.now());
+  if (!lapsed) return false;
+  try {
+    await beforeStripeCall();
+    await stripeClient.paymentIntents.retrieve(paymentIntentId);
+    return false; // Stripe still has it: release it the normal way.
+  } catch (error) {
+    if (!isMissingPaymentIntent(error)) return false;
+    console.warn(`[return-recovery] request ${requestId}: lapsed hold ${paymentIntentId} is unknown to Stripe; nothing to release`);
+    return true;
+  }
+}
+
 async function releasePaymentIntents(
   database: RecoveryDatabase,
   stripeClient: ReturnRecoveryStripeClient,
@@ -490,6 +526,9 @@ async function releasePaymentIntents(
       let result: { complete: boolean; releasedSomething: boolean };
       if (paymentIntentId.startsWith("simulated-")) {
         result = { complete: true, releasedSomething: true };
+      } else if (await lapsedHoldIsGone(database, stripeClient, requestId, paymentIntentId, snapshot, beforeStripeCall)) {
+        // The hold lapsed on its own (a hold lasts about a week) and Stripe has no PaymentIntent to release: nothing is held on the card.
+        result = { complete: true, releasedSomething: false };
       } else {
         const { intent, mode } = await retrievePaymentIntentWithMode(
           database,

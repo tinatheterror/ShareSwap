@@ -379,6 +379,37 @@ test("persists the return release operation before Stripe and releases current a
   assert.match(releaseNotices[0].message, /deposit hold released\. You were not charged\.$/);
 });
 
+const missingAtStripe = (id: string) => Object.assign(new Error(`No such payment_intent: '${id}'`), { code: "resource_missing", type: "StripeInvalidRequestError" });
+
+test("a deposit hold that lapsed long ago and that Stripe no longer has does not block the return: nothing is left to release", async (t) => {
+  const { request, stripe } = await fixture(t);
+  await db.update(itemRequests).set({
+    depositStatus: "EXPIRED_UNSECURED", depositAuthorizationExpiresAt: new Date(Date.now() - 49 * 24 * 3_600_000),
+  }).where(eq(itemRequests.id, request.id));
+  stripe.paymentIntents.retrieve = async (id: string) => { stripe.calls.retrieve.push(id); throw missingAtStripe(id); };
+
+  const result = await confirmApprovedReturn({ requestId: request.id, conditionRating: 5, conditionNotes: "", sameCondition: true, stripeClient: stripe });
+
+  assert.equal(result.status, "completed");
+  assert.deepEqual(stripe.calls.cancel, [], "nothing was cancelled: there was nothing to cancel");
+  const final = await state(request.id);
+  assert.equal(final.request.status, "COMPLETED");
+  assert.equal(final.operations[0].status, "SETTLED");
+});
+
+test("a hold still inside its window that Stripe does not know stays pending: the return never guesses about money", async (t) => {
+  const { request, stripe } = await fixture(t);
+  await db.update(itemRequests).set({
+    depositStatus: "authorized", depositAuthorizationExpiresAt: new Date(Date.now() + 3 * 24 * 3_600_000),
+  }).where(eq(itemRequests.id, request.id));
+  stripe.paymentIntents.retrieve = async (id: string) => { stripe.calls.retrieve.push(id); throw missingAtStripe(id); };
+
+  const result = await confirmApprovedReturn({ requestId: request.id, conditionRating: 5, conditionNotes: "", sameCondition: true, stripeClient: stripe });
+
+  assert.equal(result.status, "pending");
+  assert.notEqual((await state(request.id)).request.status, "COMPLETED");
+});
+
 test("a captured refundable deposit is discovered and refunded, unlike an already-canceled authorization", async (t) => {
   const authorization = await fixture(t, { currentIntentStatus: "canceled" });
   const alreadyCanceled = await confirmApprovedReturn({

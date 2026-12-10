@@ -8,14 +8,6 @@ export const initializeAchievements = async () => {
     if (existingAchievements.length === 0) {
       await db.insert(achievements).values([
         {
-          name: "First Lender",
-          description: "Lend your first item to a neighbour",
-          badgeIcon: "🤝",
-          badgeColor: "#10b981",
-          pointsRequired: 0,
-          category: "milestone",
-        },
-        {
           name: "Trusted Neighbour",
           description: "Maintain a 4.5+ star rating with 10+ transactions",
           badgeIcon: "⭐",

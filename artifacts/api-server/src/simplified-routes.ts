@@ -9,7 +9,6 @@ import { trustLevelForScore } from "./trust-score-service";
 const BADGE_TITLE_MAP: Record<string, string> = {
   five_transactions: "Community Sharer",
   ten_transactions: "Power Sharer",
-  first_lend: "First Lend",
   five_lends: "Generous Lender",
   first_gift: "Gift Giver",
   three_gifts: "Generous Gifter",

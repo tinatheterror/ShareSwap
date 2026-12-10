@@ -600,7 +600,6 @@ const ACHIEVEMENT_DEFS = [
   { name: 'first_transaction',   title: 'First Share',           description: 'You completed your first transaction on ShareSwap!',            icon: '🌱', color: '#22c55e', category: 'milestone' },
   { name: 'five_transactions',   title: 'Community Sharer',      description: 'Completed 5 transactions — you\'re an active member!',          icon: '⭐', color: '#f59e0b', category: 'milestone' },
   { name: 'ten_transactions',    title: 'Power Sharer',          description: 'Completed 10 transactions — you\'re a ShareSwap regular!',      icon: '🏆', color: '#ef4444', category: 'milestone' },
-  { name: 'first_lend',          title: 'First Lend',            description: 'Lent an item to a neighbour for the first time.',               icon: '🤝', color: '#3b82f6', category: 'lending'  },
   { name: 'five_lends',          title: 'Generous Lender',       description: 'Lent items 5 times — your neighbours appreciate you!',          icon: '💫', color: '#3b82f6', category: 'lending'  },
   { name: 'first_gift',          title: 'Gift Giver',            description: 'Gave your first gift on ShareSwap.',                            icon: '🎁', color: '#ec4899', category: 'social'   },
   { name: 'three_gifts',         title: 'Generous Gifter',       description: 'Gave 3 gifts — a true spirit of generosity.',                    icon: '🎀', color: '#db2777', category: 'social'   },
@@ -784,7 +783,6 @@ export async function checkAndAwardAchievements(userId: number) {
     if (total >= 1)       metKeys.push('first_transaction');
     if (total >= 5)       metKeys.push('five_transactions');
     if (total >= 10)      metKeys.push('ten_transactions');
-    if (lent >= 1)        metKeys.push('first_lend');
     if (lent >= 5)        metKeys.push('five_lends');
     if (gifts >= 1)       metKeys.push('first_gift');
     if (gifts >= 3)       metKeys.push('three_gifts');

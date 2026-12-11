@@ -47,6 +47,7 @@ import ChallengesPage from "@/pages/challenges-page";
 
 import ItemDetailsPage from "@/pages/item-details-page";
 import DeliveryArrangementsPage from "@/pages/delivery-arrangements";
+import { COURIER_AVAILABLE } from "@/lib/courier";
 import GamesPage from "@/pages/games-page";
 import SwapPage from "@/pages/swap-page";
 import ProfilePage from "@/pages/profile-page";
@@ -115,7 +116,7 @@ function Router() {
       <ProtectedRoute path="/challenges" component={ChallengesPage} />
 
       <ProtectedRoute path="/items/:id" component={ItemDetailsPage} />
-      <ProtectedRoute path="/delivery" component={DeliveryArrangementsPage} />
+      {COURIER_AVAILABLE && <ProtectedRoute path="/delivery" component={DeliveryArrangementsPage} />}
       <ProtectedRoute path="/swap" component={SwapPage} />
       <ProtectedRoute path="/profile/:username" component={ProfilePage} />
       <ProtectedRoute path="/profile" component={ProfilePage} />

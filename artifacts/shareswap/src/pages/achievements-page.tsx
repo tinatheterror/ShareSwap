@@ -6,6 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useQuery } from "@tanstack/react-query";
 import { Navbar } from "@/components/shared/navbar";
 import { useAuth } from "@/hooks/use-auth";
+import { COURIER_AVAILABLE } from "@/lib/courier";
 import {
   Shield,
   BadgeCheck,
@@ -172,7 +173,7 @@ export default function AchievementsPage() {
     ? ((trustScore - currentLevel.minScore) / (nextLevel.minScore - currentLevel.minScore)) * 100
     : 100;
 
-  const badges: BadgeItem[] = [
+  const allBadges: BadgeItem[] = [
     // Verification & identity
     { id: "verified", name: "Verified Neighbour", icon: <BadgeCheck className="h-5 w-5" />, earned: user?.isVerified || false, color: "bg-teal-100 text-teal-700 border-teal-200", description: "A confirmed member of the ShareSwap community.", requirement: "Complete identity verification — selfie + government ID." },
     { id: "early-member", name: "Early Member", icon: <span className="relative inline-flex"><User className="h-5 w-5" /><Crown className="h-2.5 w-2.5 absolute -top-1 -right-1 fill-current" /></span>, earned: stats?.earlyMember || false, color: "bg-violet-100 text-violet-700 border-violet-200", description: "You were here from the beginning — a founding member of the ShareSwap neighbourhood.", requirement: "Joined during the ShareSwap beta period." },
@@ -218,6 +219,8 @@ export default function AchievementsPage() {
     { id: "shareswap-ambassador", name: "ShareSwap Ambassador", icon: <span className="relative inline-flex"><Star className="h-2.5 w-2.5 absolute top-1 -left-2 fill-current" /><Users className="h-5 w-5" /><Star className="h-2.5 w-2.5 absolute top-1 -right-1 fill-current" /></span>, earned: (stats?.referrals || 0) >= 20, color: "bg-indigo-100 text-indigo-700 border-indigo-200", description: "You've brought 20 neighbours into the ShareSwap community — a true ambassador.", requirement: "Refer 20 friends who each complete their first transaction." },
   ];
 
+  // The Courier Rider badge is for courier deliveries, which are not available yet.
+  const badges = allBadges.filter((b) => COURIER_AVAILABLE || b.id !== "courier-rider");
   const earnedBadges = badges.filter((b) => b.earned);
   const CIRCUMFERENCE = 2 * Math.PI * 42;
 

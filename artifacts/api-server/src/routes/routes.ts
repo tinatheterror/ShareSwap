@@ -224,6 +224,7 @@ import {
 import { getTierBand, shareCoinsByTierPayload, shareCoinsForTier } from "../tier-bands";
 import { isOriginalValueRange, ORIGINAL_VALUE_RANGES, shareCoinTierForRange, shareCoinTiersPayload } from "../replacement-value";
 import { rentalPlatformFeeRate } from "../platform-fee";
+import { courierBlocked, COURIER_AVAILABLE } from "../courier-availability";
 import { proPlanBlocked, freePlanRentalFeeNote, PRO_PLAN_AVAILABLE } from "../plan-availability";
 import { DEPOSIT_OPEN_EVERY_MS, sendDepositOpenNotifications } from "../deposit-open-reminders";
 import { holdClaimDeadline, holdClaimDeadlinePassedMessage, releasedHoldNoClaimMessage, holdClaimState, ownerEscalationMessage, ownerStageMessage } from "../hold-claim-deadline";
@@ -10011,12 +10012,13 @@ Respond with ONLY the category name, nothing else.`
 
   // Check if Uber Direct is configured
   app.get("/api/uber/status", (req, res) => {
-    res.json({ configured: uberDirect.isConfigured() });
+    res.json({ configured: COURIER_AVAILABLE && uberDirect.isConfigured() });
   });
 
   // Get a real-time delivery quote
   app.post("/api/uber/quote", csrfProtection, async (req, res) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
+    { const blocked = courierBlocked(); if (blocked) return res.status(blocked.status).json(blocked.body); }
 
     if (!uberDirect.isConfigured()) {
       return res.status(503).json({ error: "Delivery is not available right now." });
@@ -10046,6 +10048,7 @@ Respond with ONLY the category name, nothing else.`
   // Create a delivery (called after acceptance + deposit payment)
   app.post("/api/uber/create-delivery", csrfProtection, async (req, res) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
+    { const blocked = courierBlocked(); if (blocked) return res.status(blocked.status).json(blocked.body); }
 
     if (!uberDirect.isConfigured()) {
       return res.status(503).json({ error: "Delivery is not available right now." });
@@ -10114,6 +10117,7 @@ Respond with ONLY the category name, nothing else.`
 
   app.post("/api/uber/handoff-quote", csrfProtection, async (req, res) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
+    { const blocked = courierBlocked(); if (blocked) return res.status(blocked.status).json(blocked.body); }
     const { requestId, pickupAddress, dropoffAddress } = req.body;
     if (!requestId || !pickupAddress || !dropoffAddress) {
       return res.status(400).json({ error: "requestId, pickupAddress and dropoffAddress are required" });
@@ -10145,6 +10149,7 @@ Respond with ONLY the category name, nothing else.`
   // Book handoff delivery (sender-only, charges Stripe saved card, no status change)
   app.post("/api/uber/book-handoff-delivery", csrfProtection, async (req, res) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
+    { const blocked = courierBlocked(); if (blocked) return res.status(blocked.status).json(blocked.body); }
     const { requestId, pickupAddress, dropoffAddress, quoteId } = req.body;
     if (!requestId || !pickupAddress || !dropoffAddress) {
       return res.status(400).json({ error: "requestId, pickupAddress and dropoffAddress are required" });
@@ -10293,6 +10298,12 @@ Respond with ONLY the category name, nothing else.`
         depositProcessingFee,
         stripePaymentIntentId,
       } = req.body;
+
+      // Courier delivery is not available yet: only in-person arrangements can be made.
+      if (deliveryMethod && deliveryMethod !== "in_person") {
+        const blocked = courierBlocked();
+        if (blocked) return res.status(blocked.status).json(blocked.body);
+      }
 
       // Verify the request belongs to the user
       const [request] = await db

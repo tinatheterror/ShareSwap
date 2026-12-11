@@ -9,6 +9,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { REPLAY_LABEL } from "@workspace/onboarding-content";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
+import { COURIER_AVAILABLE } from "@/lib/courier";
 
 /** Same lucide icons the web Help page uses. */
 const ICONS = {
@@ -182,6 +183,23 @@ const DEPOSIT_FAQ_QUESTION = "What is a trust deposit for borrowing?";
 /** The processing fee answer that the charge case's "Learn more" opens (help?open=fee). */
 const FEE_FAQ_QUESTION = "What is the processing fee?";
 
+// Courier delivery is not available yet: the courier wording stays here and comes back with it (COURIER_AVAILABLE in lib/courier.ts).
+const EXCHANGE_WITH_COURIER: Block[] = [
+        { t: "p", text: "You have two options:" },
+        { t: "bullets", items: ["Pick up yourself — Meet at a public location you both agree on (free)", "Uber Direct — A courier picks up the item and delivers it to you (small fee applies)"] },
+        { t: "i", text: "Choose whatever feels most comfortable for you." },
+      ];
+const EXCHANGE_IN_PERSON_ONLY: Block[] = [
+        { t: "p", text: "Items are exchanged in person:" },
+        { t: "bullets", items: ["Pick up yourself — Meet at a public location you both agree on (free)", "Courier delivery — Coming soon"] },
+];
+const COURIER_RESPONSIBILITY_FAQ: Faq = { q: "Who is responsible during delivery?", blocks: [
+        { t: "p", text: "Responsibility depends on your delivery method and who books the courier:" },
+        { t: "box", tone: "mint", icon: "map-pin", iconColor: "#0BB88C", title: "Exchange Item In Person", items: ["Responsibility transfers at handoff", "Both parties confirm in-person", "Deposit hold authorized immediately"] },
+        { t: "box", tone: "blue", icon: "truck", iconColor: "#1D4ED8", title: "Uber Direct Courier", items: ["Any loss or damage during transit is the responsibility of the courier service", "Sender handles courier issues", "Deposit hold authorized after delivery confirmation", "ShareSwap does not cover courier-related loss or damage"] },
+        { t: "box", tone: "amber", title: "What happens if the courier loses or damages the item?", text: "The party who booked the courier handles the claim with the delivery service. The trust-deposit is not charged for courier issues — only for issues after successful delivery." },
+      ] };
+
 const FAQS: { section: string; items: Faq[] }[] = [
   {
     section: "Reporting issues",
@@ -309,17 +327,8 @@ const FAQS: { section: string; items: Faq[] }[] = [
         { t: "bullets", items: ["Go to Settings → My Balance", "Tap \"Cash Out\" when you have $10 or more", "Funds will be deposited to your bank within 2-3 business days"] },
         { t: "i", text: "There is no platform fee on rentals until June 1, 2027. After that, your earnings are the rental price less the 5% platform fee." },
       ] },
-      { q: "Item Exchange Options", blocks: [
-        { t: "p", text: "You have two options:" },
-        { t: "bullets", items: ["Pick up yourself — Meet at a public location you both agree on (free)", "Uber Direct — A courier picks up the item and delivers it to you (small fee applies)"] },
-        { t: "i", text: "Choose whatever feels most comfortable for you." },
-      ] },
-      { q: "Who is responsible during delivery?", blocks: [
-        { t: "p", text: "Responsibility depends on your delivery method and who books the courier:" },
-        { t: "box", tone: "mint", icon: "map-pin", iconColor: "#0BB88C", title: "Exchange Item In Person", items: ["Responsibility transfers at handoff", "Both parties confirm in-person", "Deposit hold authorized immediately"] },
-        { t: "box", tone: "blue", icon: "truck", iconColor: "#1D4ED8", title: "Uber Direct Courier", items: ["Any loss or damage during transit is the responsibility of the courier service", "Sender handles courier issues", "Deposit hold authorized after delivery confirmation", "ShareSwap does not cover courier-related loss or damage"] },
-        { t: "box", tone: "amber", title: "What happens if the courier loses or damages the item?", text: "The party who booked the courier handles the claim with the delivery service. The trust-deposit is not charged for courier issues — only for issues after successful delivery." },
-      ] },
+      { q: "Item Exchange Options", blocks: COURIER_AVAILABLE ? EXCHANGE_WITH_COURIER : EXCHANGE_IN_PERSON_ONLY },
+      ...(COURIER_AVAILABLE ? [COURIER_RESPONSIBILITY_FAQ] : []),
       { q: "Can I deactivate my account?", blocks: [
         { t: "p", text: "Yes. Go to Profile → Settings and select \"Deactivate Account\"." },
         { t: "box", tone: "gray", title: "When you deactivate:", items: ["Your profile is hidden from discovery", "All your listings are archived", "You can't send or receive new requests", "Your trust score and reputation are frozen"] },

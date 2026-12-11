@@ -2,6 +2,8 @@
  * What the plan screens offer. The Pro plan is hidden for launch (the server says so with `proAvailable`); a member who already has Pro still
  * sees their own plan. The Free card's rental fee line comes from the server so it follows the real fee dates.
  */
+import { COURIER_AVAILABLE } from "./courier";
+
 export type Tier = "free" | "member" | "pro";
 
 export const SUBSCRIPTION_FOOTER = "Subscriptions renew monthly · Cancel anytime";
@@ -24,4 +26,13 @@ export function showMostPopular(proAvailable: boolean | undefined): boolean {
 /** The Free plan's lines, with the rental fee line (server-supplied) last. */
 export function freePlanFeatures(rentalFeeNote: string | null | undefined): string[] {
   return ["3 borrows per month", "Unlimited swaps & gifts & rentals", ...(rentalFeeNote ? [rentalFeeNote] : [])];
+}
+
+/** The Pro plan's lines. The courier line comes back with courier delivery. */
+export function proPlanFeatures(courierAvailable: boolean = COURIER_AVAILABLE): string[] {
+  return [
+    "Unlimited borrows",
+    "4% rental service fee instead of 5%",
+    ...(courierAvailable ? ["$1.50 courier fee waived for 5 deliveries a month"] : []),
+  ];
 }

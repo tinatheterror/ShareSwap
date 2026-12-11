@@ -7,7 +7,7 @@ import { confirmCheckoutReturn } from "@/lib/checkout-return";
 import { useToast } from "@/hooks/use-toast";
 import { Navbar } from "@/components/shared/navbar";
 import { billingRow } from "@/lib/billing-row";
-import { freePlanFeatures, paidTierCards, showMostPopular, SUBSCRIPTION_FOOTER } from "@/lib/plan-display";
+import { proPlanFeatures, freePlanFeatures, paidTierCards, showMostPopular, SUBSCRIPTION_FOOTER } from "@/lib/plan-display";
 import { PendingPlanChangeNotice, type PendingPlanChange } from "@/components/pending-plan-change";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -84,11 +84,7 @@ const PLANS: Record<
     iconBg: "bg-amber-50",
     iconColor: "text-amber-500",
     borderColor: "border-amber-400",
-    features: [
-      "Unlimited borrows",
-      "4% rental service fee instead of 5%",
-      "$1.50 courier fee waived for 5 deliveries a month",
-    ],
+    features: proPlanFeatures(),
     limitations: [],
   },
 };
@@ -310,11 +306,7 @@ export default function SubscriptionPage() {
                     ? [
                         { text: "Unlimited borrows", ok: true },
                       ]
-                    : [
-                        { text: "Unlimited borrows", ok: true },
-                        { text: "4% rental service fee instead of 5%", ok: true },
-                        { text: "$1.50 courier fee waived for 5 deliveries a month", ok: true },
-                      ];
+                    : proPlanFeatures().map((text) => ({ text, ok: true }));
 
                 return (
                   <div key={tier}>

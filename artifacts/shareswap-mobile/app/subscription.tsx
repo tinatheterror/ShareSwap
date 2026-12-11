@@ -22,7 +22,7 @@ import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/context/AuthContext";
 import { apiGet, apiPost } from "@/lib/api";
 import { PendingPlanBanner } from "@/components/PendingPlanBanner";
-import { freePlanFeatures, paidTierCards, showMostPopular, SUBSCRIPTION_FOOTER, billingRow, planButtonAction, sheetCopy, cardLabel, pendingChangeLabel, type PendingPlanChange, type PlanPreview } from "@/lib/subscriptionPlan";
+import { proPlanFeatures, freePlanFeatures, paidTierCards, showMostPopular, SUBSCRIPTION_FOOTER, billingRow, planButtonAction, sheetCopy, cardLabel, pendingChangeLabel, type PendingPlanChange, type PlanPreview } from "@/lib/subscriptionPlan";
 
 interface SubStatus {
   subscriptionTier: string;
@@ -88,11 +88,7 @@ const PLAN_META: Record<
     iconColor: "#f59e0b",
     borderColor: "#fbbf24",
     accentColor: "#f59e0b",
-    features: [
-      "Unlimited borrows",
-      "4% rental service fee instead of 5%",
-      "$1.50 courier fee waived for 5 deliveries a month",
-    ],
+    features: proPlanFeatures(),
     limitations: [],
   },
 };
@@ -402,11 +398,7 @@ export default function SubscriptionScreen() {
                   ? [
                       { text: "Unlimited borrows", included: true },
                     ]
-                  : [
-                      { text: "Unlimited borrows", included: true },
-                      { text: "4% rental service fee instead of 5%", included: true },
-                      { text: "$1.50 courier fee waived for 5 deliveries a month", included: true },
-                    ];
+                  : proPlanFeatures().map((text) => ({ text, included: true }));
 
               return (
                 <React.Fragment key={tier}>

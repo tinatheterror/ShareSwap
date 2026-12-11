@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { apiGet } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
+import { COURIER_AVAILABLE } from "@/lib/courier";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -286,7 +287,8 @@ export default function AchievementsScreen() {
     : "Start sharing to build your trust score.";
 
   // ── Badges — computed client-side from stats (matches web exactly) ────────
-  const badges = buildBadges(stats, trustScore, user?.isVerified ?? false);
+  // The Courier Rider badge is for courier deliveries, which are not available yet.
+  const badges = buildBadges(stats, trustScore, user?.isVerified ?? false).filter((b) => COURIER_AVAILABLE || b.id !== "courier-rider");
   const earnedBadges = badges.filter((b) => b.earned);
   const unearnedBadges = badges.filter((b) => !b.earned);
 

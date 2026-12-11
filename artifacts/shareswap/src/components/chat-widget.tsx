@@ -62,6 +62,7 @@ import { PostReturnReviewModal } from "@/components/borrow/post-return-review-mo
 import { CelebrationAnimation } from "@/components/celebration-animation";
 import { SwapCounterModal } from "@/components/swap-counter-modal";
 import { CourierHandoffModal } from "@/components/courier-handoff-modal";
+import { COURIER_AVAILABLE } from "@/lib/courier";
 import { InsufficientShareCoinsModal } from "@/components/borrow/insufficient-sharecoins-modal";
 import { SiUber } from "react-icons/si";
 import {
@@ -2494,7 +2495,7 @@ export function ChatWidget() {
                         {!isInPersonDeposit && !pinExpired && !pinUsed && (
                           <p className="text-xs text-center text-muted-foreground">Ask the owner for the 4-digit handoff code when you meet</p>
                         )}
-                        {(pr.requestType === "BORROW" || pr.requestType === "RENT") && !isOwner && (
+                        {COURIER_AVAILABLE && (pr.requestType === "BORROW" || pr.requestType === "RENT") && !isOwner && (
                           <div className="space-y-1">
                             <Button
                               size="sm"
@@ -2788,7 +2789,7 @@ export function ChatWidget() {
         />
       )}
 
-      {selectedRequest && showCourierHandoffModal && (
+      {COURIER_AVAILABLE && selectedRequest && showCourierHandoffModal && (
         <CourierHandoffModal
           isOpen={showCourierHandoffModal}
           onClose={() => {

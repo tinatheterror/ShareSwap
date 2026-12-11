@@ -19,7 +19,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { apiGet, apiPost, photoUrl } from "@/lib/api";
 import { PendingPlanBanner } from "@/components/PendingPlanBanner";
-import { billingRow, freePlanFeatures, type PendingPlanChange } from "@/lib/subscriptionPlan";
+import { billingRow, freePlanFeatures, proPlanFeatures, type PendingPlanChange } from "@/lib/subscriptionPlan";
 import * as Haptics from "expo-haptics";
 import * as Linking from "expo-linking";
 import { useAuth } from "@/context/AuthContext";
@@ -102,7 +102,7 @@ export default function ProfileScreen() {
   const SUB_PLAN: Record<"free" | "member" | "pro", { name: string; price: string; icon: string; iconBg: string; iconColor: string; borderColor: string; features: string[]; limitations: string[] }> = {
     free:   { name: "Free",   price: "$0",       icon: "zap",   iconBg: "#f1f5f9", iconColor: "#64748b", borderColor: "#2dd4bf", features: freePlanFeatures(subStatus?.rentalFeeNote), limitations: [] },
     member: { name: "Member", price: "$4.99/mo", icon: "star",  iconBg: "#f0fdfa", iconColor: "#0d9488", borderColor: "#2dd4bf", features: ["Unlimited borrows"], limitations: [] },
-    pro:    { name: "Pro",    price: "$9.99/mo", icon: "award", iconBg: "#fffbeb", iconColor: "#f59e0b", borderColor: "#fbbf24", features: ["Unlimited borrows","4% rental service fee instead of 5%","$1.50 courier fee waived for 5 deliveries a month"], limitations: [] },
+    pro:    { name: "Pro",    price: "$9.99/mo", icon: "award", iconBg: "#fffbeb", iconColor: "#f59e0b", borderColor: "#fbbf24", features: proPlanFeatures(), limitations: [] },
   };
   const subPlan = SUB_PLAN[subTier];
 

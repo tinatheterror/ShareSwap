@@ -1,4 +1,4 @@
-import { freePlanFeatures, paidTierCards, showMostPopular, SUBSCRIPTION_FOOTER, billingRow, cardLabel, keepPlanLabel, pendingChangeLabel, planButtonAction, sheetCopy } from "../subscriptionPlan";
+import { proPlanFeatures, freePlanFeatures, paidTierCards, showMostPopular, SUBSCRIPTION_FOOTER, billingRow, cardLabel, keepPlanLabel, pendingChangeLabel, planButtonAction, sheetCopy } from "../subscriptionPlan";
 
 describe("planButtonAction", () => {
   it("opens the in-app confirm sheet for any paid plan the user is not on, whether or not they already pay", () => {
@@ -115,5 +115,14 @@ describe("plan screens with Pro hidden", () => {
   });
   it("uses the shorter footer", () => {
     expect(SUBSCRIPTION_FOOTER).toBe("Subscriptions renew monthly · Cancel anytime");
+  });
+});
+
+describe("Pro plan lines without courier", () => {
+  it("leaves out the courier fee line while courier delivery is not available", () => {
+    expect(proPlanFeatures()).toEqual(["Unlimited borrows", "4% rental service fee instead of 5%"]);
+  });
+  it("brings the courier line back with courier delivery", () => {
+    expect(proPlanFeatures(true)).toEqual(["Unlimited borrows", "4% rental service fee instead of 5%", "$1.50 courier fee waived for 5 deliveries a month"]);
   });
 });

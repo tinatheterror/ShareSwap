@@ -15,6 +15,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { COURIER_AVAILABLE } from "@/lib/courier";
 import {
   ArrowLeftRight,
   Coins,
@@ -1776,23 +1777,34 @@ export default function FAQPage() {
                   Item Exchange Options
                 </AccordionTrigger>
                 <AccordionContent className="text-gray-600 space-y-2">
-                  <p>You have two options:</p>
+                  <p>{COURIER_AVAILABLE ? "You have two options:" : "Items are exchanged in person:"}</p>
                   <ul className="list-disc list-inside space-y-1 text-sm">
                     <li>
                       <span className="font-medium">Pick up yourself</span> —
                       Meet at a public location you both agree on (free)
                     </li>
-                    <li>
-                      <span className="font-medium">Uber Direct</span> — A
-                      courier picks up the item and delivers it to you (small
-                      fee applies)
-                    </li>
+                    {COURIER_AVAILABLE ? (
+                      <li>
+                        <span className="font-medium">Uber Direct</span> — A
+                        courier picks up the item and delivers it to you (small
+                        fee applies)
+                      </li>
+                    ) : (
+                      <li>
+                        <span className="font-medium">Courier delivery</span> —
+                        Coming soon
+                      </li>
+                    )}
                   </ul>
-                  <p className="text-sm italic text-gray-500">
-                    Choose whatever feels most comfortable for you.
-                  </p>
+                  {COURIER_AVAILABLE && (
+                    <p className="text-sm italic text-gray-500">
+                      Choose whatever feels most comfortable for you.
+                    </p>
+                  )}
                 </AccordionContent>
               </AccordionItem>
+              {/* Courier delivery is not available yet: this answer comes back with it (COURIER_AVAILABLE in lib/courier.ts). */}
+              {COURIER_AVAILABLE && (
               <AccordionItem value="privacy-4">
                 <AccordionTrigger className="text-sm">
                   Who is responsible during delivery?
@@ -1848,6 +1860,7 @@ export default function FAQPage() {
                   </div>
                 </AccordionContent>
               </AccordionItem>
+              )}
               <AccordionItem value="privacy-5">
                 <AccordionTrigger className="text-sm">
                   Can I deactivate my account?

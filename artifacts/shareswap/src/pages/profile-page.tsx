@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/use-auth";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { billingRow } from "@/lib/billing-row";
-import { freePlanFeatures } from "@/lib/plan-display";
+import { freePlanFeatures, proPlanFeatures } from "@/lib/plan-display";
 import { PendingPlanChangeNotice, type PendingPlanChange } from "@/components/pending-plan-change";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
@@ -1453,7 +1453,7 @@ export default function ProfilePage() {
                       ? freePlanFeatures(subStatus?.rentalFeeNote)
                       : currentTier === "member"
                       ? ["Unlimited borrows"]
-                      : ["Unlimited borrows", "4% rental service fee instead of 5%", "$1.50 courier fee waived for 5 deliveries a month"]
+                      : proPlanFeatures()
                     ).map((f) => (
                       <li key={f} className="flex items-center gap-2 text-sm text-slate-600">
                         <Check className="h-3.5 w-3.5 text-teal-500 shrink-0" />{f}

@@ -905,7 +905,7 @@ export default function ChatScreen() {
               <View style={card.detailRow}>
                 <Coins size={12} color={colors.mutedForeground} strokeWidth={2} />
                 <Text style={[card.detailText, card.detailTextTight, { color: colors.mutedForeground }]}>
-                  <Text style={{ color: colors.mutedForeground, fontFamily: "Inter_600SemiBold" }}>{coinAmt}</Text>
+                  <Text style={{ color: colors.mutedForeground, fontFamily: "Inter_600SemiBold" }}>{Number.isFinite(Number(coinAmt)) ? String(Number(coinAmt)) : coinAmt}</Text>
                   {" ShareCoins"}
                 </Text>
               </View>

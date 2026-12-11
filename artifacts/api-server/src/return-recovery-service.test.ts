@@ -368,6 +368,7 @@ test("persists the return release operation before Stripe and releases current a
   assert.equal(final.request.returnConditionOk, false);
   assert.equal(final.notices.length, 1);
   assert.equal(final.notices[0].title, "Return Confirmed");
+  assert.doesNotMatch(final.notices[0].message, /deposit/i, "the deposit has its own notice below: the return notice must not repeat it");
   assert.equal(final.messages.filter((m) => m.messageType === "system").length, 1);
   // One merged stamp on a normal return: no separate "released" event in the chat.
   assert.equal(final.messages.find((m) => m.messageType === "system")!.content, "✅ Item returned in good condition. Deposit hold released.");

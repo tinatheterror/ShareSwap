@@ -937,7 +937,10 @@ async function finalizeReturn(
     const refundableDeposit = row.request.depositMode === "refundable_charge";
     // An in-person deposit has no platform payment; the return stamp tells the lender it can be handed back.
     const hasDeposit = !isInPerson || Number(row.request.trustDepositAmount ?? 0) > 0;
-    const finalNoticeMessage = depositCopy.returnConfirmedNotice(itemName, !isInPerson, refundableDeposit);
+    // The deposit's own notice (refunded / hold released, with the amount) is added below whenever the platform held or charged a
+    // deposit, so the return notice only says the item came back: it must not repeat the refund.
+    const announcesDepositRelease = !isInPerson && !!(row.request.depositPaymentIntentId || row.request.depositPreviousPaymentIntentId);
+    const finalNoticeMessage = depositCopy.returnConfirmedNotice(itemName, !isInPerson && !announcesDepositRelease, refundableDeposit);
     const [existingNotice] = await tx.select({ id: notifications.id })
       .from(notifications)
       .where(and(
@@ -975,7 +978,7 @@ async function finalizeReturn(
 
     // No claim was opened: the hold is released (or a refundable charge refunded). The chat already has the
     // merged return stamp above, so only the durable notice is added here.
-    if (!isInPerson && (row.request.depositPaymentIntentId || row.request.depositPreviousPaymentIntentId)) {
+    if (announcesDepositRelease) {
       const releasedAmount = Number(row.request.trustDepositAmount ?? 0);
       const releaseNotice = refundableDeposit ? depositCopy.refundableDepositRefunded(releasedAmount) : depositCopy.depositHoldReleased(releasedAmount);
       const [existingRelease] = await tx.select({ id: notifications.id }).from(notifications).where(and(

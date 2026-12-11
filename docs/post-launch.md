@@ -1,6 +1,6 @@
-# Post-launch tasks
+# Post-launch
 
-Work that was deliberately deferred until after launch.
+Work that was deliberately deferred until after launch, and work that is designed but waiting on something outside the code. Each entry says what is needed.
 
 ## 1. Web: report and block
 
@@ -21,12 +21,44 @@ Confirming a new email address (a change, not a sign-up) currently ends on the s
 
 The page is `artifacts/api-server/src/email-verified-page.ts`; the confirmation handler in `artifacts/api-server/src/auth.ts` serves it for both cases.
 
-## 3. "Open the app" on the email-verified page
+## 3. Universal links / app links for the verification email, and the "Open the app" button
 
-The button is a plain `shareswap://email-verified` link. If the app is not installed it does nothing.
+**Goal.** On a phone with the app installed, the "Verify your email" link in the sign-up email opens the app. Without the app, the same link opens the "Email verified" web page (already built). The page's **Open the app** button works the same way: today it is a plain `shareswap://email-verified` link, which does nothing when the app is not installed. Use universal links (iOS) and app links (Android) for it too, and fall back to the App Store or Play Store when the app is not installed.
 
-- Use universal links (iOS) / app links (Android).
-- Fall back to the App Store / Play Store when the app is not installed.
+**Where it stands today**
+- The email links to `https://<domain>/api/auth/verify-email?token=...` (`api-server/src/mail.ts`). The server verifies the token and returns the "Email verified" page, which has **Open the app** (`shareswap://email-verified`) and **Continue on web**.
+- `shareswap://email-verified` opens `app/email-verified.tsx`, which re-reads the account and goes Home. The app also re-reads the account whenever it returns to the foreground.
+- The app only has the `shareswap` scheme (`artifacts/shareswap-mobile/app.json`). There is no associated-domains or intent-filter config, so the link always opens in the browser. The page's **Open the app** button is the way into the app until this is done.
+- App ids: iOS bundle id `com.shareswap.mobile`, Android package `com.shareswap.mobile`.
+
+**What is needed from you**
+1. **Apple Team ID**: developer.apple.com, Membership details (10 characters).
+2. **Android SHA-256 certificate fingerprint(s)** of the key that signs the store build: Play Console, App integrity, App signing key certificate (the Play-managed key, not the upload key). If builds are installed outside Play, also the EAS upload/signing key fingerprint (`eas credentials`).
+3. **The production domain** the email links use (`CUSTOM_DOMAIN`, currently `shareswap.app` by default in the Apple routes). Universal links only work on a domain you control and serve over HTTPS without redirects.
+
+**Steps once those are in hand**
+1. **Server: serve the two association files**, with `Content-Type: application/json`, no redirect, no auth:
+   - `/.well-known/apple-app-site-association` (no file extension): `{"applinks":{"details":[{"appIDs":["<TEAMID>.com.shareswap.mobile"],"components":[{"/":"/api/auth/verify-email","?":{"token":"*"}}]}]}}`
+   - `/.well-known/assetlinks.json`: `[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"com.shareswap.mobile","sha256_cert_fingerprints":["<SHA-256>"]}}]`
+   - Add a test that both are served as JSON from the app root.
+2. **App config** (`app.json`): `ios.associatedDomains: ["applinks:<domain>"]` and an Android `intentFilters` entry with `autoVerify: true`, `action: VIEW`, `category: [BROWSABLE, DEFAULT]`, `data: { scheme: "https", host: "<domain>", pathPrefix: "/api/auth/verify-email" }`.
+3. **App routing**: the incoming URL is `/api/auth/verify-email?token=...`, which has no screen. Add `app/+native-intent.tsx` (Expo Router) that rewrites that path to `/email-verified?token=...`.
+4. **Redeeming the token in the app.** Pick one:
+   - Have `email-verified.tsx` call `GET /api/auth/verify-email?token=...` with fetch and ignore the HTML (simplest; the server already verifies on GET), then re-read the account; or
+   - add a `POST /api/auth/verify-email` that returns JSON, so errors (invalid or expired link) can be shown in the app. This is cleaner; the expired-link case today only shows the web error toast.
+5. **Ship a new native build** (EAS). This cannot go out over the air: associated domains and intent filters are native configuration.
+
+**Things to know**
+- The email-change confirmation link is the same URL and will open the app the same way.
+- A link tapped inside an in-app browser or a mail app's preview may still open the web page; that is why the page keeps **Open the app**.
+- iOS caches the association file when the app is installed. After changing it, test with a fresh install.
+- Development builds and Expo Go do not take part; test with a TestFlight or internal-track build.
+
+**Check when done**
+- iPhone and Android with the app installed: tapping the email link opens the app, which shows the verified state without a manual refresh.
+- Same phone with the app removed: the link shows the "Email verified" page and **Continue on web** works.
+- Desktop browser: the page shows and **Continue on web** goes to the signed-in app.
+- An expired and an already-used link show a clear message.
 
 ## 4. Decide what happens to a charged deposit when the item is never returned and no claim is opened
 
@@ -71,3 +103,110 @@ Decide what to do. Options to weigh:
 
 Whatever is chosen has to keep the handoff opening rule (12:00 AM Vancouver time the day before the start) and the late handoff cutoff working together, and the deposit timeout in `handoff-deadline-service.ts` (`DEPOSIT_PAYMENT_TIMEOUT_MS`).
 
+## 8. "Powered by Stripe" badge on Payment Methods
+
+**Goal.** Show Stripe's official "Powered by Stripe" badge below the footer of the Payment Methods page, linking to https://stripe.com. Today the mobile Payment Methods header only says "Powered by Stripe" as a subtitle (`app/payment-methods.tsx`) and the cash-out screens have the same words in plain text.
+
+**Checked (stripe.com/newsroom/brand-assets):**
+- The badge is downloaded from the newsroom ("Download badges", a zip). Use it as downloaded.
+- Stripe suggests linking the badge to stripe.com. It says businesses that use Stripe may show the logo on their checkout pages.
+- That page does not say whether the badge may be resized or modified, and it does not list separate light and dark variants. For the wordmark it says not to use any other colour. Everything else is under Stripe's Marks Usage Agreement (stripe.com/marks/legal), which I have not read.
+
+**Before building.** Read the Marks Usage Agreement and confirm the Payment Methods page counts as a place where the badge may be shown. Download the zip and see which variants it has. If it has no dark variant, do not recolour the badge: put it on a background it was made for.
+
+**Then.** Add the unmodified files as static assets, one per variant, switched with the theme; link with `rel="noopener noreferrer"`; give it alt text "Powered by Stripe"; same on the web and mobile Payment Methods screens.
+
+## 9. Convert HEIC/HEIF photo uploads to JPEG on the server
+
+**Problem.** An iPhone photo saved as HEIC cannot be uploaded from a desktop browser. The upload filter only accepts JPEG, PNG, GIF and WebP (`routes/routes.ts`, the multer `fileFilter`), and answers 400 `INVALID_IMAGE_TYPE` ("That photo can't be used (image/heic)..."). Desktop browsers generally cannot decode HEIC, so the web cannot convert it first. The mobile app avoids this because iOS hands over an already-decoded image (`lib/itemFormConstants.ts`).
+
+**Plan**
+1. Accept `.heic` and `.heif` (and `image/heic`, `image/heif`, `image/heic-sequence`) in the filter. Browsers often report an empty or `application/octet-stream` type, so also check the file's first bytes (an `ftyp` box with a `heic`, `heix`, `mif1` or `msf1` brand), not only the name and type.
+2. Convert to JPEG on the server before anything else sees the file (hashing in `photo-hash.ts`, storage, the AI import), keeping the orientation and applying the same metadata stripping as `image-metadata.ts`.
+3. The library matters. Check that the chosen one can really read HEIC: sharp's prebuilt binaries have not included HEIC decoding, so it may need a different package or a libvips build with libheif.
+4. Keep the 10 MB limit and bound how many conversions run at once; conversion is CPU and memory heavy.
+5. Tests: a real HEIC fixture converts and keeps its orientation; a renamed non-image is still refused; the friendly-error text is updated.
+
+## 10. Combined-payment chargeback gap
+
+Tracked in `docs/todo-combined-payment-chargebacks.md` (opened 2026-11-27). A rental with a charged deposit is now one card payment, but chargeback handling (`findDisputeContext` in `platform-disputes.ts`) tries the rental payout first, so a chargeback after a claim award may be classified as a rental dispute and split the liability wrongly. The effect on the numbers has not been tested.
+
+**To do:** decide how a chargeback on the combined payment splits between the rental part (owner payout and fee) and the deposit part (claim award); make `findDisputeContext` and its readers tell the two roles of one PaymentIntent apart; add the test described in that file. Do this before real members rent with a charged deposit.
+
+## 11. "Currently promised to someone else" note on items
+
+**Goal.** When an item has an accepted request, other members who view it see a plain note that it is promised to someone else for now, so they do not wait on a request that cannot be answered.
+
+**Today.** An item that is out with a neighbour (accepted through to return) stays visible, with requests switched off and a notify-me option (see the status list at the top of `GET /api/items` and `item-active-requests.ts`, `item-availability.ts`). It does not say why.
+
+**Plan.** Show the note on the item page and the browse card, for everyone except the owner and the person the item is promised to. Do not say who it is promised to. Decide whether to show the dates (the lender may not want them public), and what the note says once the item is handed over and returned. Reuse the existing status list so the note and the disabled request button can never disagree.
+
+## 12. Drop `item_condition_verifications` and `isConditionVerified`
+
+The condition-verification feature is retired (`condition-verification-retired.test.ts`). The table and the column are no longer written, but code still reads them:
+- `legacy-evidence-cleanup.ts` lists the photos in the table so it can delete the stored files. **Run it to the end before dropping the table**, or those files are orphaned in storage.
+- `broken-condition-photos.ts` and `condition-rating-repair.ts` read the table and `is_condition_verified`.
+- `account-deletion/anonymize.ts` has a manifest entry for the table.
+- The schema in `lib/db` and the retirement test also refer to both.
+
+**Plan.** Finish the evidence cleanup; remove the readers and the manifest entry; drop the schema definitions; add a numbered SQL file in `lib/db/scripts` that drops the table and column, and the matching `ensure...` in `startup-migrations.ts` (production boots from SQL, not drizzle). Check on a scratch database that `drizzle-kit push --verbose --force` then reports no changes.
+
+## 13. Device GPS location detection
+
+**Today.** Location is a postal code. The server turns it into the centre of that postal area (`defaultLatitude` / `defaultLongitude`, `postal-areas.ts`), and distances are shown as approximate.
+
+**Plan.** Add "Use my current location" to the location step on the web (browser Geolocation API, HTTPS only) and mobile (the location permission). Keep the postal code entry as the fallback for a refusal, a timeout, no signal, or a position outside the places ShareSwap is offered.
+- Send the coordinates to the server once and have it find the postal area they fall in. Store the postal area, not the exact position, so the "approximate distance" promise stays true.
+- Update the permission text in the iOS and Android config, the Privacy Policy, and the App Store and Play data-safety answers (location now collected from the device).
+- Tests: permission granted, denied and timed out; a position outside the service area falls back to postal entry.
+
+## 14. Sponsored games: re-enable, and put them back in the tour
+
+**Today.** Three sample games ("Memory Match", "Number Puzzle", "Word Quest", with invented sponsors) are created by the boot when the table is empty. They are hidden with `UPDATE sponsored_games SET is_active = false;` (do not delete them: the boot recreates them, see `docs/pre-deploy-checklist.md`). The mobile Games tab is hidden (`app/(tabs)/_layout.tsx`, `href: null`). The web tour's ShareCoins step still says "...and playing sponsored games" (`lib/onboarding-content/src/index.ts`); the mobile step does not mention them.
+
+**To do**
+1. Replace the invented sponsors and the CodePen link with real ones, then set `is_active = true`. Finishing a game pays 3.50 to 5.00 ShareCoins, with a monthly cap of 20 and a "complete your first transaction" rule; check those still suit real sponsors.
+2. Show the Games tab and the wallet entry on mobile again.
+3. Put games back in the mobile ShareCoins step text, and keep the web wording in step with it (both come from the one shared file). The tests that pin the exact tour wording (`onboarding-content.test.ts`, `OnboardingTour.test.tsx`) change with it.
+4. Until then, if games stay hidden at launch, take the games sentence out of the web step so the tour does not mention something members cannot find.
+
+## 15. Deferred deep linking for referral codes (e.g. Branch)
+
+**Problem.** A shared referral link opens the invite page (`/register?ref=CODE`), which shows the code and sends the visitor to the App Store or Google Play. Once the app is installed the code is gone: the store install does not carry it, so the friend has to remember or copy the code and type it at sign-up. If the app is already installed, **Already have the app? Open it** (`shareswap://register?ref=CODE`) fills it in, but nothing does for a fresh install.
+
+**What deferred deep linking does.** A link service (Branch is the usual choice; Firebase Dynamic Links is shut down, and AppsFlyer OneLink and Adjust do the same) keeps the code through the store install and hands it to the app the first time it opens. The referral code field is then already filled in, with no copying.
+
+**Plan**
+1. Pick the service and create the account. Check the price at the volume we expect, and what it reports about people (it is another place personal data goes: update the Privacy Policy and the App Store and Play data-safety answers).
+2. Make the shared link a Branch link that carries `ref=CODE`, with the invite page (`/register?ref=CODE`) as the fallback for desktop and for a visitor who cannot be matched. Keep the invite page: it is also the page people see on a computer.
+3. In the app (`expo-router`, `app/register.tsx`): add the Branch SDK (a new native build, not an over-the-air update), read the install parameters at first launch, and put the code in the referral field, the same way `shareswap://register?ref=CODE` does today. Social sign-in already sends the field's code, so Apple and Google sign-up carry it too.
+4. Matching is approximate on iOS without the clipboard or a probabilistic match, so keep the visible code and Copy button on the invite page as the fallback, and keep the "Referral code not found" message for a mistyped code.
+5. Tests: the code arrives at first launch and fills the field; an unknown or already-used code is handled; a returning user (not a first launch) is not changed.
+
+**Needs from you.** The service account and key, the universal-link setup in item 3 (Apple Team ID and Android SHA-256), and the real App Store and Google Play addresses (the invite page uses placeholders until the app is live).
+
+## 16. Apple sign-in with no name: ask for first and last name
+
+**Today.** A new Apple account Apple sent no name for, on a private relay address, is asked for a first and last name (iPhone and web; `AppleNamePrompt` and `POST /api/auth/apple/complete-name`). Two cases still get a placeholder instead:
+- **Real email address, no name.** The display name is made from the address (`generateDisplayName` in `auth.ts`: the letters before the `@`, plus the first letter of the domain, so `maria@live.ca` becomes "Maria L."). That is a guess, and wrong when the address is not the person's name.
+- **Android browser flow.** It has no screen of ours to ask on, so a nameless new account is called "Member".
+
+**To do.** Ask for a first and last name in these two cases too, instead of creating "Member" or an address-derived name.
+1. Real email with no name: set `requireName` for it as well (`createAccount` in `apple-signin.ts`), so the server answers `name_required` and the app and web ask.
+2. Android browser flow: the browser session cannot reach the app, so either serve a small name page from the server that finishes sign-up and then returns to the app with the one-time token, or send the app back with `apple=name_required` plus a short-lived token it can use to finish through `complete-name`.
+3. Tests: the name is asked for in both cases, nothing is created until it is given, and an existing member is never asked.
+
+## 17. On-session 3D Secure for deposit holds
+
+**Goal.** A borrower whose bank asks for extra verification (3D Secure) can still place a deposit hold, with the bank's challenge shown in the app.
+
+**Where it stands today**
+- A borrow's deposit hold (a borrow of 3 days or less) is confirmed off-session with the saved card (`POST /api/stripe/create-deposit-hold`: `confirm: true`, `off_session: true`). The bank's challenge cannot be shown there, so a card that needs it fails.
+- Such a failure is answered with code `CARD_VERIFICATION_REQUIRED` and logged (`deposit hold needs bank verification (3D Secure)`). Both apps show "Your bank needs extra verification for this card. Try a different card." with a link to card settings (`card-verification.ts`).
+- Refundable charges (a borrow of 4 days or more, every rental) already handle a challenge: the API answers `requiresAction` with a client secret and the web and mobile sheets confirm it on-session.
+
+**To do.**
+1. Create the hold PaymentIntent without `off_session` and return its client secret when it is `requires_action`; confirm it in the web sheet (Stripe Elements) and the mobile sheet (Stripe SDK).
+2. After the bank's challenge succeeds, record the hold the way `pay-deposit` does today (the `capture_before` check and the fallback to a refundable charge stay).
+3. Count the logged failures first: if few borrowers hit it, this can wait.
+4. Tests: a challenged card completes the hold on-session; a failed challenge leaves no hold and no charge.

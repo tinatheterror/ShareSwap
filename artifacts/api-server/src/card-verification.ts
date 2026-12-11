@@ -1,7 +1,7 @@
 /**
  * A deposit hold that fails because the card's bank wants the cardholder to authenticate (3D Secure). The borrow hold is confirmed
  * off-session with the saved card, so the bank's challenge cannot be shown; the borrower is told to use a different card. (On-session 3D
- * Secure for deposit holds is a later item: docs/post-launch-plans.md.)
+ * Secure for deposit holds is a later item: docs/post-launch.md.)
  */
 export const CARD_VERIFICATION_REQUIRED_CODE = "CARD_VERIFICATION_REQUIRED";
 export const CARD_VERIFICATION_MESSAGE = "Your bank needs extra verification for this card. Try a different card.";

@@ -414,7 +414,10 @@ export async function awardBorrowReturnPoints(
   daysLate: number,
   notifyDelayUsed: boolean,
 ): Promise<{
+  /** What the borrower's score actually moved by: a positive award is scaled down at higher scores, so it can be less than the nominal points. */
   borrowerPoints: number;
+  /** The same for the lender. */
+  lenderPoints: number;
   activityType: TrustActivityType;
   penaltyAlreadyApplied: boolean;
 }> {
@@ -444,6 +447,7 @@ export async function awardBorrowReturnPoints(
     // the caller that nothing was applied this time.
     return {
       borrowerPoints: 0,
+      lenderPoints: 0,
       activityType: existingActivities[0].activityType as TrustActivityType,
       penaltyAlreadyApplied: false,
     };
@@ -513,19 +517,22 @@ export async function awardBorrowReturnPoints(
 
   const metadata = { requestId, itemId, conditionRating, daysLate, notifyDelayUsed };
 
-  await awardTrustPoints(borrowerId, borrowerActivityType, borrowerPoints, {
+  const borrowerAward = await awardTrustPoints(borrowerId, borrowerActivityType, borrowerPoints, {
     ...metadata,
     counterpartyId: lenderId,
   });
 
+  let lenderAwarded = 0;
   if (lenderPoints > 0) {
-    await awardTrustPoints(lenderId, "lending_smooth", lenderPoints, {
+    const lenderAward = await awardTrustPoints(lenderId, "lending_smooth", lenderPoints, {
       ...metadata,
       counterpartyId: borrowerId,
     });
+    lenderAwarded = lenderAward.pointsAwarded;
   }
 
-  return { borrowerPoints, activityType: borrowerActivityType, penaltyAlreadyApplied };
+  // Report what was recorded (the score history shows the same numbers), not the nominal points.
+  return { borrowerPoints: borrowerAward.pointsAwarded, lenderPoints: lenderAwarded, activityType: borrowerActivityType, penaltyAlreadyApplied };
 }
 
 /**

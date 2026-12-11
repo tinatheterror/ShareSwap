@@ -1845,9 +1845,10 @@ async function runConfirmedReturnPostEffects(context: ReturnRecoveryContext) {
       borrowerMsg = "Serious overdue penalty was already applied when this item reached 15 days overdue.";
     } else {
       switch (returnResult.activityType) {
-        case "borrow_return_perfect": borrowerMsg = "On-time return, great condition +40"; break;
-        case "borrow_return_good": borrowerMsg = "On-time return +25"; break;
-        case "borrow_return_late_minor": borrowerMsg = daysLate <= 2 ? "1-2 day late return +5" : "Late return +5"; break;
+        // Positive awards are scaled down at higher scores, so the text carries the points actually given.
+        case "borrow_return_perfect": borrowerMsg = `On-time return, great condition +${borrowerPts}`; break;
+        case "borrow_return_good": borrowerMsg = `On-time return +${borrowerPts}`; break;
+        case "borrow_return_late_minor": borrowerMsg = daysLate <= 2 ? `1-2 day late return +${borrowerPts}` : `Late return +${borrowerPts}`; break;
         case "borrow_return_late_moderate": borrowerMsg = "Late return −20"; break;
         case "borrow_return_late_severe": borrowerMsg = "Late return −40"; break;
         case "borrow_return_late_critical": borrowerMsg = "Late return −60"; break;
@@ -1855,7 +1856,7 @@ async function runConfirmedReturnPostEffects(context: ReturnRecoveryContext) {
         default: borrowerMsg = "Return processed";
       }
     }
-    const lenderPts = 20;
+    const lenderPts = returnResult.lenderPoints;
     await db.insert(notifications).values([
       {
         userId: request.requesterId!,
@@ -1870,7 +1871,7 @@ async function runConfirmedReturnPostEffects(context: ReturnRecoveryContext) {
         requestId: request.id,
         isRead: false,
       },
-      {
+      ...(lenderPts > 0 ? [{
         userId: item.ownerId!,
         type: "trust_score_changed",
         title: `Trust score +${lenderPts}`,
@@ -1878,7 +1879,7 @@ async function runConfirmedReturnPostEffects(context: ReturnRecoveryContext) {
         itemId: item.id,
         requestId: request.id,
         isRead: false,
-      },
+      }] : []),
     ]);
   } catch (trustError) {
     console.error("Error awarding trust points:", trustError);

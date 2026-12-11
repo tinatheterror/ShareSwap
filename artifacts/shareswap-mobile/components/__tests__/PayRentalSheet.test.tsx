@@ -33,9 +33,9 @@ const RENTAL = 6;
 const DEPOSIT = 70;
 // A 5-day rental at $14 a week: five days of the daily rate, before any discount.
 const RENTAL_5 = 10;
-const FIVE_DAYS = { startDate: "2026-12-01", endDate: "2026-12-05" };
-const FOUR_DAYS = { startDate: "2026-12-01", endDate: "2026-12-04" };
-function renderSheet(dates: { startDate: string; endDate: string } = { startDate: "2026-12-01", endDate: "2026-12-03" }) {
+const FIVE_DAYS = { startDate: "2026-12-01", endDate: "2026-12-06" };
+const FOUR_DAYS = { startDate: "2026-12-01", endDate: "2026-12-05" };
+function renderSheet(dates: { startDate: string; endDate: string } = { startDate: "2026-12-01", endDate: "2026-12-04" }) { // days = return minus start
   let tree!: renderer.ReactTestRenderer;
   act(() => {
     tree = renderer.create(

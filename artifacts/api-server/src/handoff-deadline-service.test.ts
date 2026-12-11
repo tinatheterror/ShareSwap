@@ -173,10 +173,11 @@ test("the deposit timeout only covers in-app RENT/BORROW requests older than 48h
 });
 
 test("a borrow whose deposit is a hold (3 days or less) is not timed out: it cannot be paid until the day before it starts", async () => {
-  const day = (offset: number) => new Date(Date.now() + offset * DAY);
-  // 3 days (a hold), accepted 5 days ago, not yet payable; and 4 days (a charge), same age: only the charge is timed out.
-  const hold = await unpaid({ acceptedAt: new Date(Date.now() - 5 * DAY), startDate: day(10), endDate: day(12) });
-  const charge = await unpaid({ acceptedAt: new Date(Date.now() - 5 * DAY), startDate: day(10), endDate: day(13) });
+  const now = Date.now(); // one clock reading, so the spans are exact days
+  const day = (offset: number) => new Date(now + offset * DAY);
+  // 3 days (a hold), accepted 5 days ago, not yet payable; and 4 days (a charge), same age: only the charge is timed out. Days are return minus start.
+  const hold = await unpaid({ acceptedAt: new Date(Date.now() - 5 * DAY), startDate: day(10), endDate: day(13) });
+  const charge = await unpaid({ acceptedAt: new Date(Date.now() - 5 * DAY), startDate: day(10), endDate: day(14) });
   const rental = await unpaid({ requestType: "RENT", acceptedAt: new Date(Date.now() - 5 * DAY), startDate: day(10), endDate: day(11) });
   const holdBefore = await snapshot(hold.id, hold.itemId);
 

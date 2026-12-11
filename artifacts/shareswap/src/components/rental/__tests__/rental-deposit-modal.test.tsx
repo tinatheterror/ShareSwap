@@ -24,7 +24,7 @@ const DEPOSIT = 70;
 // A 5-day rental at $14 a week: five days of the daily rate, before any discount.
 const RENTAL_5 = 10;
 const ok = (body: unknown) => ({ json: async () => body });
-const renderModal = (dates: { startDate: string; endDate: string } = { startDate: "2026-12-01", endDate: "2026-12-03" }) => render(
+const renderModal = (dates: { startDate: string; endDate: string } = { startDate: "2026-12-01", endDate: "2026-12-04" }) => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>
     <RentalDepositModal
       isOpen onClose={vi.fn()} onSuccess={vi.fn()}
@@ -60,7 +60,7 @@ describe("RentalDepositModal: the processing fee is on what is actually charged"
   });
 
   it("every rental is a charge, 1 day or 5: nothing is set up on open", async () => {
-    for (const endDate of ["2026-12-01", "2026-12-03", "2026-12-04", "2026-12-05"]) {
+    for (const endDate of ["2026-12-01", "2026-12-04", "2026-12-05", "2026-12-06"]) {
       renderModal({ startDate: "2026-12-01", endDate });
       expect(await screen.findByTestId("form-rental-charge-confirm"), endDate).toBeInTheDocument();
       expect(mocks.apiRequest).not.toHaveBeenCalled();
@@ -71,7 +71,7 @@ describe("RentalDepositModal: the processing fee is on what is actually charged"
   it("a 5-day rental shows a refundable deposit with the fee on rental + deposit, and one Pay pays it with no second sheet", async () => {
     const chargedFee = processingFeeFor(TEST_BANDS, RENTAL_5 + DEPOSIT) as number;
     mocks.apiRequest.mockRejectedValueOnce(consentError(chargedFee)).mockResolvedValueOnce(ok({ selectionState: "confirmed", nextStep: "await_handoff" }));
-    renderModal({ startDate: "2026-12-01", endDate: "2026-12-05" });
+    renderModal({ startDate: "2026-12-01", endDate: "2026-12-06" }); // 5 days: return minus start
     expect(await screen.findByText("Security deposit")).toBeInTheDocument();
     expect(screen.getByTestId("text-rental-deposit-amount")).toHaveTextContent(`$${DEPOSIT.toFixed(2)}`);
     expect(screen.getByTestId("text-rental-deposit-charge-note")).toHaveTextContent("Refundable charge");

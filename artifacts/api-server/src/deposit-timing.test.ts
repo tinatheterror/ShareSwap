@@ -27,8 +27,9 @@ test("which requests are hold borrows", () => {
   const base = { requestType: "BORROW", depositMethod: "in_app" };
   const span = (a: string, b: string) => ({ startDate: day(a), endDate: day(b) });
   assert.equal(isHoldBorrow({ ...base, ...span("2026-12-08", "2026-12-08") }), true, "1 day");
-  assert.equal(isHoldBorrow({ ...base, ...span("2026-12-08", "2026-12-10") }), true, "3 days");
-  assert.equal(isHoldBorrow({ ...base, ...span("2026-12-08", "2026-12-11") }), false, "4 days is charged");
+  assert.equal(isHoldBorrow({ ...base, ...span("2026-12-08", "2026-12-10") }), true, "2 days");
+  assert.equal(isHoldBorrow({ ...base, ...span("2026-12-08", "2026-12-11") }), true, "3 days (Dec 8 to Dec 11) is the longest hold");
+  assert.equal(isHoldBorrow({ ...base, ...span("2026-12-08", "2026-12-12") }), false, "4 days is charged");
   assert.equal(isHoldBorrow({ ...base, requestType: "RENT", ...span("2026-12-08", "2026-12-09") }), false, "a rental is never held");
   assert.equal(isHoldBorrow({ ...base, depositMethod: "in_person", ...span("2026-12-08", "2026-12-09") }), false);
   assert.equal(isHoldBorrow({ ...base, depositMode: "refundable_charge", ...span("2026-12-08", "2026-12-09") }), false, "a hold that fell back to a charge");

@@ -438,7 +438,7 @@ test("borrows of 1-3 days are held, 4 days or more are charged (consent first, w
   await startRoutes();
   try {
       const start = new Date(Date.now() + 3_600_000);
-    const days = (n: number) => new Date(start.getTime() + (n - 1) * 86_400_000);
+    const days = (n: number) => new Date(start.getTime() + n * 86_400_000); // return minus start
 
     for (const n of [1, 2, 3]) {
       const short = await newRequest(routeUser.id, { requestType: "BORROW", startDate: start, endDate: days(n) });

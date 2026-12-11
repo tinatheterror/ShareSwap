@@ -326,17 +326,17 @@ test("the server's tables are the one source: GET /api/pricing-bands carries the
 test("rental pricing: the lender's own rate and deposit are used (deposit capped at the value); otherwise the server defaults; no value, no rental", () => {
   const item = { replacementValue: 400, category: "Electronics", securityDeposit: null, dollarsPrice: null } as any;
   const day = (n: number) => new Date(Date.UTC(2030, 0, 1 + n)).toISOString();
-  const defaults = computeAuthoritativeRentalPricing(item, day(0), day(6))!; // 7 days
+  const defaults = computeAuthoritativeRentalPricing(item, day(0), day(7))!; // 7 days
   assert.equal(defaults.depositAmount, 140, "400 is the $200-$499 band: 35%");
   assert.equal(defaults.rentalAmount, 28, "7% of $400 for a week");
   assert.equal(defaults.processingFee, processingFeeFor(28), "the one processing fee, on the rental alone while the deposit is held");
   assert.equal(defaults.processingFeeCharged, processingFeeFor(28 + 140), "and on the rental plus its deposit if the deposit has to be charged");
-  const owned = computeAuthoritativeRentalPricing({ ...item, securityDeposit: "90", dollarsPrice: "20" }, day(0), day(6))!;
+  const owned = computeAuthoritativeRentalPricing({ ...item, securityDeposit: "90", dollarsPrice: "20" }, day(0), day(7))!;
   assert.equal(owned.depositAmount, 90);
   assert.equal(owned.rentalAmount, 20);
-  assert.equal(computeAuthoritativeRentalPricing({ ...item, securityDeposit: "900" }, day(0), day(6))!.depositAmount, 400, "capped at the item's value");
-  assert.equal(computeAuthoritativeRentalPricing({ ...item, replacementValue: null }, day(0), day(6)), null, "no value: no rental, and no $100 default");
-  const monthly = computeAuthoritativeRentalPricing(item, day(0), day(27))!; // 28 days, 20% off
+  assert.equal(computeAuthoritativeRentalPricing({ ...item, securityDeposit: "900" }, day(0), day(7))!.depositAmount, 400, "capped at the item's value");
+  assert.equal(computeAuthoritativeRentalPricing({ ...item, replacementValue: null }, day(0), day(7)), null, "no value: no rental, and no $100 default");
+  const monthly = computeAuthoritativeRentalPricing(item, day(0), day(28))!; // 28 days, 20% off
   assert.equal(monthly.rentalAmount, 89.6);
   assert.equal(computeAuthoritativeRentalPricing({ ...item, replacementValue: 100 }, day(0), day(0))!.depositAmount, 30, "a rental in the 25/30/35/40 bands ignores the item's ShareCoin tier");
 });

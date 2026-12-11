@@ -113,8 +113,8 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
     expect((screen.getByTestId("button-authorize-deposit") as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("a borrow of 4 days or more (Dec 3-6 is 4 days) shows a refundable charge, not a hold", () => {
-    renderModal({ startDate: "2026-12-03", endDate: "2026-12-06" });
+  it("a borrow of 4 days or more (Dec 3 to Dec 7 is 4 days) shows a refundable charge, not a hold", () => {
+    renderModal({ startDate: "2026-12-03", endDate: "2026-12-07" });
     expect(screen.getByText("Refundable charge")).toBeTruthy();
     expect(screen.getByTestId("button-authorize-deposit").textContent).toMatch(/^Pay \$\d+(\.\d\d)? fee \+ Place \$60 deposit$/);
     expect(screen.queryByTestId("text-hold-confirm-line")).toBeNull();

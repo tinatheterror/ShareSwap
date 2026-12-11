@@ -202,6 +202,7 @@ async function makeAcceptedRequest() {
     })
     .returning({ id: users.id });
 
+  const fixtureNow = Date.now(); // one reading, so the span is an exact 2 days
   const [request] = await db
     .insert(itemRequests)
     .values({
@@ -209,8 +210,8 @@ async function makeAcceptedRequest() {
       requesterId: renter.id,
       requestType: "RENT",
       status: "ACCEPTED",
-      startDate: new Date(Date.now() + 60 * 60 * 1000),
-      endDate: new Date(Date.now() + 25 * 60 * 60 * 1000), // return minus start: 1 day
+      startDate: new Date(fixtureNow + 60 * 60 * 1000),
+      endDate: new Date(fixtureNow + 49 * 60 * 60 * 1000), // return minus start: exactly 48 hours = 2 days, so $20 at $70 a week
     })
     .returning({ id: itemRequests.id });
 

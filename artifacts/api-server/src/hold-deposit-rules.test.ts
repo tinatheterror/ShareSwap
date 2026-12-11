@@ -25,6 +25,7 @@ let owner: Client, borrower: Client;
 const itemIds: number[] = [];
 const requestIds: number[] = [];
 
+// `days` is the borrow's length the way the server counts it: return date minus start date.
 async function seed(fields: Partial<typeof itemRequests.$inferInsert> & { startOffset: number; days: number }) {
   const { startOffset, days, ...rest } = fields;
   const [item] = await db.insert(items).values({
@@ -34,7 +35,7 @@ async function seed(fields: Partial<typeof itemRequests.$inferInsert> & { startO
   itemIds.push(item.id);
   const [request] = await db.insert(itemRequests).values({
     itemId: item.id, requesterId: borrowerId, requestType: "BORROW", status: "ACCEPTED", depositMethod: "in_app",
-    acceptedAt: new Date(Date.now() - 3 * DAY), startDate: asDate(dayFrom(startOffset)), endDate: asDate(dayFrom(startOffset + days - 1)),
+    acceptedAt: new Date(Date.now() - 3 * DAY), startDate: asDate(dayFrom(startOffset)), endDate: asDate(dayFrom(startOffset + days)),
     handoffPin: "4821", pinExpiresAt: new Date(Date.now() + 5 * DAY),
     // A normal in-app borrow has its maximum charge recorded when it is sent; the tests about a missing one pass null.
     maxLiabilityAmount: "100.00",
@@ -159,7 +160,7 @@ const claim = (id: number, claimType = "non_return") =>
 
 test("a claim cannot be opened on a hold in the last 24 hours before it expires, with a clear message", async () => {
   // Expires in 12 hours: the claim deadline (24 hours before) passed 12 hours ago.
-  const late = await holdOnRequest({ startOffset: -3, days: 2, depositAuthorizationExpiresAt: new Date(Date.now() + 12 * 3_600_000) });
+  const late = await holdOnRequest({ startOffset: -3, days: 1, depositAuthorizationExpiresAt: new Date(Date.now() + 12 * 3_600_000) });
   const res = await claim(late.id);
   assert.equal(res.status, 409);
   const { error } = (await res.json()) as { error: string };
@@ -168,7 +169,7 @@ test("a claim cannot be opened on a hold in the last 24 hours before it expires,
 });
 
 test("on a hold before its deadline a non-return claim waits for 24 hours overdue, like any deposit", async () => {
-  const early = await holdOnRequest({ startOffset: -1, days: 5, depositAuthorizationExpiresAt: new Date(Date.now() + 6 * DAY) });
+  const early = await holdOnRequest({ startOffset: -1, days: 4, depositAuthorizationExpiresAt: new Date(Date.now() + 6 * DAY) });
   const res = await claim(early.id);
   assert.equal(res.status, 409);
   assert.equal(((await res.json()) as { error: string }).error, "Non-return claims require the item to be at least 24 hours overdue");
@@ -176,7 +177,7 @@ test("on a hold before its deadline a non-return claim waits for 24 hours overdu
 
 test("a charged deposit keeps the 24-hours-overdue rule and has no claim deadline", async () => {
   const charged = await seed({
-    startOffset: -1, days: 5, status: "IN_PROGRESS", depositMode: "refundable_charge", depositStatus: "SECURED_REFUNDABLE",
+    startOffset: -1, days: 4, status: "IN_PROGRESS", depositMode: "refundable_charge", depositStatus: "SECURED_REFUNDABLE",
     depositPaymentIntentId: "pi_test_not_real", depositAuthorizationExpiresAt: new Date(Date.now() + 12 * 3_600_000),
   });
   const res = await claim(charged.id);
@@ -228,7 +229,7 @@ const ownerNotice = async (requestId: number, type: string) =>
 
 test("24 hours late on a hold: the owner is told by when a claim can be opened and what the deposit covers", async () => {
   const captureBefore = new Date(Date.now() + 5 * DAY);
-  const r = await holdOnRequest({ startOffset: -3, days: 2, trustDepositAmount: "50.00", depositAuthorizationExpiresAt: captureBefore });
+  const r = await holdOnRequest({ startOffset: -3, days: 1, trustDepositAmount: "50.00", depositAuthorizationExpiresAt: captureBefore });
   assert.equal((await borrower.post("/api/notifications/check-return-reminders")).status, 200);
   const [notice] = await ownerNotice(r.id, "return_stage_overdue_grace_owner");
   assert.ok(notice, "the stage notification was sent");
@@ -241,7 +242,7 @@ test("24 hours late on a hold: the owner is told by when a claim can be opened a
 
 test("24 hours late on a charged deposit keeps the existing wording", async () => {
   const r = await seed({
-    startOffset: -3, days: 2, status: "IN_PROGRESS", depositMode: "refundable_charge", depositStatus: "SECURED_REFUNDABLE", depositPaymentIntentId: "pi_test_not_real",
+    startOffset: -3, days: 1, status: "IN_PROGRESS", depositMode: "refundable_charge", depositStatus: "SECURED_REFUNDABLE", depositPaymentIntentId: "pi_test_not_real",
   });
   assert.equal((await borrower.post("/api/notifications/check-return-reminders")).status, 200);
   const [notice] = await ownerNotice(r.id, "return_stage_overdue_grace_owner");
@@ -250,8 +251,8 @@ test("24 hours late on a charged deposit keeps the existing wording", async () =
 
 test("8 days late on a hold: the daily reminder adds the claim deadline, or says the deposit has been released", async () => {
   const captureBefore = new Date(Date.now() + 2 * DAY);
-  const active = await holdOnRequest({ startOffset: -9, days: 2, depositAuthorizationExpiresAt: captureBefore });
-  const lapsed = await holdOnRequest({ startOffset: -9, days: 2, depositStatus: "EXPIRED_UNSECURED", depositAuthorizationExpiresAt: new Date(Date.now() - DAY) });
+  const active = await holdOnRequest({ startOffset: -9, days: 1, depositAuthorizationExpiresAt: captureBefore });
+  const lapsed = await holdOnRequest({ startOffset: -9, days: 1, depositStatus: "EXPIRED_UNSECURED", depositAuthorizationExpiresAt: new Date(Date.now() - DAY) });
   assert.equal((await borrower.post("/api/notifications/check-return-reminders")).status, 200);
   const by = formatClaimDeadline(new Date(captureBefore.getTime() - 24 * 3_600_000));
   const [open] = await ownerNotice(active.id, "return_reminder_overdue_restricted");

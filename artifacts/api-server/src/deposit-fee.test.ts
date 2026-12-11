@@ -15,16 +15,16 @@ test("borrows of 1 to 3 days are held, 4 days or more are charged, and every ren
   assert.equal(rentalDepositMode(), "refundable_charge", "a rental of any length");
 });
 
-test("a borrow's days count both ends, and a missing start counts from now", () => {
+test("a borrow's days are return minus start, and a missing start counts from now", () => {
   const start = new Date("2026-10-05T12:00:00.000Z");
   const day = (n: number) => new Date(start.getTime() + n * 86_400_000);
-  assert.equal(borrowDays(start, day(0)), 1);
-  assert.equal(borrowDays(start, day(2)), 3, "Oct 5 to Oct 7 is 3 days: held");
-  assert.equal(borrowDays(start, day(3)), 4, "Oct 5 to Oct 8 is 4 days: charged");
-  assert.equal(borrowDays(start, day(4)), 5, "Oct 5 to Oct 9 is 5 days: charged");
-  assert.equal(borrowDays(start, day(3).toISOString()), 4, "dates may be strings");
+  assert.equal(borrowDays(start, day(0)), 1, "same day is the minimum, 1");
+  assert.equal(borrowDays(start, day(2)), 2, "Oct 5 to Oct 7 is 2 days: held");
+  assert.equal(borrowDays(start, day(3)), 3, "Oct 5 to Oct 8 is 3 days: held");
+  assert.equal(borrowDays(start, day(4)), 4, "Oct 5 to Oct 9 is 4 days: charged");
+  assert.equal(borrowDays(start, day(3).toISOString()), 3, "dates may be strings");
   assert.equal(borrowDays(start, null), 1);
-  assert.equal(borrowDays(null, new Date(start.getTime() + 36 * 3_600_000), start), 3, "from now: 36 hours is two days late, three counting both ends");
+  assert.equal(borrowDays(null, new Date(start.getTime() + 36 * 3_600_000), start), 2, "from now: 36 hours rounds up to 2 days");
   assert.equal(borrowDays(day(5), start), 1, "an end before the start is one day, never zero or negative");
 });
 
@@ -99,7 +99,7 @@ test("processingFeeFor is the one fee: a borrow's charged deposit and a rental's
 test("a rental's processing fee is on what is actually charged: the rental alone with the deposit held, rental + deposit when it is charged", () => {
   const item = { replacementValue: 400, category: "Electronics", securityDeposit: "50", dollarsPrice: "70" } as any;
   const day = (n: number) => new Date(Date.UTC(2030, 0, 1 + n)).toISOString();
-  const pricing = computeAuthoritativeRentalPricing(item, day(0), day(1))!; // two days
+  const pricing = computeAuthoritativeRentalPricing(item, day(0), day(2))!; // two days (return minus start)
   assert.equal(pricing.rentalAmount, 20);
   assert.equal(pricing.depositAmount, 50);
   assert.equal(pricing.processingFee, processingFeeFor(20), "held deposit: the fee is on the rental alone");

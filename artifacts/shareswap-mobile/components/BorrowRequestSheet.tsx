@@ -53,7 +53,7 @@ function maximumBorrowEndDate(start: Date): Date {
 function calcBorrowDaysFromDates(start: Date | null, end: Date | null): number {
   if (!start || !end) return 0;
   const diff = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
-  return Math.max(0, diff);
+  return Math.max(1, diff);
 }
 
 // ── Types ─────────────────────────────────────────────────────────────────────

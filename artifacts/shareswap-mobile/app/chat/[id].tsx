@@ -895,7 +895,7 @@ export default function ChatScreen() {
                       )
                     : request.depositMethod === "in_app" && depositInfo
                     ? (depositSummaryLine(depositInfo, depositAmt != null ? Number(depositAmt) : null) ?? "Deposit: in-app")
-                    : `Deposit ${request.depositMethod === "in_app" ? "in-app" : "in-person"}${depositAmt != null ? `: ${depositAmt}` : ""}`}
+                    : `Deposit ${request.depositMethod === "in_app" ? "in-app" : "in-person"}${depositAmt != null ? `: ${formatMoney(depositAmt)}` : ""}`}
                 </Text>
               </View>
             )}

@@ -45,11 +45,11 @@ export function shareCoinsForTier(bands: PricingBands | null, tier: number): num
 
 export type DepositMode = "authorization" | "refundable_charge";
 
-/** The days a borrow runs, counting both ends: the server's count, which decides whether the deposit is held or charged. */
+/** The days a borrow runs, return date minus start date (at least 1): the server's count, which decides whether the deposit is held or charged. */
 export function borrowRuleDays(start: Date | string | null | undefined, end: Date | string | null | undefined, now: Date = new Date()): number {
   if (!end) return 1;
   const from = start ? new Date(start).getTime() : now.getTime();
-  const days = Math.ceil((new Date(end).getTime() - from) / (24 * 3_600_000)) + 1;
+  const days = Math.ceil((new Date(end).getTime() - from) / (24 * 3_600_000));
   return Math.max(1, Number.isFinite(days) ? days : 1);
 }
 

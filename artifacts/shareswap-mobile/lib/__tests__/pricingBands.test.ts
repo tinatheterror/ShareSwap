@@ -34,13 +34,13 @@ describe("borrow deposit rule and processing fee, as the server charges them", (
     expect([4, 5, 6, 14].map((d) => borrowDepositMode(BANDS, d))).toEqual(["refundable_charge", "refundable_charge", "refundable_charge", "refundable_charge"]);
     expect(borrowDepositMode(null, 3)).toBeNull();
   });
-  it("counts the days the way the server does: both ends, from now when there is no start", () => {
+  it("counts the days the way the server does: return minus start, from now when there is no start", () => {
     const start = new Date("2026-10-05T12:00:00.000Z");
     const day = (n: number) => new Date(start.getTime() + n * 86_400_000);
-    expect(borrowRuleDays(start, day(3))).toBe(4);
-    expect(borrowRuleDays(start, day(4))).toBe(5);
+    expect(borrowRuleDays(start, day(3))).toBe(3);
+    expect(borrowRuleDays(start, day(4))).toBe(4);
     expect(borrowRuleDays(start, null)).toBe(1);
-    expect(borrowRuleDays(null, new Date(start.getTime() + 36 * 3_600_000), start)).toBe(3);
+    expect(borrowRuleDays(null, new Date(start.getTime() + 36 * 3_600_000), start)).toBe(2);
   });
   it("a hold has no fee; a charge has the server's fee (the same table the API tests pin)", () => {
     for (const deposit of [5, 20, 63, 400]) expect(borrowDepositFee(BANDS, deposit, 3)).toBe(0);

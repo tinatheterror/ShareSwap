@@ -334,7 +334,7 @@ export function RentalDepositModal({
   const lenderDeposit = item.securityDeposit ? Number(item.securityDeposit) : null;
 
   const days = request.startDate && request.endDate
-    ? Math.ceil((new Date(request.endDate).getTime() - new Date(request.startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1
+    ? Math.ceil((new Date(request.endDate).getTime() - new Date(request.startDate).getTime()) / (1000 * 60 * 60 * 24))
     : 7;
 
   const weeklyRate = item.dollarsPrice

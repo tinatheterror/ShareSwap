@@ -50,7 +50,7 @@ export function computeAuthoritativeRentalPricing(
   const weeklyRate = Number.isFinite(lenderWeeklyRate) && lenderWeeklyRate > 0 ? lenderWeeklyRate : defaultWeeklyRate(itemValue, item.category || "Home & Kitchen");
 
   const rawDays = startDate && endDate
-    ? Math.ceil((new Date(endDate).getTime() - new Date(startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1
+    ? Math.ceil((new Date(endDate).getTime() - new Date(startDate).getTime()) / (1000 * 60 * 60 * 24))
     : 7;
   const days = Math.max(1, Number.isFinite(rawDays) ? rawDays : 7);
 

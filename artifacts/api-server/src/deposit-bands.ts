@@ -55,11 +55,11 @@ export const DEPOSIT_FEE_ROUND_UP_TO = 0.05;
 
 export type DepositMode = "authorization" | "refundable_charge";
 
-/** The days a borrow runs, counting both ends (the same count the rental price uses). With no start date it counts from `now`. */
+/** THE day count (borrow, rental, ShareCoins, hold vs charge): return date minus start date, at least 1. Dec 12 to Dec 15 is 3 days. With no start date it counts from `now`. */
 export function borrowDays(startDate: Date | string | null | undefined, endDate: Date | string | null | undefined, now: Date = new Date()): number {
   if (!endDate) return 1;
   const start = startDate ? new Date(startDate).getTime() : now.getTime();
-  const days = Math.ceil((new Date(endDate).getTime() - start) / (24 * 3_600_000)) + 1;
+  const days = Math.ceil((new Date(endDate).getTime() - start) / (24 * 3_600_000));
   return Math.max(1, Number.isFinite(days) ? days : 1);
 }
 

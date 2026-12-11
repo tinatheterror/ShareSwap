@@ -210,7 +210,7 @@ async function makeAcceptedRequest() {
       requestType: "RENT",
       status: "ACCEPTED",
       startDate: new Date(Date.now() + 60 * 60 * 1000),
-      endDate: new Date(Date.now() + 25 * 60 * 60 * 1000), // two inclusive days
+      endDate: new Date(Date.now() + 25 * 60 * 60 * 1000), // return minus start: 1 day
     })
     .returning({ id: itemRequests.id });
 
@@ -438,11 +438,11 @@ test("long rentals still require consent before creating any Stripe authorizatio
 
 test("every rental is a charge with consent, whatever its length (1 to 8 days), before any card is touched", async () => {
   const DAY = 24 * 60 * 60 * 1000;
-  for (const inclusiveDays of [1, 2, 3, 4, 5, 8]) {
+  for (const inclusiveDays of [1, 2, 3, 4, 5, 8]) { // days = return minus start
     const { requestId, renterId } = await makeAcceptedRequest();
     try {
       const start = new Date(Date.now() + 60 * 60 * 1000);
-      await db.update(itemRequests).set({ startDate: start, endDate: new Date(start.getTime() + (inclusiveDays - 1) * DAY) }).where(eq(itemRequests.id, requestId));
+      await db.update(itemRequests).set({ startDate: start, endDate: new Date(start.getTime() + inclusiveDays * DAY) }).where(eq(itemRequests.id, requestId));
       const fakeStripe = createFakeStripe();
       const result = await createRentalPaymentHold({ requestId, userId: renterId, confirmIfSaved: true, stripeClient: fakeStripe as any });
       assert.equal(result.status, 409, `${inclusiveDays} days`);
@@ -662,12 +662,12 @@ test("the platform fee on a rental (platform-fee.ts) is taken from the owner's e
 test("a deposit that must be charged: the consent states the fee on rental + deposit, and rental + deposit + one fee are ONE card payment", async () => {
   const { requestId, renterId } = await makeAcceptedRequest();
   try {
-    // A long rental needs the refundable charge. 9 inclusive days at $70 a week is $90.
+    // A long rental needs the refundable charge. 8 days (return minus start) at $70 a week is $80.
     await db.update(itemRequests).set({ endDate: new Date(Date.now() + 8 * 24 * 60 * 60 * 1000) }).where(eq(itemRequests.id, requestId));
     const fakeStripe = createFakeStripe();
     const consent = await createRentalPaymentHold({ requestId, userId: renterId, confirmIfSaved: true, stripeClient: fakeStripe as any });
     assert.equal(consent.status, 409);
-    const rental = 90;
+    const rental = 80;
     const deposit = 50;
     const chargedFee = processingFeeFor(rental + deposit);
     assert.ok(chargedFee > processingFeeFor(rental));

@@ -228,7 +228,7 @@ import { DEPOSIT_OPEN_EVERY_MS, sendDepositOpenNotifications } from "../deposit-
 import { holdClaimDeadline, holdClaimDeadlinePassedMessage, releasedHoldNoClaimMessage, holdClaimState, ownerEscalationMessage, ownerStageMessage } from "../hold-claim-deadline";
 import { ensureNonReturnTerms, needsNonReturnTerms } from "../non-return-terms";
 import { CARD_VERIFICATION_MESSAGE, CARD_VERIFICATION_REQUIRED_CODE, isCardVerificationRequired } from "../card-verification";
-import { DEPOSIT_NOT_OPEN_CODE, depositNotOpenMessage, depositNotYetOpen, holdDepositOpensAt, isHoldBorrow, OWNER_CODE_WAITING_FOR_HOLD, OWNER_CODE_WAITING_FOR_PAYMENT } from "../deposit-timing";
+import { DEPOSIT_NOT_OPEN_CODE, HANDOFF_NOT_OPEN_CODE, depositNotOpenMessage, depositNotYetOpen, handoffNotOpenMessage, handoffNotYetOpen, handoffOpensAt, holdDepositOpensAt, isHoldBorrow, OWNER_CODE_WAITING_FOR_HOLD, OWNER_CODE_WAITING_FOR_PAYMENT } from "../deposit-timing";
 import { borrowDays, borrowDepositBase, borrowDepositMode, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, depositProcessingFee, pricingBandsPayload, processingFeeFor, rentalDepositMode, type DepositMode } from "../deposit-bands";
 import {
   BORROW_RENT_CAP_MESSAGE, borrowRentAvailableIn, CANADA_ONLY_CODE, CANADA_ONLY_MESSAGE, exceedsBorrowRentCap, marketForCountry, valuationConfig, VALUATION_CONSENT_FEATURE, verifyValuationSnapshot,
@@ -6992,6 +6992,9 @@ Respond with ONLY the category name, nothing else.`
       // whether it is still shut. Null for any other request, which can pay at once.
       depositOpensAt: holdDepositOpensAt(r)?.toISOString() ?? null,
       depositNotYetOpen: depositNotYetOpen(r, listNow),
+      // Borrows and rentals: when the handoff opens (12:00 AM Vancouver time the day before the start) and whether it is still shut.
+      handoffOpensAt: handoffOpensAt(r)?.toISOString() ?? null,
+      handoffNotYetOpen: handoffNotYetOpen(r, listNow),
       swapOfferedItems: r.requestType === "SWAP"
         ? (r.swapOfferedItemIds ?? []).map(id => offeredItemsMap.get(id)).filter(Boolean)
         : [],
@@ -9119,6 +9122,13 @@ Respond with ONLY the category name, nothing else.`
         return res.json({ pin: null, pinExpiresAt, pinUsed, expired: false, waitingForDeposit: true, message });
       }
 
+      // Borrows and rentals cannot be handed off before 12:00 AM (Vancouver time) the day before the start: say when it opens, not the code.
+      // (An unpaid in-app deposit keeps its own message above.)
+      if (handoffNotYetOpen(request.item_requests)) {
+        const opensAt = handoffOpensAt(request.item_requests)!;
+        return res.json({ pin: null, pinExpiresAt, pinUsed, expired: false, handoffNotYetOpen: true, handoffOpensAt: opensAt.toISOString(), message: handoffNotOpenMessage(opensAt) });
+      }
+
       const expired = pinExpiresAt && new Date(pinExpiresAt) < new Date();
       return res.json({ pin: expired ? null : pin, pinExpiresAt, pinUsed, expired: !!expired });
     } catch (error) {
@@ -9148,8 +9158,14 @@ Respond with ONLY the category name, nothing else.`
         : [];
       const lockedUntil: Date | null = (request.item_requests as any).pinLockedUntil ?? null;
       const locked = !!lockedUntil && lockedUntil.getTime() > Date.now() && handoffOneCodeEnabled();
+      const opensAt = handoffOpensAt(request.item_requests);
+      const notYetOpen = handoffNotYetOpen(request.item_requests);
       res.json({
         ...handoffClientFlags(),
+        // When the handoff opens (borrows and rentals only), and whether it is still shut: the screens show "Handoff opens Dec 7." until then.
+        handoffOpensAt: opensAt ? opensAt.toISOString() : null,
+        handoffNotYetOpen: notYetOpen,
+        handoffNotOpenMessage: notYetOpen && opensAt ? handoffNotOpenMessage(opensAt) : null,
         role: isOwner ? "owner" : "requester",
         otherName: publicName(other) || (isOwner ? "the requester" : "the owner"),
         locked,
@@ -9210,6 +9226,12 @@ Respond with ONLY the category name, nothing else.`
       // GIFT and SWAP skip the deposit step — they stay at ACCEPTED until handoff
       if (!validStatuses.includes(request.item_requests.status) && !(isNoDepositType && request.item_requests.status === "ACCEPTED")) {
         return res.status(400).json({ error: "Handoff already completed or not ready" });
+      }
+
+      // Not before 12:00 AM (Vancouver time) the day before the start. Checked before the code, so a try now does not count as a wrong code.
+      if (handoffNotYetOpen(request.item_requests)) {
+        const opensAt = handoffOpensAt(request.item_requests)!;
+        return res.status(409).json({ code: HANDOFF_NOT_OPEN_CODE, error: handoffNotOpenMessage(opensAt), handoffOpensAt: opensAt.toISOString() });
       }
 
       const storedPin = (request.item_requests as any).handoffPin;

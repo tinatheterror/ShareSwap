@@ -48,6 +48,9 @@ interface HandoffInfo {
   locked: boolean;
   lockedUntil: string | null;
   minutesRemaining: number;
+  /** Borrows and rentals: the handoff opens 12:00 AM Vancouver time the day before the start. Until then it says "Handoff opens Dec 7." */
+  handoffNotYetOpen?: boolean;
+  handoffNotOpenMessage?: string | null;
 }
 
 export function HandoffSheet({
@@ -71,12 +74,14 @@ export function HandoffSheet({
   const [pinDigits, setPinDigits] = useState(["", "", "", ""]);
   const [borrowerView, setBorrowerView] = useState<BorrowerView>("pin");
   const [attemptsRemaining, setAttemptsRemaining] = useState<number | null>(null);
-  const [ownerPin, setOwnerPin] = useState<{ pin: string | null; pinUsed: boolean; expired: boolean; waitingForDeposit?: boolean; message?: string } | null>(null);
+  const [ownerPin, setOwnerPin] = useState<{ pin: string | null; pinUsed: boolean; expired: boolean; waitingForDeposit?: boolean; handoffNotYetOpen?: boolean; message?: string } | null>(null);
   const [ownerPinLoading, setOwnerPinLoading] = useState(false);
   const [ownerPinError, setOwnerPinError] = useState<string | null>(null);
   const [info, setInfo] = useState<HandoffInfo | null>(null);
   const [lockMinutes, setLockMinutes] = useState<number | null>(null);
   const ownerName = info?.otherName || "the owner";
+  // Not open yet: "Handoff opens Dec 7." replaces the code (owner) and the code entry (borrower). An unpaid deposit keeps its own message.
+  const handoffNotOpenText = info?.handoffNotYetOpen ? (info.handoffNotOpenMessage || "Handoff opens soon.") : null;
 
   const ref0 = useRef<TextInput>(null);
   const ref1 = useRef<TextInput>(null);
@@ -154,7 +159,11 @@ export function HandoffSheet({
       onSuccess();
     },
     onError: (err: any) => {
-      if (err?.rateLimited) {
+      if (err?.code === "HANDOFF_NOT_OPEN") {
+        // The server's answer wins over a screen that loaded before the day changed.
+        setInfo((prev) => ({ ...(prev ?? { otherName: "", locked: false, lockedUntil: null, minutesRemaining: 0 }), handoffNotYetOpen: true, handoffNotOpenMessage: err.error ?? null }));
+        setPinDigits(["", "", "", ""]);
+      } else if (err?.rateLimited) {
         setLockMinutes(typeof err.minutesRemaining === "number" ? err.minutesRemaining : null);
         setBorrowerView("rate_limited");
         setPinDigits(["", "", "", ""]);
@@ -226,6 +235,8 @@ export function HandoffSheet({
               </>
             ) : ownerPin?.waitingForDeposit ? (
               <Text testID="handoff-code-waiting-for-deposit" style={{ color: "#92400e", fontSize: 13, textAlign: "center" }}>{ownerPin.message || OWNER_CODE_WAITING_FOR_HOLD}</Text>
+            ) : ownerPin?.handoffNotYetOpen ? (
+              <Text testID="handoff-not-open" style={{ color: "#92400e", fontSize: 14, fontFamily: "Inter_600SemiBold", textAlign: "center" }}>{ownerPin.message || handoffNotOpenText || "Handoff opens soon."}</Text>
             ) : ownerPin?.pinUsed ? (
               <Text style={{ color: "#047857", fontSize: 13, textAlign: "center" }}>This handoff code has already been used.</Text>
             ) : ownerPin?.expired ? (
@@ -268,17 +279,26 @@ export function HandoffSheet({
           <Text style={[ss.title, { color: colors.foreground }]}>{"Ask for the handoff code"}</Text>
         </View>
 
-        <View testID="handoff-check-item-notice" style={[ss.warnBox, { backgroundColor: "#fffbeb", borderColor: "#fde68a" }]}>
-          <Text style={{ color: "#92400e", fontSize: 13, textAlign: "center", fontFamily: "Inter_500Medium" }}>{CHECK_ITEM_NOTICE}</Text>
-        </View>
+        {!handoffNotOpenText && (
+          <View testID="handoff-check-item-notice" style={[ss.warnBox, { backgroundColor: "#fffbeb", borderColor: "#fde68a" }]}>
+            <Text style={{ color: "#92400e", fontSize: 13, textAlign: "center", fontFamily: "Inter_500Medium" }}>{CHECK_ITEM_NOTICE}</Text>
+          </View>
+        )}
         {inPersonDeposit && (
           <View testID="handoff-deposit-reminder" style={[ss.warnBox, { backgroundColor: "#fffbeb", borderColor: "#fde68a" }]}>
             <Text style={{ color: "#92400e", fontSize: 13, textAlign: "center", fontFamily: "Inter_500Medium" }}>{inPersonDepositReminder("borrower", depositAmount)}</Text>
           </View>
         )}
 
-        {/* PIN boxes — hidden when expired or rate-limited */}
-        {borrowerView !== "expired" && borrowerView !== "rate_limited" && (
+        {/* Before the handoff opens: when, in place of the code entry */}
+        {handoffNotOpenText && (
+          <View style={[ss.warnBox, { backgroundColor: "#fffbeb", borderColor: "#fde68a" }]}>
+            <Text testID="handoff-not-open" style={{ color: "#92400e", fontSize: 14, fontFamily: "Inter_600SemiBold", textAlign: "center" }}>{handoffNotOpenText}</Text>
+          </View>
+        )}
+
+        {/* PIN boxes — hidden when expired, rate-limited or not open yet */}
+        {!handoffNotOpenText && borrowerView !== "expired" && borrowerView !== "rate_limited" && (
           <>
             <View style={ss.pinRow}>
               {pinDigits.map((digit, i) => (

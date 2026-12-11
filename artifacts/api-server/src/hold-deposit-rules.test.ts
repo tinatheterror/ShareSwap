@@ -5,7 +5,7 @@ import { db, itemRequests, items, notifications, pool, requestLifecycleEvents, u
 import { hashPassword } from "./auth.js";
 import { Client, startApp } from "./auth-test-client.js";
 import { sendDepositOpenNotifications } from "./deposit-open-reminders.js";
-import { depositOpensAt, DEPOSIT_NOT_OPEN_CODE } from "./deposit-timing.js";
+import { depositOpensAt, DEPOSIT_NOT_OPEN_CODE, formatDepositOpensDay, handoffNotOpenMessage, handoffOpensAt, HANDOFF_NOT_OPEN_CODE } from "./deposit-timing.js";
 import { formatClaimDeadline } from "./hold-claim-deadline.js";
 import { addCalendarDays, calendarDayInZone, timezoneForRequest } from "./request-dates.js";
 
@@ -315,4 +315,87 @@ test("only the borrower is asked or recorded: the owner calling the same routes 
   const res = await owner.post("/api/stripe/create-deposit-hold", { requestId: r.id, replacementValueAcknowledged: true });
   assert.equal(res.status, 403);
   assert.equal((await rowOf(r.id)).maxLiabilityAmount, null);
+});
+
+// ── the handoff opens at 12:00 AM the day before the start (borrows and rentals) ─────────────────
+
+type PinBody = { pin: string | null; waitingForDeposit?: boolean; handoffNotYetOpen?: boolean; handoffOpensAt?: string; message?: string };
+const ownerPin = async (id: number) => (await (await owner.get(`/api/requests/${id}/handoff-pin`)).json()) as PinBody;
+
+test("the owner sees \"Handoff opens <day>.\" in place of the code until the day before the start", async () => {
+  for (const requestType of ["BORROW", "RENT"] as const) {
+    const early = await seed({ startOffset: 5, days: 2, requestType, status: "DEPOSIT_CONFIRMED", depositMode: requestType === "RENT" ? "refundable_charge" : "authorization" });
+    const body = await ownerPin(early.id);
+    const opensAt = handoffOpensAt({ requestType, startDate: asDate(dayFrom(5)) })!;
+    assert.equal(body.pin, null, requestType);
+    assert.equal(body.handoffNotYetOpen, true);
+    assert.equal(body.handoffOpensAt, opensAt.toISOString());
+    assert.equal(body.message, handoffNotOpenMessage(opensAt));
+    assert.match(body.message!, new RegExp(`^Handoff opens ${formatDepositOpensDay(opensAt)}\\.$`));
+  }
+});
+
+test("from 12:00 AM the day before the start the owner sees the code, and a borrow of any length gets the same wait", async () => {
+  const tomorrow = await seed({ startOffset: 1, days: 2, status: "DEPOSIT_CONFIRMED", depositMode: "authorization" });
+  const open = await ownerPin(tomorrow.id);
+  assert.equal(open.pin, "4821");
+  assert.equal(open.handoffNotYetOpen, undefined);
+  const longBorrow = await seed({ startOffset: 6, days: 5, status: "DEPOSIT_CONFIRMED", depositMode: "refundable_charge" });
+  const wait = await ownerPin(longBorrow.id);
+  assert.equal(wait.pin, null);
+  assert.equal(wait.handoffNotYetOpen, true, "a charged borrow waits too");
+});
+
+test("an unpaid deposit keeps the existing deposit message, not the handoff date", async () => {
+  const unpaid = await seed({ startOffset: 5, days: 2 }); // ACCEPTED, in-app, nothing paid
+  const body = await ownerPin(unpaid.id);
+  assert.equal(body.waitingForDeposit, true);
+  assert.equal(body.message, "Waiting for the borrower to place their deposit hold.");
+  assert.equal(body.handoffNotYetOpen, undefined);
+});
+
+test("a gift has no handoff wait", async () => {
+  const gift = await seed({ startOffset: 9, days: 2, requestType: "GIFT" });
+  const body = await ownerPin(gift.id);
+  assert.equal(body.pin, "4821");
+  assert.equal(body.handoffNotYetOpen, undefined);
+});
+
+test("entering the code before the handoff opens is refused with the date, and does not use up a try or the code", async () => {
+  const early = await seed({ startOffset: 5, days: 2, status: "DEPOSIT_CONFIRMED", depositMode: "authorization" });
+  const res = await borrower.post(`/api/requests/${early.id}/verify-pin`, { pin: "4821" });
+  assert.equal(res.status, 409);
+  const body = (await res.json()) as { code: string; error: string; handoffOpensAt: string };
+  assert.equal(body.code, HANDOFF_NOT_OPEN_CODE);
+  assert.equal(body.handoffOpensAt, handoffOpensAt({ requestType: "BORROW", startDate: asDate(dayFrom(5)) })!.toISOString());
+  assert.match(body.error, /^Handoff opens /);
+  // A wrong code is refused the same way: the gate is before the code is checked.
+  assert.equal((await borrower.post(`/api/requests/${early.id}/verify-pin`, { pin: "0000" })).status, 409);
+  const [row] = await db.select().from(itemRequests).where(eq(itemRequests.id, early.id));
+  assert.equal(row.status, "DEPOSIT_CONFIRMED", "nothing started");
+  assert.ok(!row.pinUsed, "the code was not used");
+  assert.ok(!row.pinAttempts, "no try was counted");
+  assert.equal(row.actualHandoffAt, null);
+});
+
+test("once it is open the code is checked as before (a wrong code is a wrong code, not a date message)", async () => {
+  const tomorrow = await seed({ startOffset: 1, days: 2, status: "DEPOSIT_CONFIRMED", depositMode: "authorization" });
+  const res = await borrower.post(`/api/requests/${tomorrow.id}/verify-pin`, { pin: "0000" });
+  assert.equal(res.status, 400);
+  assert.equal(((await res.json()) as { incorrect?: boolean }).incorrect, true);
+});
+
+test("the handoff screens' state and the request list carry the opening time for both people", async () => {
+  const early = await seed({ startOffset: 5, days: 2, status: "DEPOSIT_CONFIRMED", depositMode: "authorization" });
+  const opensAt = handoffOpensAt({ requestType: "BORROW", startDate: asDate(dayFrom(5)) })!;
+  for (const client of [owner, borrower]) {
+    const state = (await (await client.get(`/api/requests/${early.id}/handoff-code-state`)).json()) as { handoffNotYetOpen: boolean; handoffOpensAt: string; handoffNotOpenMessage: string };
+    assert.equal(state.handoffNotYetOpen, true);
+    assert.equal(state.handoffOpensAt, opensAt.toISOString());
+    assert.equal(state.handoffNotOpenMessage, handoffNotOpenMessage(opensAt));
+  }
+  const list = (await (await borrower.get("/api/requests")).json()) as Array<{ id: number; handoffOpensAt: string | null; handoffNotYetOpen: boolean }>;
+  const row = list.find((r) => r.id === early.id)!;
+  assert.equal(row.handoffNotYetOpen, true);
+  assert.equal(row.handoffOpensAt, opensAt.toISOString());
 });

@@ -82,3 +82,39 @@ test("in-person deposit: owner and borrower are reminded, with the agreed amount
   expect(texts(await render("owner"))).not.toContain("deposit first");
   expect(texts(await render("borrower"))).not.toContain("Give the owner");
 });
+
+test("not open yet: the borrower sees \"Handoff opens Dec 7.\" in place of the code entry, and no check-the-item line", async () => {
+  mockApi(state({ handoffNotYetOpen: true, handoffOpensAt: "2026-12-07T08:00:00.000Z", handoffNotOpenMessage: "Handoff opens Dec 7." }));
+  const tree = await render("borrower");
+  expect(tree.root.findAllByProps({ testID: "handoff-not-open" }).length).toBeGreaterThan(0);
+  expect(texts(tree)).toContain("Handoff opens Dec 7.");
+  expect(tree.root.findAllByProps({ keyboardType: "number-pad" })).toHaveLength(0);
+  expect(tree.root.findAllByProps({ testID: "handoff-check-item-notice" })).toHaveLength(0);
+  expect(texts(tree)).not.toContain("Only enter the code once you have the item.");
+});
+
+test("not open yet: the owner sees \"Handoff opens Dec 7.\" in place of the code", async () => {
+  mockApi(
+    state({ role: "owner", handoffNotYetOpen: true, handoffNotOpenMessage: "Handoff opens Dec 7." }),
+    { pin: null, pinUsed: false, expired: false, handoffNotYetOpen: true, handoffOpensAt: "2026-12-07T08:00:00.000Z", message: "Handoff opens Dec 7." },
+  );
+  const tree = await render("owner");
+  const out = texts(tree);
+  expect(out).toContain("Handoff opens Dec 7.");
+  expect(out).not.toContain("HANDOFF CODE");
+  expect(out).not.toContain("4821");
+});
+
+test("an unpaid deposit keeps its own message for the owner, not the handoff date", async () => {
+  mockApi(state({ role: "owner" }), { pin: null, pinUsed: false, expired: false, waitingForDeposit: true, message: "Waiting for the borrower to place their deposit hold." });
+  const out = texts(await render("owner"));
+  expect(out).toContain("Waiting for the borrower to place their deposit hold.");
+  expect(out).not.toContain("Handoff opens");
+});
+
+test("open: the code and the code entry show as before", async () => {
+  mockApi(state({ handoffNotYetOpen: false, handoffOpensAt: "2026-12-07T08:00:00.000Z", handoffNotOpenMessage: null }));
+  const tree = await render("borrower");
+  expect(texts(tree)).not.toContain("Handoff opens");
+  expect(tree.root.findAllByProps({ keyboardType: "number-pad" }).length).toBeGreaterThan(0);
+});

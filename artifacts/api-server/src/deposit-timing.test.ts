@@ -3,7 +3,7 @@ import test from "node:test";
 import { borrowDepositMode, MAX_HELD_BORROW_DAYS, pricingBandsPayload, rentalDepositMode } from "./deposit-bands.js";
 import { OVERDUE_POLICY, claimAllowedAtStage } from "./overdue-policy.js";
 import { claimOpenedPushCopy } from "./claim-response-reminders.js";
-import { depositNotYetOpen, depositOpenCopy, depositOpensAt, formatDepositOpensDay, holdDepositOpensAt, isHoldBorrow } from "./deposit-timing.js";
+import { depositNotYetOpen, depositOpenCopy, depositOpensAt, formatDepositOpensDay, handoffNotOpenMessage, handoffNotYetOpen, handoffOpensAt, holdDepositOpensAt, isHoldBorrow } from "./deposit-timing.js";
 import { refundableConsentMessage, CHARGE_CONFIRM_LINE } from "./deposit-copy.js";
 
 // A DST zone is pinned: the platform zone's rules differ between tz database versions (see request-dates tests).
@@ -75,4 +75,30 @@ test("a claim on a hold waits for 24 hours overdue, like any deposit: nothing op
   assert.equal(claimAllowedAtStage("lost", "RETURN_DUE"), false);
   assert.equal(claimAllowedAtStage("non_return", "ACTIVE"), false);
   assert.equal(claimAllowedAtStage("non_return", "OVERDUE_GRACE"), true);
+});
+
+test("a borrow's or rental's handoff opens at 12:00 AM the day before the start, for any length, and says when", () => {
+  for (const requestType of ["BORROW", "RENT"]) {
+    // A start on Dec 8 opens at the start of Dec 7 (8:00 UTC in Los Angeles in December): the same moment as the deposit button.
+    const request = { requestType, startDate: day("2026-12-08") };
+    const opens = handoffOpensAt(request)!;
+    assert.equal(opens.toISOString(), "2026-12-07T08:00:00.000Z", requestType);
+    assert.equal(opens.toISOString(), depositOpensAt(day("2026-12-08"))!.toISOString());
+    assert.equal(handoffNotYetOpen(request, new Date("2026-12-07T07:59:00.000Z")), true, "one minute before");
+    assert.equal(handoffNotYetOpen(request, new Date("2026-12-07T08:00:00.000Z")), false, "at the moment it opens");
+    assert.equal(handoffNotYetOpen(request, new Date("2026-12-09T12:00:00.000Z")), false, "after the start it stays open");
+  }
+  assert.equal(handoffNotOpenMessage(new Date("2026-12-07T08:00:00.000Z")), "Handoff opens Dec 7.".replace("Dec 7", formatDepositOpensDay(new Date("2026-12-07T08:00:00.000Z"))));
+});
+
+test("the handoff wait follows the agreed (counter) start, and gifts, swaps and requests without a start have none", () => {
+  const countered = { requestType: "BORROW", startDate: day("2026-12-08"), counterStartDate: day("2026-12-20") };
+  assert.equal(handoffOpensAt(countered)!.toISOString(), depositOpensAt(day("2026-12-20"))!.toISOString());
+  assert.equal(handoffNotYetOpen(countered, new Date("2026-12-10T00:00:00.000Z")), true, "the original start no longer decides it");
+  for (const requestType of ["GIFT", "SWAP"]) {
+    assert.equal(handoffOpensAt({ requestType, startDate: day("2999-01-01") }), null, requestType);
+    assert.equal(handoffNotYetOpen({ requestType, startDate: day("2999-01-01") }), false, requestType);
+  }
+  assert.equal(handoffOpensAt({ requestType: "BORROW" }), null);
+  assert.equal(handoffNotYetOpen({ requestType: "BORROW" }), false);
 });

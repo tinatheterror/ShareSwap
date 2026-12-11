@@ -36,6 +36,9 @@ interface HandoffInfo {
   locked: boolean;
   lockedUntil: string | null;
   minutesRemaining: number;
+  /** Borrows and rentals: the handoff opens 12:00 AM Vancouver time the day before the start. Until then it says "Handoff opens Dec 7." */
+  handoffNotYetOpen?: boolean;
+  handoffNotOpenMessage?: string | null;
 }
 
 export function HandoffConfirmationModal({
@@ -61,12 +64,14 @@ export function HandoffConfirmationModal({
   const [pinDigits, setPinDigits] = useState(["", "", "", ""]);
   const [view, setView] = useState<BorrowerView>("pin");
   const [attemptsRemaining, setAttemptsRemaining] = useState<number | null>(null);
-  const [ownerPin, setOwnerPin] = useState<{ pin: string | null; pinExpiresAt: string | null; pinUsed: boolean; expired: boolean; waitingForDeposit?: boolean; message?: string } | null>(null);
+  const [ownerPin, setOwnerPin] = useState<{ pin: string | null; pinExpiresAt: string | null; pinUsed: boolean; expired: boolean; waitingForDeposit?: boolean; handoffNotYetOpen?: boolean; message?: string } | null>(null);
   const [ownerPinLoading, setOwnerPinLoading] = useState(false);
   const [ownerPinError, setOwnerPinError] = useState<string | null>(null);
   const [info, setInfo] = useState<HandoffInfo | null>(null);
   const [lockMinutes, setLockMinutes] = useState<number | null>(null);
   const ownerName = info?.otherName || "the owner";
+  // Not open yet: "Handoff opens Dec 7." replaces the code (owner) and the code entry (borrower). An unpaid deposit keeps its own message.
+  const handoffNotOpenText = info?.handoffNotYetOpen ? (info.handoffNotOpenMessage || "Handoff opens soon.") : null;
   const inputRefs = [
     useRef<HTMLInputElement>(null),
     useRef<HTMLInputElement>(null),
@@ -152,7 +157,11 @@ export function HandoffConfirmationModal({
       onSuccess();
     },
     onError: (err: any) => {
-      if (err.rateLimited) {
+      if (err.code === "HANDOFF_NOT_OPEN") {
+        // The server's answer wins over a screen that loaded before the day changed.
+        setInfo((prev) => ({ ...(prev ?? { otherName: "", locked: false, lockedUntil: null, minutesRemaining: 0 }), handoffNotYetOpen: true, handoffNotOpenMessage: err.error ?? null }));
+        setPinDigits(["", "", "", ""]);
+      } else if (err.rateLimited) {
         setLockMinutes(typeof err.minutesRemaining === "number" ? err.minutesRemaining : null);
         setPinDigits(["", "", "", ""]);
         setView("rate_limited");
@@ -232,6 +241,10 @@ export function HandoffConfirmationModal({
               <div data-testid="handoff-code-waiting-for-deposit" className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-3 text-sm text-amber-800">
                 {ownerPin.message || "Waiting for the borrower to place their deposit hold."}
               </div>
+            ) : ownerPin?.handoffNotYetOpen ? (
+              <div data-testid="handoff-not-open" className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-3 text-center text-sm font-medium text-amber-800">
+                {ownerPin.message || handoffNotOpenText || "Handoff opens soon."}
+              </div>
             ) : ownerPin?.pinUsed ? (
               <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-3 text-sm text-emerald-700">
                 This handoff code has already been used.
@@ -266,9 +279,15 @@ export function HandoffConfirmationModal({
         </DialogHeader>
 
         <div className="py-2 space-y-4">
-          <p data-testid="handoff-check-item-notice" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-center text-sm font-medium text-amber-900">{CHECK_ITEM_NOTICE}</p>
-          {/* PIN digit boxes */}
-          {view !== "expired" && view !== "rate_limited" && (
+          {handoffNotOpenText ? (
+            <div data-testid="handoff-not-open" className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-3 text-center text-sm font-medium text-amber-800">
+              {handoffNotOpenText}
+            </div>
+          ) : (
+            <p data-testid="handoff-check-item-notice" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-center text-sm font-medium text-amber-900">{CHECK_ITEM_NOTICE}</p>
+          )}
+          {/* PIN digit boxes: not before the handoff opens */}
+          {!handoffNotOpenText && view !== "expired" && view !== "rate_limited" && (
             <div className="flex justify-center gap-3">
               {pinDigits.map((digit, i) => (
                 <input
@@ -292,7 +311,7 @@ export function HandoffConfirmationModal({
             </div>
           )}
 
-          {view === "pin" && !verifyPinMutation.isPending && (
+          {!handoffNotOpenText && view === "pin" && !verifyPinMutation.isPending && (
             <p className="text-xs text-center text-muted-foreground">
               Only enter the code once you have the item.
             </p>

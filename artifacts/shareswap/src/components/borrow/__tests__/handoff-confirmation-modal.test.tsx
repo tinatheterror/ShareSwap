@@ -14,9 +14,9 @@ const state = (over: Record<string, unknown> = {}) => ({
   role: "requester", otherName: "Olive", locked: false, lockedUntil: null, minutesRemaining: 0, ...over,
 });
 
-function mockApi(stateBody: object) {
+function mockApi(stateBody: object, pinBody: object = { pin: "4821", pinUsed: false, expired: false }) {
   mocks.apiRequest.mockImplementation(async (_method: string, path: string) => {
-    const body = path.endsWith("/handoff-code-state") ? stateBody : { pin: "4821", pinUsed: false, expired: false };
+    const body = path.endsWith("/handoff-code-state") ? stateBody : pinBody;
     return { ok: true, json: async () => body };
   });
 }
@@ -72,5 +72,38 @@ describe("HandoffConfirmationModal (code-only)", () => {
     const notice = await screen.findByTestId("handoff-check-item-notice");
     const firstBox = screen.getAllByRole("textbox")[0];
     expect(notice.compareDocumentPosition(firstBox) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("not open yet: the requester sees \"Handoff opens Dec 7.\" in place of the code boxes and the check-the-item line", async () => {
+    mockApi(state({ handoffNotYetOpen: true, handoffOpensAt: "2026-12-07T08:00:00.000Z", handoffNotOpenMessage: "Handoff opens Dec 7." }));
+    open("borrower");
+    expect(await screen.findByTestId("handoff-not-open")).toHaveTextContent("Handoff opens Dec 7.");
+    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
+    expect(screen.queryByTestId("handoff-check-item-notice")).not.toBeInTheDocument();
+    expect(screen.queryByText("Only enter the code once you have the item.")).not.toBeInTheDocument();
+  });
+
+  it("not open yet: the owner sees \"Handoff opens Dec 7.\" in place of the code", async () => {
+    mockApi(
+      state({ role: "owner", handoffNotYetOpen: true, handoffNotOpenMessage: "Handoff opens Dec 7." }),
+      { pin: null, pinUsed: false, expired: false, handoffNotYetOpen: true, handoffOpensAt: "2026-12-07T08:00:00.000Z", message: "Handoff opens Dec 7." },
+    );
+    open("owner");
+    expect(await screen.findByTestId("handoff-not-open")).toHaveTextContent("Handoff opens Dec 7.");
+    expect(screen.queryByText("4821")).not.toBeInTheDocument();
+  });
+
+  it("an unpaid deposit keeps its own message for the owner, not the handoff date", async () => {
+    mockApi(state({ role: "owner" }), { pin: null, pinUsed: false, expired: false, waitingForDeposit: true, message: "Waiting for the borrower to place their deposit hold." });
+    open("owner");
+    expect(await screen.findByTestId("handoff-code-waiting-for-deposit")).toHaveTextContent("Waiting for the borrower to place their deposit hold.");
+    expect(screen.queryByTestId("handoff-not-open")).not.toBeInTheDocument();
+  });
+
+  it("open: the code boxes show as before", async () => {
+    mockApi(state({ handoffNotYetOpen: false, handoffOpensAt: "2026-12-07T08:00:00.000Z", handoffNotOpenMessage: null }));
+    open("borrower");
+    expect(await screen.findAllByRole("textbox")).toHaveLength(4);
+    expect(screen.queryByTestId("handoff-not-open")).not.toBeInTheDocument();
   });
 });

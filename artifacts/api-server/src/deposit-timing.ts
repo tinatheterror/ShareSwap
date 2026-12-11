@@ -70,3 +70,29 @@ export const depositOpenCopy = (itemName: string) => ({
 /** The same, for a charged borrow or a rental: nothing is shown until the borrower has paid. */
 export const OWNER_CODE_WAITING_FOR_PAYMENT = "Code will be available once the borrower has paid.";
 export const OWNER_CODE_WAITING_FOR_HOLD = "Waiting for the borrower to place their deposit hold.";
+
+// ── Handoff timing (borrows and rentals) ─────────────────────────────────────────────────────────
+// The handoff cannot happen before 12:00 AM (Vancouver time) on the day before the start date: the same moment the Pay deposit button opens
+// for a hold. Until then the owner sees "Handoff opens Dec 7." in place of the code, and the code cannot be entered. The return date and the
+// pricing are untouched, and gifts and swaps have no such wait. A request accepted after that moment (a start within 24 hours) is open at once.
+
+export const HANDOFF_NOT_OPEN_CODE = "HANDOFF_NOT_OPEN";
+
+type HandoffTimingRequest = { requestType?: string | null; startDate?: unknown; counterStartDate?: unknown };
+
+/** The instant the handoff opens, or null for a gift or swap (no wait) and for a request without a start date. The agreed (counter) start wins. */
+export function handoffOpensAt(request: HandoffTimingRequest): Date | null {
+  if (request.requestType !== "BORROW" && request.requestType !== "RENT") return null;
+  return depositOpensAt(request.counterStartDate || request.startDate);
+}
+
+/** True when the handoff cannot happen yet. */
+export function handoffNotYetOpen(request: HandoffTimingRequest, now: Date = new Date()): boolean {
+  const opensAt = handoffOpensAt(request);
+  return !!opensAt && now.getTime() < opensAt.getTime();
+}
+
+/** "Handoff opens Dec 7." */
+export function handoffNotOpenMessage(opensAt: Date): string {
+  return `Handoff opens ${formatDepositOpensDay(opensAt)}.`;
+}

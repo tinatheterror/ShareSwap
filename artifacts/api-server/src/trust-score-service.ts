@@ -630,7 +630,8 @@ export async function awardSwapCompletionPoints(
   requestId: number,
   item1Id: number,
   item2Id: number,
-): Promise<void> {
+): Promise<{ user1Points: number; user2Points: number }> {
+  // Returns what each person's score actually moved by (0 when already awarded): positive awards are scaled down at higher scores.
   // ── Per-participant idempotency guard ──────────────────────────────────────
   // Each participant is checked independently so that a partial failure on a
   // previous attempt (user1 committed, user2 failed) can be retried and only
@@ -673,32 +674,19 @@ export async function awardSwapCompletionPoints(
     );
   }
   if (existingUser1.length > 0 && existingUser2.length > 0) {
-    return; // Both participants already awarded — nothing to do.
+    return { user1Points: 0, user2Points: 0 }; // Both participants already awarded — nothing to do.
   }
   // ──────────────────────────────────────────────────────────────────────────
 
   const points = TRUST_POINTS.MAJOR.SWAP_COMPLETED;
   const metadata = { requestId, swapItems: [item1Id, item2Id] };
-  const awards: Promise<{ newScore: number; pointsAwarded: number }>[] = [];
+  const none = Promise.resolve({ pointsAwarded: 0 });
 
-  if (existingUser1.length === 0) {
-    awards.push(
-      awardTrustPoints(user1Id, "swap_completed", points, {
-        ...metadata,
-        counterpartyId: user2Id,
-      }),
-    );
-  }
-  if (existingUser2.length === 0) {
-    awards.push(
-      awardTrustPoints(user2Id, "swap_completed", points, {
-        ...metadata,
-        counterpartyId: user1Id,
-      }),
-    );
-  }
-
-  await Promise.all(awards);
+  const [first, second] = await Promise.all([
+    existingUser1.length === 0 ? awardTrustPoints(user1Id, "swap_completed", points, { ...metadata, counterpartyId: user2Id }) : none,
+    existingUser2.length === 0 ? awardTrustPoints(user2Id, "swap_completed", points, { ...metadata, counterpartyId: user1Id }) : none,
+  ]);
+  return { user1Points: first.pointsAwarded, user2Points: second.pointsAwarded };
 }
 
 export async function awardRentalCompletionPoints(
@@ -707,8 +695,9 @@ export async function awardRentalCompletionPoints(
   requestId: number,
   itemId: number,
   hadDispute: boolean,
-): Promise<void> {
-  if (hadDispute) return;
+): Promise<{ renterPoints: number; ownerPoints: number }> {
+  // Returns what each person's score actually moved by (0 when nothing was awarded): positive awards are scaled down at higher scores.
+  if (hadDispute) return { renterPoints: 0, ownerPoints: 0 };
 
   // ── Per-participant idempotency guard ──────────────────────────────────────
   // Each participant is checked independently so that a partial failure on a
@@ -752,32 +741,19 @@ export async function awardRentalCompletionPoints(
     );
   }
   if (existingRenter.length > 0 && existingOwner.length > 0) {
-    return; // Both participants already awarded — nothing to do.
+    return { renterPoints: 0, ownerPoints: 0 }; // Both participants already awarded — nothing to do.
   }
   // ──────────────────────────────────────────────────────────────────────────
 
   const points = TRUST_POINTS.MICRO.RENTAL_DISPUTE_FREE;
   const metadata = { requestId, itemId };
-  const awards: Promise<{ newScore: number; pointsAwarded: number }>[] = [];
+  const none = Promise.resolve({ pointsAwarded: 0 });
 
-  if (existingRenter.length === 0) {
-    awards.push(
-      awardTrustPoints(renterId, "rental_dispute_free", points, {
-        ...metadata,
-        counterpartyId: ownerId,
-      }),
-    );
-  }
-  if (existingOwner.length === 0) {
-    awards.push(
-      awardTrustPoints(ownerId, "rental_dispute_free", points, {
-        ...metadata,
-        counterpartyId: renterId,
-      }),
-    );
-  }
-
-  await Promise.all(awards);
+  const [renter, owner] = await Promise.all([
+    existingRenter.length === 0 ? awardTrustPoints(renterId, "rental_dispute_free", points, { ...metadata, counterpartyId: ownerId }) : none,
+    existingOwner.length === 0 ? awardTrustPoints(ownerId, "rental_dispute_free", points, { ...metadata, counterpartyId: renterId }) : none,
+  ]);
+  return { renterPoints: renter.pointsAwarded, ownerPoints: owner.pointsAwarded };
 }
 
 export async function awardGiftingPoints(
@@ -785,7 +761,8 @@ export async function awardGiftingPoints(
   receiverId: number,
   requestId: number,
   itemId: number,
-): Promise<void> {
+): Promise<number> {
+  // Returns what the giver's score actually moved by (0 when already awarded): positive awards are scaled down at higher scores.
   // ── Idempotency guard ──────────────────────────────────────────────────────
   const existingActivities = await db
     .select({ id: reputationActivities.id })
@@ -804,17 +781,18 @@ export async function awardGiftingPoints(
       `[awardGiftingPoints] Skipping duplicate award: giverId=${giverId} requestId=${requestId} ` +
         `already has gifting_completed (id=${existingActivities[0].id})`,
     );
-    return;
+    return 0;
   }
   // ──────────────────────────────────────────────────────────────────────────
 
   const points = TRUST_POINTS.MICRO.GIFTING_COMPLETED;
 
-  await awardTrustPoints(giverId, "gifting_completed", points, {
+  const award = await awardTrustPoints(giverId, "gifting_completed", points, {
     requestId,
     itemId,
     counterpartyId: receiverId,
   });
+  return award.pointsAwarded;
 }
 
 export async function awardCommunicationPoints(

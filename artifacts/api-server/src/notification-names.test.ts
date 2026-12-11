@@ -143,5 +143,6 @@ test("trust_score_changed text never interpolates a person's name", () => {
       assert.ok(!/\b(username|displayName|fullName|handle|email|\w*Name)\b/.test(text.replace(/item\.name|itemName/g, "")), `a trust_score_changed notification builds text from a name:\n${text.trim().slice(0, 300)}`);
     }
   }
-  assert.ok(sites >= 8, `expected to find the trust_score_changed insert sites, found ${sites}`);
+  // Swap and rental notices are one insert each (built from a list of who earned points), so there are 6 sites.
+  assert.ok(sites >= 6, `expected to find the trust_score_changed insert sites, found ${sites}`);
 });

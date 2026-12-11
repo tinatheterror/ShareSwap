@@ -428,17 +428,20 @@ async function finishCompletedGift(gift: {
     } else if (receiverAgeDays < 14) {
       console.log(`⚠️ Gift trust points skipped — receiver ${receiverId} account is only ${receiverAgeDays.toFixed(1)} days old (minimum 14).`);
     } else {
-      await awardGiftingPoints(giverId, receiverId, requestId, itemId);
+      const giftPoints = await awardGiftingPoints(giverId, receiverId, requestId, itemId);
       console.log(`✅ Awarded trust points for completed gift`);
-      await db.insert(notifications).values({
-        userId: giverId,
-        type: "trust_score_changed",
-        title: "Trust Score +10",
-        message: "Gift completed +10",
-        itemId,
-        requestId,
-        isRead: false,
-      });
+      // The points actually recorded (scaled down at higher scores); nothing is said when none were given.
+      if (giftPoints > 0) {
+        await db.insert(notifications).values({
+          userId: giverId,
+          type: "trust_score_changed",
+          title: `Trust Score +${giftPoints}`,
+          message: `Gift completed +${giftPoints}`,
+          itemId,
+          requestId,
+          isRead: false,
+        });
+      }
     }
   } catch (trustError) {
     console.error("Error awarding gift trust points:", trustError);
@@ -511,11 +514,17 @@ async function finishCompletedSwap(
       );
     }
 
-    await awardSwapCompletionPoints(swap.ownerId, swap.requesterId, swap.requestId, swap.itemId, swap.itemId);
-    await db.insert(notifications).values([
-      { userId: swap.ownerId, type: "trust_score_changed", title: "Trust Score", message: "Swap completed +20", itemId: swap.itemId, requestId: swap.requestId, isRead: false },
-      { userId: swap.requesterId, type: "trust_score_changed", title: "Trust Score", message: "Swap completed +20", itemId: swap.itemId, requestId: swap.requestId, isRead: false },
-    ]);
+    // Each person is told the points actually recorded (scaled down at higher scores); nobody is told +0.
+    const swapPoints = await awardSwapCompletionPoints(swap.ownerId, swap.requesterId, swap.requestId, swap.itemId, swap.itemId);
+    const swapNotices = [
+      { userId: swap.ownerId, points: swapPoints.user1Points },
+      { userId: swap.requesterId, points: swapPoints.user2Points },
+    ].filter((n) => n.points > 0);
+    if (swapNotices.length) {
+      await db.insert(notifications).values(swapNotices.map((n) => (
+        { userId: n.userId, type: "trust_score_changed", title: "Trust Score", message: `Swap completed +${n.points}`, itemId: swap.itemId, requestId: swap.requestId, isRead: false }
+      )));
+    }
     await checkAndAwardAchievements(swap.ownerId);
     await checkAndAwardAchievements(swap.requesterId);
   } catch (swapRewardError) {
@@ -13124,17 +13133,23 @@ Respond with ONLY the category name, nothing else.`
 
       // Award trust points for rental completion (no disputes means it completed smoothly)
       try {
-        await awardRentalCompletionPoints(
+        const rentalPoints = await awardRentalCompletionPoints(
           renterId,
           ownerId!,
           requestId,
           rental.items.id,
           false // hadDispute - completed rentals are dispute-free
         );
-        await db.insert(notifications).values([
-          { userId: renterId, type: "trust_score_changed", title: "Trust Score +20", message: "Rental completed +20", itemId: rental.items.id, requestId, isRead: false },
-          ...(ownerId ? [{ userId: ownerId, type: "trust_score_changed", title: "Trust Score +20", message: "Rental completed +20", itemId: rental.items.id, requestId, isRead: false }] : []),
-        ]);
+        // The points actually recorded (scaled down at higher scores); nobody is told +0.
+        const rentalNotices = [
+          { userId: renterId, points: rentalPoints.renterPoints },
+          ...(ownerId ? [{ userId: ownerId, points: rentalPoints.ownerPoints }] : []),
+        ].filter((n) => n.points > 0);
+        if (rentalNotices.length) {
+          await db.insert(notifications).values(rentalNotices.map((n) => (
+            { userId: n.userId, type: "trust_score_changed", title: `Trust Score +${n.points}`, message: `Rental completed +${n.points}`, itemId: rental.items.id, requestId, isRead: false }
+          )));
+        }
       } catch (trustError) {
         console.error("Error awarding rental trust points:", trustError);
       }

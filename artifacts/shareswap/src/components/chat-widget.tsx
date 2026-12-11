@@ -1389,7 +1389,7 @@ export function ChatWidget() {
                 {isOwner ? (
                   <span className="truncate">{requesterName} wants to {request.requestType === "GIFT" ? "claim gift" : request.requestType.toLowerCase()}</span>
                 ) : (
-                  <span>You requested to {request.requestType.toLowerCase()}</span>
+                  <span>You requested to {request.requestType === "GIFT" ? "claim gift" : request.requestType.toLowerCase()}</span>
                 )}
               </div>
               {request.status === "EXPIRED" && request.expiredMessage && (
@@ -1460,7 +1460,14 @@ export function ChatWidget() {
               {displayStart && displayEnd && (
                 <div className={`flex items-center gap-1 text-xs mb-0.5 ${dateChanged ? "text-amber-600 font-medium" : "text-muted-foreground"}`}>
                   <Clock className="h-3 w-3 shrink-0" />
-                  <span>{format(parseLocalDate(displayStart), "MMM d")} – {format(parseLocalDate(displayEnd), "MMM d")}</span>
+                  <span>{(() => {
+                    // Same wording as the mobile card: a range inside one month collapses to "Dec 11–15".
+                    const from = parseLocalDate(displayStart);
+                    const to = parseLocalDate(displayEnd);
+                    return from.getFullYear() === to.getFullYear() && from.getMonth() === to.getMonth()
+                      ? `${format(from, "MMM d")}–${format(to, "d")}`
+                      : `${format(from, "MMM d")} – ${format(to, "MMM d")}`;
+                  })()}</span>
                 </div>
               )}
               {request.requestType === "BORROW" && displayDeposit && (
@@ -1469,7 +1476,18 @@ export function ChatWidget() {
                   <span>
                     {(IN_PROGRESS_AND_BEYOND.includes(request.status) || !!request.actualHandoffAt)
                       ? `${displayDeposit === "in_person" ? "In-person" : "In-app"} Deposit${request.trustDepositAmount != null && request.trustDepositAmount !== "" ? `: ${formatMoney(request.trustDepositAmount)}` : ""}`
-                      : displayDeposit === "in_person" ? "Deposit in person" : "Deposit in-app"}
+                      : displayDeposit === "in_app" && request.trustDepositAmount != null && request.trustDepositAmount !== ""
+                        ? `Deposit: ${formatMoney(request.trustDepositAmount)}`
+                        : `Deposit ${displayDeposit === "in_person" ? "in-person" : "in-app"}${request.trustDepositAmount != null && request.trustDepositAmount !== "" ? `: ${formatMoney(request.trustDepositAmount)}` : ""}`}
+                  </span>
+                </div>
+              )}
+              {request.shareCoinAmount != null && request.shareCoinAmount !== "" && (
+                <div className="flex items-center gap-1 text-xs mb-0.5 text-muted-foreground" data-testid={`text-request-sharecoins-${request.id}`}>
+                  <Coins className="h-3 w-3 shrink-0" />
+                  <span>
+                    <span className="font-semibold">{Number.isFinite(Number(request.shareCoinAmount)) ? String(Number(request.shareCoinAmount)) : request.shareCoinAmount}</span>
+                    {" ShareCoins"}
                   </span>
                 </div>
               )}

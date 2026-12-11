@@ -419,7 +419,7 @@ export default function FAQPage() {
                       Platform Fees
                     </p>
                     <p className="text-xs text-gray-500">
-                      No platform fee on rentals until June 1, 2027. After that, rentals have a 5% platform fee (4% with Pro), taken from the owner's earnings; the renter pays the listed price. A deposit hold (a borrow of 3 days or less) has no processing fee of its own. A refundable deposit (a borrow of 4 days or more) and every rental show a processing fee before you pay.
+                      No platform fee on rentals until June 1, 2027. After that, rentals have a 5% platform fee, taken from the owner's earnings; the renter pays the listed price. A deposit hold (a borrow of 3 days or less) has no processing fee of its own. A refundable deposit (a borrow of 4 days or more) and every rental show a processing fee before you pay.
                     </p>
                   </div>
                   <div>
@@ -1767,7 +1767,7 @@ export default function FAQPage() {
                     </ul>
                   </div>
                   <p className="text-sm italic text-gray-500">
-                    There is no platform fee on rentals until June 1, 2027. After that, your earnings are the rental price less the 5% platform fee (4% when the renter has Pro).
+                    There is no platform fee on rentals until June 1, 2027. After that, your earnings are the rental price less the 5% platform fee.
                   </p>
                 </AccordionContent>
               </AccordionItem>

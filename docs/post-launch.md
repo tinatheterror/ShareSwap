@@ -207,3 +207,11 @@ The condition-verification feature is retired (`condition-verification-retired.t
 ## 17. Tapping a "review requested" notification should open the review sheet
 
 Tapping a `review_requested` notification should open the review sheet directly, skip the once-per-session limit, and show a short message if the owner already reviewed or the window has closed.
+
+## 18. Bring back Pro when courier launches
+
+Bring back Pro when courier launches: unlimited borrows + free courier deliveries each month, plus the reduced rental fee once rental fees start June 1, 2027.
+
+- Pro is hidden for launch, not removed. The code, the Stripe product and its price are still there. To bring it back, set `PRO_PLAN_AVAILABLE` to `true` in `artifacts/api-server/src/plan-availability.ts`. The status route then reports `proAvailable`, and the plan screens (mobile and web) show the Pro card and the "Most Popular" badge again.
+- Members who already have Pro keep it.
+- Re-check the Free card line, the FAQ and the Help screen: they no longer mention Pro or the 4% fee.

@@ -22,7 +22,7 @@ import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/context/AuthContext";
 import { apiGet, apiPost } from "@/lib/api";
 import { PendingPlanBanner } from "@/components/PendingPlanBanner";
-import { billingRow, planButtonAction, sheetCopy, cardLabel, pendingChangeLabel, type PendingPlanChange, type PlanPreview } from "@/lib/subscriptionPlan";
+import { freePlanFeatures, paidTierCards, showMostPopular, SUBSCRIPTION_FOOTER, billingRow, planButtonAction, sheetCopy, cardLabel, pendingChangeLabel, type PendingPlanChange, type PlanPreview } from "@/lib/subscriptionPlan";
 
 interface SubStatus {
   subscriptionTier: string;
@@ -32,6 +32,10 @@ interface SubStatus {
   monthlyBorrowResetAt: string | null;
   currentPeriodEnd?: string | null;
   pendingPlanChange?: PendingPlanChange | null;
+  /** Pro is hidden for launch; the server turns it back on. */
+  proAvailable?: boolean;
+  /** The Free card's line about rental fees, worked out on the server from the real fee dates. */
+  rentalFeeNote?: string;
 }
 
 type Tier = "free" | "member" | "pro";
@@ -61,7 +65,7 @@ const PLAN_META: Record<
     borderColor: "#e2e8f0",
     accentColor: "#64748b",
     features: ["3 borrows per month", "Unlimited swaps & gifts & rentals"],
-    limitations: ["5% service fee on rentals"],
+    limitations: [],
   },
   member: {
     name: "Member",
@@ -248,7 +252,7 @@ export default function SubscriptionScreen() {
 
   const pendingLabel = pendingChangeLabel(subStatus?.pendingPlanChange);
 
-  const otherTiers = (["member", "pro"] as Tier[]).filter((t) => t !== currentTier);
+  const otherTiers = paidTierCards(currentTier, subStatus?.proAvailable) as Tier[];
 
   return (
     <View style={[s.container, { backgroundColor: colors.muted ?? "#f5f6f8" }]}>
@@ -330,7 +334,7 @@ export default function SubscriptionScreen() {
             {/* Features */}
             <View style={[s.divider, { backgroundColor: colors.border }]} />
             <View style={s.featureList}>
-              {plan.features.map((f) => (
+              {(currentTier === "free" ? freePlanFeatures(subStatus?.rentalFeeNote) : plan.features).map((f) => (
                 <View key={f} style={s.featureRow}>
                   <Feather name="check" size={13} color="#14b8a6" />
                   <Text style={[s.featureText, { color: colors.foreground }]}>{f}</Text>
@@ -393,11 +397,7 @@ export default function SubscriptionScreen() {
 
               const features: { text: string; included: boolean }[] =
                 tier === "free"
-                  ? [
-                      { text: "3 borrows per month", included: true },
-                      { text: "Unlimited swaps & gifts & rentals", included: true },
-                      { text: "5% service fee on rentals", included: false },
-                    ]
+                  ? freePlanFeatures(subStatus?.rentalFeeNote).map((text) => ({ text, included: true }))
                   : tier === "member"
                   ? [
                       { text: "Unlimited borrows", included: true },
@@ -411,7 +411,7 @@ export default function SubscriptionScreen() {
               return (
                 <React.Fragment key={tier}>
                   {/* Badge sits in the gap between Free and Member */}
-                  {tier === "member" && (
+                  {tier === "member" && showMostPopular(subStatus?.proAvailable) && (
                     <View style={s.badgeRow}>
                       <View style={s.popularBadge}>
                         <Text style={s.popularBadgeText}>Most Popular</Text>
@@ -537,7 +537,7 @@ export default function SubscriptionScreen() {
             })}
 
             <Text style={[s.pricingFooter, { color: colors.mutedForeground }]}>
-              Subscriptions renew monthly · Cancel anytime · Service fee includes Stripe processing
+              {SUBSCRIPTION_FOOTER}
             </Text>
           </View>
         )}

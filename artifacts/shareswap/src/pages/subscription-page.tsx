@@ -7,6 +7,7 @@ import { confirmCheckoutReturn } from "@/lib/checkout-return";
 import { useToast } from "@/hooks/use-toast";
 import { Navbar } from "@/components/shared/navbar";
 import { billingRow } from "@/lib/billing-row";
+import { freePlanFeatures, paidTierCards, showMostPopular, SUBSCRIPTION_FOOTER } from "@/lib/plan-display";
 import { PendingPlanChangeNotice, type PendingPlanChange } from "@/components/pending-plan-change";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +32,10 @@ interface SubStatus {
   monthlyBorrowResetAt: string | null;
   currentPeriodEnd?: string | null;
   pendingPlanChange?: PendingPlanChange | null;
+  /** Pro is hidden for launch; the server turns it back on. */
+  proAvailable?: boolean;
+  /** The Free card's line about rental fees, worked out on the server from the real fee dates. */
+  rentalFeeNote?: string;
 }
 
 type Tier = "free" | "member" | "pro";
@@ -58,7 +63,7 @@ const PLANS: Record<
     iconColor: "text-slate-500",
     borderColor: "border-slate-200",
     features: ["3 borrows per month", "Unlimited swaps & gifts & rentals"],
-    limitations: ["5% service fee on rentals"],
+    limitations: [],
   },
   member: {
     name: "Member",
@@ -238,7 +243,7 @@ export default function SubscriptionPage() {
               {/* Features */}
               <Separator className="my-4" />
               <ul className="space-y-2 mb-0">
-                {plan.features.map((f) => (
+                {(currentTier === "free" ? freePlanFeatures(subStatus?.rentalFeeNote) : plan.features).map((f) => (
                   <li key={f} className="flex items-center gap-2 text-sm text-slate-600">
                     <Check className="h-3.5 w-3.5 text-teal-500 shrink-0" />{f}
                   </li>
@@ -280,7 +285,7 @@ export default function SubscriptionPage() {
         {!isLoading && (
           <>
             <div className="flex flex-col gap-0">
-              {(["member", "pro"] as Tier[]).filter((t) => t !== currentTier).map((tier) => {
+              {(paidTierCards(currentTier, subStatus?.proAvailable) as Tier[]).map((tier) => {
                 const p = PLANS[tier];
                 const { Icon: TierIcon } = p;
                 const isCurrent = currentTier === tier;
@@ -300,11 +305,7 @@ export default function SubscriptionPage() {
 
                 const features =
                   tier === "free"
-                    ? [
-                        { text: "3 borrows per month", ok: true },
-                        { text: "Unlimited swaps & gifts & rentals", ok: true },
-                        { text: "5% service fee on rentals", ok: false },
-                      ]
+                    ? freePlanFeatures(subStatus?.rentalFeeNote).map((text) => ({ text, ok: true }))
                     : tier === "member"
                     ? [
                         { text: "Unlimited borrows", ok: true },
@@ -318,7 +319,7 @@ export default function SubscriptionPage() {
                 return (
                   <div key={tier}>
                     {/* "Most Popular" badge sits in the gap between Free and Member */}
-                    {tier === "member" && (
+                    {tier === "member" && showMostPopular(subStatus?.proAvailable) && (
                       <div className="flex justify-center py-2">
                         <span className="bg-teal-600 text-white text-[11px] font-semibold px-3.5 py-1 rounded-full">
                           Most Popular
@@ -434,7 +435,7 @@ export default function SubscriptionPage() {
             </div>
 
             <p className="text-[10px] text-center text-slate-400 mt-4 leading-relaxed">
-              Subscriptions renew monthly · Cancel anytime · Service fee includes Stripe processing
+              {SUBSCRIPTION_FOOTER}
             </p>
           </>
         )}

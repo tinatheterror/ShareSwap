@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/use-auth";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { billingRow } from "@/lib/billing-row";
+import { freePlanFeatures } from "@/lib/plan-display";
 import { PendingPlanChangeNotice, type PendingPlanChange } from "@/components/pending-plan-change";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
@@ -186,6 +187,7 @@ export default function ProfilePage() {
     monthlyBorrowResetAt: string | null;
     currentPeriodEnd?: string | null;
     pendingPlanChange?: PendingPlanChange | null;
+    rentalFeeNote?: string;
   }>({
     queryKey: ["/api/subscription/status"],
     enabled: !!user,
@@ -1448,7 +1450,7 @@ export default function ProfilePage() {
                   {/* Features */}
                   <ul className="space-y-2 mb-5">
                     {(currentTier === "free"
-                      ? ["3 borrows per month", "Unlimited swaps & gifts & rentals"]
+                      ? freePlanFeatures(subStatus?.rentalFeeNote)
                       : currentTier === "member"
                       ? ["Unlimited borrows"]
                       : ["Unlimited borrows", "4% rental service fee instead of 5%", "$1.50 courier fee waived for 5 deliveries a month"]
@@ -1457,14 +1459,6 @@ export default function ProfilePage() {
                         <Check className="h-3.5 w-3.5 text-teal-500 shrink-0" />{f}
                       </li>
                     ))}
-                    {currentTier === "free" && (
-                      <li className="flex items-center gap-2 text-sm text-slate-400">
-                        <div className="h-3.5 w-3.5 flex items-center justify-center shrink-0">
-                          <div className="w-1 h-1 rounded-full bg-slate-300" />
-                        </div>
-                        5% service fee on rentals
-                      </li>
-                    )}
                   </ul>
 
                   {/* CTA */}

@@ -224,6 +224,7 @@ import {
 import { getTierBand, shareCoinsByTierPayload, shareCoinsForTier } from "../tier-bands";
 import { isOriginalValueRange, ORIGINAL_VALUE_RANGES, shareCoinTierForRange, shareCoinTiersPayload } from "../replacement-value";
 import { rentalPlatformFeeRate } from "../platform-fee";
+import { proPlanBlocked, freePlanRentalFeeNote, PRO_PLAN_AVAILABLE } from "../plan-availability";
 import { DEPOSIT_OPEN_EVERY_MS, sendDepositOpenNotifications } from "../deposit-open-reminders";
 import { holdClaimDeadline, holdClaimDeadlinePassedMessage, releasedHoldNoClaimMessage, holdClaimState, ownerEscalationMessage, ownerStageMessage } from "../hold-claim-deadline";
 import { ensureNonReturnTerms, needsNonReturnTerms } from "../non-return-terms";
@@ -15250,6 +15251,9 @@ Respond with ONLY the category name, nothing else.`
         }),
         currentPeriodEnd: synced?.currentPeriodEnd ?? null,
         pendingPlanChange: synced?.pendingPlanChange ?? null,
+        // What the plan screens show: whether Pro can be bought, and the Free card's rental fee line.
+        proAvailable: PRO_PLAN_AVAILABLE,
+        rentalFeeNote: freePlanRentalFeeNote(),
       });
     } catch (error) {
       console.error("Subscription status error:", error);
@@ -15264,6 +15268,8 @@ Respond with ONLY the category name, nothing else.`
     if (!tier || !['member', 'pro'].includes(tier)) {
       return res.status(400).json({ message: "Invalid tier. Must be 'member' or 'pro'" });
     }
+    const proBlocked = proPlanBlocked(tier);
+    if (proBlocked) return res.status(proBlocked.status).json(proBlocked.body);
     try {
       const stripe = await getUncachableStripeClient();
 
@@ -15369,6 +15375,8 @@ Respond with ONLY the category name, nothing else.`
   // What choosing a plan would charge and when it starts, for the mobile confirm sheet
   app.get("/api/subscription/preview", requireEmailVerified, async (req: any, res) => {
     if (!req.user) return res.status(401).json({ message: "Not authenticated" });
+    const proBlocked = proPlanBlocked(req.query?.tier);
+    if (proBlocked) return res.status(proBlocked.status).json(proBlocked.body);
     try {
       const stripe = await getUncachableStripeClient();
       const outcome = await previewPlanChange({ stripe, store: dbUpgradeStore }, req.user.id, req.query?.tier);
@@ -15382,6 +15390,8 @@ Respond with ONLY the category name, nothing else.`
   // Mobile upgrade with the saved card (web keeps Stripe Checkout). Changes the plan of a live subscription in place.
   app.post("/api/subscription/subscribe", requireEmailVerified, async (req: any, res) => {
     if (!req.user) return res.status(401).json({ message: "Not authenticated" });
+    const proBlocked = proPlanBlocked(req.body?.tier);
+    if (proBlocked) return res.status(proBlocked.status).json(proBlocked.body);
     try {
       const stripe = await getUncachableStripeClient();
       const outcome = await subscribeWithSavedCard({ stripe, store: dbUpgradeStore, cards: dbCardStore }, req.user.id, req.body?.tier);

@@ -84,14 +84,7 @@ Today the link is on the request card in the chat. Move it to the handoff code s
 - It opens the same photo sheet as now.
 - Remove it from the chat card.
 
-## 6. Drop the "How did the return go?" notification, once the review prompt is guaranteed
-
-The notification ("\"ice plant\" is back. Leave a review for the borrower.", type `review_requested`) is not needed as long as the review prompt for sure appears right after the owner's return condition rating prompt.
-
-- First confirm the prompt always shows after the condition rating, on mobile and web, including when the app is reopened between the two steps.
-- Then remove the notification.
-
-## 7. Long-lead charged borrows: when to take the deposit
+## 6. Long-lead charged borrows: when to take the deposit
 
 A borrow of 4 days or more is a charged deposit, which can be paid as soon as the owner accepts and must be paid within 48 hours of acceptance (otherwise the request is cancelled). For a borrow booked weeks ahead (for example accepted Dec 11 for a Jan 1 start), the borrower's card is charged about three weeks before they get the item.
 
@@ -103,7 +96,7 @@ Decide what to do. Options to weigh:
 
 Whatever is chosen has to keep the handoff opening rule (12:00 AM Vancouver time the day before the start) and the late handoff cutoff working together, and the deposit timeout in `handoff-deadline-service.ts` (`DEPOSIT_PAYMENT_TIMEOUT_MS`).
 
-## 8. "Powered by Stripe" badge on Payment Methods
+## 7. "Powered by Stripe" badge on Payment Methods
 
 **Goal.** Show Stripe's official "Powered by Stripe" badge below the footer of the Payment Methods page, linking to https://stripe.com. Today the mobile Payment Methods header only says "Powered by Stripe" as a subtitle (`app/payment-methods.tsx`) and the cash-out screens have the same words in plain text.
 
@@ -116,7 +109,7 @@ Whatever is chosen has to keep the handoff opening rule (12:00 AM Vancouver time
 
 **Then.** Add the unmodified files as static assets, one per variant, switched with the theme; link with `rel="noopener noreferrer"`; give it alt text "Powered by Stripe"; same on the web and mobile Payment Methods screens.
 
-## 9. Convert HEIC/HEIF photo uploads to JPEG on the server
+## 8. Convert HEIC/HEIF photo uploads to JPEG on the server
 
 **Problem.** An iPhone photo saved as HEIC cannot be uploaded from a desktop browser. The upload filter only accepts JPEG, PNG, GIF and WebP (`routes/routes.ts`, the multer `fileFilter`), and answers 400 `INVALID_IMAGE_TYPE` ("That photo can't be used (image/heic)..."). Desktop browsers generally cannot decode HEIC, so the web cannot convert it first. The mobile app avoids this because iOS hands over an already-decoded image (`lib/itemFormConstants.ts`).
 
@@ -127,13 +120,13 @@ Whatever is chosen has to keep the handoff opening rule (12:00 AM Vancouver time
 4. Keep the 10 MB limit and bound how many conversions run at once; conversion is CPU and memory heavy.
 5. Tests: a real HEIC fixture converts and keeps its orientation; a renamed non-image is still refused; the friendly-error text is updated.
 
-## 10. Combined-payment chargeback gap
+## 9. Combined-payment chargeback gap
 
 Tracked in `docs/todo-combined-payment-chargebacks.md` (opened 2026-11-27). A rental with a charged deposit is now one card payment, but chargeback handling (`findDisputeContext` in `platform-disputes.ts`) tries the rental payout first, so a chargeback after a claim award may be classified as a rental dispute and split the liability wrongly. The effect on the numbers has not been tested.
 
 **To do:** decide how a chargeback on the combined payment splits between the rental part (owner payout and fee) and the deposit part (claim award); make `findDisputeContext` and its readers tell the two roles of one PaymentIntent apart; add the test described in that file. Do this before real members rent with a charged deposit.
 
-## 11. "Currently promised to someone else" note on items
+## 10. "Currently promised to someone else" note on items
 
 **Goal.** When an item has an accepted request, other members who view it see a plain note that it is promised to someone else for now, so they do not wait on a request that cannot be answered.
 
@@ -141,7 +134,7 @@ Tracked in `docs/todo-combined-payment-chargebacks.md` (opened 2026-11-27). A re
 
 **Plan.** Show the note on the item page and the browse card, for everyone except the owner and the person the item is promised to. Do not say who it is promised to. Decide whether to show the dates (the lender may not want them public), and what the note says once the item is handed over and returned. Reuse the existing status list so the note and the disabled request button can never disagree.
 
-## 12. Drop `item_condition_verifications` and `isConditionVerified`
+## 11. Drop `item_condition_verifications` and `isConditionVerified`
 
 The condition-verification feature is retired (`condition-verification-retired.test.ts`). The table and the column are no longer written, but code still reads them:
 - `legacy-evidence-cleanup.ts` lists the photos in the table so it can delete the stored files. **Run it to the end before dropping the table**, or those files are orphaned in storage.
@@ -151,7 +144,7 @@ The condition-verification feature is retired (`condition-verification-retired.t
 
 **Plan.** Finish the evidence cleanup; remove the readers and the manifest entry; drop the schema definitions; add a numbered SQL file in `lib/db/scripts` that drops the table and column, and the matching `ensure...` in `startup-migrations.ts` (production boots from SQL, not drizzle). Check on a scratch database that `drizzle-kit push --verbose --force` then reports no changes.
 
-## 13. Device GPS location detection
+## 12. Device GPS location detection
 
 **Today.** Location is a postal code. The server turns it into the centre of that postal area (`defaultLatitude` / `defaultLongitude`, `postal-areas.ts`), and distances are shown as approximate.
 
@@ -160,7 +153,7 @@ The condition-verification feature is retired (`condition-verification-retired.t
 - Update the permission text in the iOS and Android config, the Privacy Policy, and the App Store and Play data-safety answers (location now collected from the device).
 - Tests: permission granted, denied and timed out; a position outside the service area falls back to postal entry.
 
-## 14. Sponsored games: re-enable, and put them back in the tour
+## 13. Sponsored games: re-enable, and put them back in the tour
 
 **Today.** Three sample games ("Memory Match", "Number Puzzle", "Word Quest", with invented sponsors) are created by the boot when the table is empty. They are hidden with `UPDATE sponsored_games SET is_active = false;` (do not delete them: the boot recreates them, see `docs/pre-deploy-checklist.md`). The mobile Games tab is hidden (`app/(tabs)/_layout.tsx`, `href: null`). The web tour's ShareCoins step still says "...and playing sponsored games" (`lib/onboarding-content/src/index.ts`); the mobile step does not mention them.
 
@@ -170,7 +163,7 @@ The condition-verification feature is retired (`condition-verification-retired.t
 3. Put games back in the mobile ShareCoins step text, and keep the web wording in step with it (both come from the one shared file). The tests that pin the exact tour wording (`onboarding-content.test.ts`, `OnboardingTour.test.tsx`) change with it.
 4. Until then, if games stay hidden at launch, take the games sentence out of the web step so the tour does not mention something members cannot find.
 
-## 15. Deferred deep linking for referral codes (e.g. Branch)
+## 14. Deferred deep linking for referral codes (e.g. Branch)
 
 **Problem.** A shared referral link opens the invite page (`/register?ref=CODE`), which shows the code and sends the visitor to the App Store or Google Play. Once the app is installed the code is gone: the store install does not carry it, so the friend has to remember or copy the code and type it at sign-up. If the app is already installed, **Already have the app? Open it** (`shareswap://register?ref=CODE`) fills it in, but nothing does for a fresh install.
 
@@ -185,7 +178,7 @@ The condition-verification feature is retired (`condition-verification-retired.t
 
 **Needs from you.** The service account and key, the universal-link setup in item 3 (Apple Team ID and Android SHA-256), and the real App Store and Google Play addresses (the invite page uses placeholders until the app is live).
 
-## 16. Apple sign-in with no name: ask for first and last name
+## 15. Apple sign-in with no name: ask for first and last name
 
 **Today.** A new Apple account Apple sent no name for, on a private relay address, is asked for a first and last name (iPhone and web; `AppleNamePrompt` and `POST /api/auth/apple/complete-name`). Two cases still get a placeholder instead:
 - **Real email address, no name.** The display name is made from the address (`generateDisplayName` in `auth.ts`: the letters before the `@`, plus the first letter of the domain, so `maria@live.ca` becomes "Maria L."). That is a guess, and wrong when the address is not the person's name.
@@ -196,7 +189,7 @@ The condition-verification feature is retired (`condition-verification-retired.t
 2. Android browser flow: the browser session cannot reach the app, so either serve a small name page from the server that finishes sign-up and then returns to the app with the one-time token, or send the app back with `apple=name_required` plus a short-lived token it can use to finish through `complete-name`.
 3. Tests: the name is asked for in both cases, nothing is created until it is given, and an existing member is never asked.
 
-## 17. On-session 3D Secure for deposit holds
+## 16. On-session 3D Secure for deposit holds
 
 **Goal.** A borrower whose bank asks for extra verification (3D Secure) can still place a deposit hold, with the bank's challenge shown in the app.
 
@@ -210,3 +203,7 @@ The condition-verification feature is retired (`condition-verification-retired.t
 2. After the bank's challenge succeeds, record the hold the way `pay-deposit` does today (the `capture_before` check and the fallback to a refundable charge stay).
 3. Count the logged failures first: if few borrowers hit it, this can wait.
 4. Tests: a challenged card completes the hold on-session; a failed challenge leaves no hold and no charge.
+
+## 17. Tapping a "review requested" notification should open the review sheet
+
+Tapping a `review_requested` notification should open the review sheet directly, skip the once-per-session limit, and show a short message if the owner already reviewed or the window has closed.

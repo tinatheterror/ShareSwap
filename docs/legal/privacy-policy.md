@@ -18,7 +18,7 @@ ShareSwap is for people who have reached the age of majority where they live: 19
 
 **Listings and photos.** Item names, descriptions, categories, condition, prices, availability and the photos you upload, including photos taken at handoff and return and photos attached to a dispute or a claim.
 
-**Messages and activity.** Messages you send, requests you make or receive (dates, delivery and deposit choices, notes), reviews and ratings, wishlist posts and offers, ShareCoins balance and history, badges, reputation score, referral codes and referrals.
+**Messages and activity.** Messages you send, requests you make or receive (dates, deposit choices, notes), reviews and ratings, wishlist posts and offers, ShareCoins balance and history, badges, reputation score, referral codes and referrals.
 
 **Payments.** Payments are handled by Stripe. We store your Stripe customer identifier, the brand, last four digits and expiry of your saved card, deposit and fee records, rental payouts and your wallet balance. We never see or store your full card number. If you earn money from rentals, Stripe Connect holds your payout account and the identity and bank details Stripe collects to pay you; we store only the connected account identifier.
 
@@ -42,12 +42,11 @@ We use your information to run your account; to show listings and wishlists near
 
 ## Who we share it with
 
-- **Other members.** Your display name, profile photo, bio, ratings, reviews, listings and approximate location are visible to others. Pickup and delivery addresses are shared with the other person in a request, and with the delivery service, when needed to complete it.
+- **Other members.** Your display name, profile photo, bio, ratings, reviews, listings and approximate location are visible to others. Pickup addresses are shared with the other person in a request when needed to complete it.
 - **Stripe and Stripe Connect** (payments, deposits, subscriptions and payouts).
 - **Google** (sign-in with Google).
 - **Apple** (sign-in with Apple; Apple also tells us if you stop using ShareSwap with your Apple ID or delete your Apple ID, and we then sign you out or start the deletion of your ShareSwap account).
 - **Persona** (identity verification): your ID images and selfie go to Persona directly, not through us; we get back the result and your name; Persona may also use the data to detect fraud and to improve its service (see "Identity verification and face matching" above).
-- **Uber Direct** (delivery): the pickup and drop-off names, addresses and phone numbers, and a description of the parcel.
 - **Resend** (email): your email address and the content of emails we send, such as verification and password reset.
 - **Expo** (push notifications): your push token and the notification text, passed on to Apple or Google to reach your device.
 - **OpenAI** (the AI features, only after you agree to each one): see "AI features and your consent" below.

@@ -44,7 +44,7 @@ let strangerId: number;
 
 // ── Fake Stripe: records every call; capture is a hard failure ────────────────
 
-function fakeStripe(options: { failCancel?: () => boolean } = {}) {
+function fakeStripe(options: { failCancel?: () => boolean; intents?: Record<string, { amount: number; metadata?: Record<string, string> }> } = {}) {
   const calls = {
     cancel: [] as { id: string; options?: { idempotencyKey?: string } }[],
     refunds: [] as { params: Record<string, unknown>; options?: { idempotencyKey?: string } }[],
@@ -56,7 +56,7 @@ function fakeStripe(options: { failCancel?: () => boolean } = {}) {
     readPolicy: async () => ({ mode: "live", maxCutoffAgeMs: null }),
     stripe: {
       paymentIntents: {
-        retrieve: async (id: string) => ({ id, status: intentStatus.get(id) ?? "requires_capture" }),
+        retrieve: async (id: string) => ({ id, status: intentStatus.get(id) ?? "requires_capture", ...(options.intents?.[id] ?? {}) }),
         create: async () => {
           throw new Error("expiry must never create a payment");
         },
@@ -314,7 +314,8 @@ test("a refundable-charge deposit is refunded in full (the processing fee includ
     depositMode: "refundable_charge",
     trustDepositAmount: "40.00",
   });
-  const stripe = fakeStripe();
+  // 40 deposit + 3 processing fee charged.
+  const stripe = fakeStripe({ intents: { pi_refundable: { amount: 4300, metadata: { depositAmount: "40" } } } });
   stripe.intentStatus.set("pi_refundable", "succeeded");
 
   const outcome = await expireRequestIfDue(id, stripe.deps, ONE_SECOND_AFTER);
@@ -322,7 +323,24 @@ test("a refundable-charge deposit is refunded in full (the processing fee includ
   assert.deepEqual(stripe.calls.capture, []);
   assert.deepEqual(stripe.calls.cancel, []);
   assert.deepEqual(stripe.calls.refunds.map((r) => r.params), [{ payment_intent: "pi_refundable" }], "no amount: the whole payment, fee included");
-  assert.match((await chat(id)).map((m) => m.content).join("\n"), /Deposit refunded\. It may take 5–10 business days/);
+  assert.match((await chat(id)).map((m) => m.content).join("\n"), /Deposit and processing fee refunded\. It may take 5–10 business days/);
+});
+
+test("a refundable charge that carried no fee says only 'Deposit refunded.' when it expires", async () => {
+  const { id } = await newRequest({
+    status: "DEPOSIT_CONFIRMED",
+    depositPaymentIntentId: "pi_refundable",
+    depositStatus: "authorized",
+    depositMode: "refundable_charge",
+    trustDepositAmount: "40.00",
+  });
+  const stripe = fakeStripe({ intents: { pi_refundable: { amount: 4000, metadata: { depositAmount: "40" } } } });
+  stripe.intentStatus.set("pi_refundable", "succeeded");
+
+  await expireRequestIfDue(id, stripe.deps, ONE_SECOND_AFTER);
+  const text = (await chat(id)).map((m) => m.content).join("\n");
+  assert.match(text, /Deposit refunded\. It may take 5–10 business days/);
+  assert.doesNotMatch(text, /processing fee refunded/);
 });
 
 test("an in-person deposit has nothing to release and makes no Stripe call", async () => {

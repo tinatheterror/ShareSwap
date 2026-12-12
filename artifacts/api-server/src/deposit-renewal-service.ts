@@ -5,7 +5,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { sendPushToUser } from "./push-notifications";
 import * as depositCopy from "./deposit-copy";
 import { DISPUTE_HOLD_MESSAGE, holdForDisputeReview } from "./platform-disputes";
-import { cancelRefundOfRefundableCharge } from "./deposit-charge";
+import { cancelRefundOfRefundableCharge, refundableDepositCents } from "./deposit-charge";
 
 const RENEWAL_WINDOW_MS = 36 * 60 * 60 * 1000;
 const ACTIVE_DEPOSIT_STATUSES = ["authorized", "held", "disputed"];
@@ -103,6 +103,8 @@ export interface DepositRelease {
   retainedFeeCents?: number;
   /** The rental refunded out of a payment that carried it (a rental whose deposit was charged: one payment of deposit + rental + fee), in cents. */
   rentalRefundedCents?: number;
+  /** The processing fee that went back with the deposit when the whole payment was refunded (the requester did not forfeit it), in cents; absent when none did. */
+  refundedFeeCents?: number;
 }
 
 export async function resolveClaimedDepositIntents(
@@ -153,6 +155,8 @@ export async function resolveClaimedDepositIntents(
         const charged = Number((intent as { amount_received?: number | null; amount?: number | null }).amount_received || (intent as { amount?: number | null }).amount || 0);
         // A whole-payment refund of a combined payment gives the rental back too.
         const rentalInPayment = Math.round(Number((intent as { metadata?: Record<string, string> | null }).metadata?.rentalAmountCharged) * 100);
+        // A whole-payment refund also gives back the processing fee: what the payment carried beyond the deposit and any rental.
+        const wholeFeeCents = Math.max(0, charged - refundableDepositCents(intent as never) - (Number.isFinite(rentalInPayment) && rentalInPayment > 0 ? rentalInPayment : 0));
         const rentalRefundedCents = kept.rentalCents || (!partial && Number.isFinite(rentalInPayment) && rentalInPayment > 0 ? rentalInPayment : 0);
         return {
           paymentIntentId,
@@ -161,6 +165,7 @@ export async function resolveClaimedDepositIntents(
           amountCents: typeof refundedAmount === "number" ? refundedAmount : null,
           ...(partial ? { retainedFeeCents: Math.max(0, charged - partial) } : {}),
           ...(rentalRefundedCents ? { rentalRefundedCents } : {}),
+          ...(!partial && wholeFeeCents > 0 ? { refundedFeeCents: wholeFeeCents } : {}),
         };
       }
       throw new Error("The deposit was already charged and cannot be released as a hold; it must be refunded");

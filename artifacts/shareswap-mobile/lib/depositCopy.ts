@@ -317,10 +317,11 @@ export function claimResolvedOwnerLine(refunded: number | string | null | undefi
 
 // ── Chat event stamps ───────────────────────────────────────────────────────
 /** The chat stamp for a released deposit: a hold released, or a refundable charge refunded. No amount is shown. */
-export function depositReleasedStamp(meta: { depositMode?: string | null; amount?: number | string | null } | null | undefined, isOwnerView = false): string {
-  // The card timing is about the borrower's card: the owner never sees it, whoever cancelled.
+export function depositReleasedStamp(meta: { depositMode?: string | null; amount?: number | string | null; processingFeeRefunded?: boolean } | null | undefined, isOwnerView = false): string {
+  // The card timing is about the borrower's card: the owner never sees it, whoever cancelled. The borrower is told when the processing
+  // fee came back too (the owner cancelled, or the request expired).
   return meta?.depositMode === "refundable_charge"
-    ? (isOwnerView ? "✅ Deposit refunded." : "✅ Deposit refunded. It may take 5–10 business days to show on your card.")
+    ? (isOwnerView ? "✅ Deposit refunded." : `✅ ${meta?.processingFeeRefunded ? "Deposit and processing fee refunded." : "Deposit refunded."} It may take 5–10 business days to show on your card.`)
     : "✅ Deposit hold released. You weren’t charged.";
 }
 
@@ -359,6 +360,8 @@ export const REFUNDABLE_CHARGE_NOTE =
 const RETURN_REFUND_TIMING_SUFFIX = " It may take 5–10 business days to show on your card.";
 /** A refund stamp ("Deposit refunded." after a return, a cancel or an expiry) is one chat message to both people. The card timing is about the borrower's card, so the owner (its sender) sees it without. */
 export function returnStampForViewer(content: string, senderId: number | null | undefined, viewerId: number | null | undefined): string {
-  const isRefundWithTiming = (content.startsWith("✅ Item returned in good condition. Deposit refunded.") || content.startsWith("✅ Deposit refunded.")) && content.endsWith(RETURN_REFUND_TIMING_SUFFIX);
-  return isRefundWithTiming && senderId != null && senderId === viewerId ? content.slice(0, -RETURN_REFUND_TIMING_SUFFIX.length) : content;
+  const isRefundWithTiming = (content.startsWith("✅ Item returned in good condition. Deposit refunded.") || content.startsWith("✅ Deposit refunded.") || content.startsWith("✅ Deposit and processing fee refunded.")) && content.endsWith(RETURN_REFUND_TIMING_SUFFIX);
+  if (!isRefundWithTiming || senderId == null || senderId !== viewerId) return content;
+  // The owner sees no card timing, and no mention of the borrower's processing fee: just "Deposit refunded."
+  return content.slice(0, -RETURN_REFUND_TIMING_SUFFIX.length).replace("✅ Deposit and processing fee refunded.", "✅ Deposit refunded.");
 }

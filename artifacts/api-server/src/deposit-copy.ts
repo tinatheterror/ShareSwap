@@ -75,8 +75,9 @@ export function refundableChargedChat(_amount?: number | string): string {
 export function holdReleasedChat(_amount?: number | string): string {
   return "✅ Deposit hold released. You weren’t charged.";
 }
-export function refundableRefundedChat(_amount?: number | string): string {
-  return `✅ Deposit refunded. ${REFUND_TIMING}`;
+/** A refundable deposit refunded. When the processing fee went back with it (the owner cancelled, or the request expired) the stamp says so. */
+export function refundableRefundedChat(_amount?: number | string, processingFeeRefunded = false): string {
+  return `✅ ${processingFeeRefunded ? "Deposit and processing fee refunded." : "Deposit refunded."} ${REFUND_TIMING}`;
 }
 export function claimOpenedChat(_amount: number | string, refundable = false): string {
   return refundable

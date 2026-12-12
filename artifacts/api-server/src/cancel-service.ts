@@ -219,6 +219,8 @@ export async function cancelBorrowRentRequest(
   const cancelledByLabel = isOwner ? "The owner" : "The borrower";
   const cancelNotice = requestCancelledNotice(request.requestType, item.name, cancelledByLabel);
   const depositAmount = request.trustDepositAmount === null ? null : Number(request.trustDepositAmount);
+  // The processing fee came back with the deposit (the owner cancelled, or the two people are blocked): the borrower's stamp says so.
+  const depositFeeRefunded = releases.some((r) => (r.refundedFeeCents ?? 0) > 0);
 
   let finalized: boolean;
   try {
@@ -294,9 +296,9 @@ export async function cancelBorrowRentRequest(
         await tx.insert(messages).values({
           senderId: item.ownerId!,
           receiverId: request.requesterId!,
-          content: refundable ? depositCopy.refundableRefundedChat(amount) : depositCopy.holdReleasedChat(amount),
+          content: refundable ? depositCopy.refundableRefundedChat(amount, depositFeeRefunded) : depositCopy.holdReleasedChat(amount),
           messageType: "event",
-          metadata: { eventType: "deposit_released", depositMode: refundable ? "refundable_charge" : "authorization", amount },
+          metadata: { eventType: "deposit_released", depositMode: refundable ? "refundable_charge" : "authorization", amount, ...(refundable && depositFeeRefunded ? { processingFeeRefunded: true } : {}) },
           requestId,
         });
       }

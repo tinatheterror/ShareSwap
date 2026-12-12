@@ -444,6 +444,7 @@ test("a refundable-charge BORROW, the borrower cancels: only the deposit is refu
   assert.deepEqual(stripe.calls.capture, []);
   assert.equal((result.body.outcome as any).deposit, "charge_refunded");
   assert.equal((result.body.outcome as any).processingFeeKept, 3.15);
+  assert.equal(((await chat(id)).find((m) => (m.metadata as any)?.eventType === "deposit_released")!.metadata as any).processingFeeRefunded, undefined, "the fee was kept: the stamp does not claim it came back");
   assert.match(String(result.body.message), /Your \$42 refundable deposit was refunded to your card\./);
   assert.match(String(result.body.message), /The \$3\.15 processing fee is not refunded\.$/);
   assert.match((await chat(id)).find((m) => (m.metadata as any)?.eventType === "deposit_released")!.content ?? "", /Deposit refunded\. It may take 5–10 business days/);
@@ -463,6 +464,9 @@ test("a refundable-charge BORROW, the owner cancels: the borrower gets the whole
   assert.equal(stripe.calls.refunds[0].options?.idempotencyKey, `refundable-deposit-release-${id}-pi_refundable`);
   assert.equal((result.body.outcome as any).processingFeeKept, null);
   assert.match(String(result.body.message), /The borrower's \$42 refundable deposit was refunded to their card\.$/);
+  const stamp = (await chat(id)).find((m) => (m.metadata as any)?.eventType === "deposit_released")!;
+  assert.match(stamp.content ?? "", /^✅ Deposit and processing fee refunded\. It may take 5–10 business days to show on your card\.$/);
+  assert.equal((stamp.metadata as any).processingFeeRefunded, true);
 });
 
 test("a refundable charge that carries no fee (waived, or from before the fee) is refunded whole even when the borrower cancels", async () => {
@@ -476,6 +480,9 @@ test("a refundable charge that carries no fee (waived, or from before the fee) i
 
   assert.deepEqual(stripe.calls.refunds.map((c) => c.params), [{ payment_intent: "pi_refundable" }]);
   assert.equal((result.body.outcome as any).processingFeeKept, null);
+  const stamp = (await chat(id)).find((m) => (m.metadata as any)?.eventType === "deposit_released")!;
+  assert.match(stamp.content ?? "", /^✅ Deposit refunded\. It may take/, "no fee in the payment, so none to announce");
+  assert.equal((stamp.metadata as any).processingFeeRefunded, undefined);
 });
 
 // A RENT whose deposit was CHARGED is one payment of deposit + rental + processing fee: 30 + 10 + 1.50 = 41.50. The owner's held payout

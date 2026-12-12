@@ -144,6 +144,13 @@ describe("depositReleasedStampLabel", () => {
     expect(depositReleasedStampLabel({ depositMode: "authorization", isOwnerView: true })).toBe("✅ Deposit hold released. You weren’t charged.");
   });
 
+  it("the borrower is told when the processing fee came back with the deposit, the owner is not", () => {
+    expect(depositReleasedStampLabel({ depositMode: "refundable_charge", processingFeeRefunded: true })).toBe("✅ Deposit and processing fee refunded. It may take 5–10 business days to show on your card.");
+    expect(depositReleasedStampLabel({ depositMode: "refundable_charge", processingFeeRefunded: false })).toBe("✅ Deposit refunded. It may take 5–10 business days to show on your card.");
+    expect(depositReleasedStampLabel({ depositMode: "refundable_charge", processingFeeRefunded: true, isOwnerView: true })).toBe("✅ Deposit refunded.");
+    expect(depositReleasedStampLabel({ depositMode: "authorization", processingFeeRefunded: true })).toBe("✅ Deposit hold released. You weren’t charged.");
+  });
+
   it("the amount is not shown", () => {
     expect(depositReleasedStampLabel({ depositMode: "authorization" })).toBe("✅ Deposit hold released. You weren’t charged.");
     expect(depositReleasedStampLabel({ depositMode: "refundable_charge", amount: null })).toBe("✅ Deposit refunded. It may take 5–10 business days to show on your card.");
@@ -160,6 +167,11 @@ describe("returnStampForViewer: the card timing is for the borrower, not the own
     const hold = "✅ Item returned in good condition. Deposit hold released.";
     expect(returnStampForViewer(hold, 7, 7)).toBe(hold);
     expect(returnStampForViewer(full, null, undefined)).toBe(full);
+  });
+  it("the sent-as-text stamp with the fee reads 'Deposit refunded.' to the owner", () => {
+    const withFee = "✅ Deposit and processing fee refunded. It may take 5–10 business days to show on your card.";
+    expect(returnStampForViewer(withFee, 7, 7)).toBe("✅ Deposit refunded.");
+    expect(returnStampForViewer(withFee, 7, 9)).toBe(withFee);
   });
   it("a refund stamp from a cancel or an expiry reads 'Deposit refunded.' to the owner and keeps the timing for the borrower", () => {
     const refund = "✅ Deposit refunded. It may take 5–10 business days to show on your card.";

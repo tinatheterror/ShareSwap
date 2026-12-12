@@ -166,3 +166,9 @@ test("deposit notices say plain deposit for borrows and rentals alike", () => {
     assert.doesNotMatch(`${n.title} ${n.message}`, /security deposit|trust deposit/i);
   }
 });
+
+test("the refund stamp names the processing fee only when it came back with the deposit", () => {
+  assert.equal(copy.refundableRefundedChat(42), "✅ Deposit refunded. It may take 5–10 business days to show on your card.");
+  assert.equal(copy.refundableRefundedChat(42, false), "✅ Deposit refunded. It may take 5–10 business days to show on your card.");
+  assert.equal(copy.refundableRefundedChat(42, true), "✅ Deposit and processing fee refunded. It may take 5–10 business days to show on your card.");
+});

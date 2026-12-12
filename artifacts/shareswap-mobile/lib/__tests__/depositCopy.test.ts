@@ -49,6 +49,12 @@ describe("depositCopy", () => {
     expect(depositReleasedStamp({ depositMode: "refundable_charge" })).toBe("✅ Deposit refunded. It may take 5–10 business days to show on your card.");
   });
 
+  it("the owner never sees the card timing on the released stamp, whoever cancelled", () => {
+    expect(depositReleasedStamp({ depositMode: "refundable_charge", amount: 42 }, true)).toBe("✅ Deposit refunded.");
+    expect(depositReleasedStamp({ depositMode: "refundable_charge", amount: 42 }, false)).toBe("✅ Deposit refunded. It may take 5–10 business days to show on your card.");
+    expect(depositReleasedStamp({ depositMode: "authorization" }, true)).toBe("✅ Deposit hold released. You weren’t charged.");
+  });
+
   it("claim opened copy depends on the deposit mode", () => {
     const hold = claimOpenedBorrowerCopy({ amount: 105, cardLast4: "4242", mode: "authorization" });
     expect(hold.title).toBe("Deposit charged");
@@ -146,9 +152,12 @@ describe("returnStampForViewer: the card timing is for the borrower, not the own
   test("leaves every other message alone", () => {
     const hold = "✅ Item returned in good condition. Deposit hold released.";
     expect(returnStampForViewer(hold, 7, 7)).toBe(hold);
-    const other = "✅ Deposit refunded. It may take 5–10 business days to show on your card.";
-    expect(returnStampForViewer(other, 7, 7)).toBe(other);
     expect(returnStampForViewer(full, null, undefined)).toBe(full);
+  });
+  test("a refund stamp from a cancel or an expiry reads 'Deposit refunded.' to the owner and keeps the timing for the borrower", () => {
+    const refund = "✅ Deposit refunded. It may take 5–10 business days to show on your card.";
+    expect(returnStampForViewer(refund, 7, 7)).toBe("✅ Deposit refunded.");
+    expect(returnStampForViewer(refund, 7, 9)).toBe(refund);
   });
 });
 

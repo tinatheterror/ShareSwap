@@ -138,6 +138,12 @@ describe("depositReleasedStampLabel", () => {
     expect(depositReleasedStampLabel({ depositMode: "refundable_charge", amount: 42 })).toBe("✅ Deposit refunded. It may take 5–10 business days to show on your card.");
   });
 
+  it("the owner never sees the card timing, whoever cancelled", () => {
+    expect(depositReleasedStampLabel({ depositMode: "refundable_charge", amount: 42, isOwnerView: true })).toBe("✅ Deposit refunded.");
+    expect(depositReleasedStampLabel({ depositMode: "refundable_charge", amount: 42, isOwnerView: false })).toBe("✅ Deposit refunded. It may take 5–10 business days to show on your card.");
+    expect(depositReleasedStampLabel({ depositMode: "authorization", isOwnerView: true })).toBe("✅ Deposit hold released. You weren’t charged.");
+  });
+
   it("the amount is not shown", () => {
     expect(depositReleasedStampLabel({ depositMode: "authorization" })).toBe("✅ Deposit hold released. You weren’t charged.");
     expect(depositReleasedStampLabel({ depositMode: "refundable_charge", amount: null })).toBe("✅ Deposit refunded. It may take 5–10 business days to show on your card.");
@@ -153,9 +159,12 @@ describe("returnStampForViewer: the card timing is for the borrower, not the own
   it("leaves every other message alone", () => {
     const hold = "✅ Item returned in good condition. Deposit hold released.";
     expect(returnStampForViewer(hold, 7, 7)).toBe(hold);
-    const other = "✅ Deposit refunded. It may take 5–10 business days to show on your card.";
-    expect(returnStampForViewer(other, 7, 7)).toBe(other);
     expect(returnStampForViewer(full, null, undefined)).toBe(full);
+  });
+  it("a refund stamp from a cancel or an expiry reads 'Deposit refunded.' to the owner and keeps the timing for the borrower", () => {
+    const refund = "✅ Deposit refunded. It may take 5–10 business days to show on your card.";
+    expect(returnStampForViewer(refund, 7, 7)).toBe("✅ Deposit refunded.");
+    expect(returnStampForViewer(refund, 7, 9)).toBe(refund);
   });
 });
 

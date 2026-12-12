@@ -355,9 +355,10 @@ export const EVENT_ICONS = {
 } as const;
 
 /** The chat stamp for a released deposit: a hold released, or a refundable charge refunded. No amount is shown. */
-export function depositReleasedStampLabel(opts: { depositMode?: string | null; amount?: number | string | null }): string {
+export function depositReleasedStampLabel(opts: { depositMode?: string | null; amount?: number | string | null; isOwnerView?: boolean }): string {
+  // The card timing is about the borrower's card: the owner never sees it, whoever cancelled.
   return isRefundableChargeMode(opts.depositMode)
-    ? "✅ Deposit refunded. It may take 5–10 business days to show on your card."
+    ? (opts.isOwnerView ? "✅ Deposit refunded." : "✅ Deposit refunded. It may take 5–10 business days to show on your card.")
     : "✅ Deposit hold released. You weren’t charged.";
 }
 
@@ -396,8 +397,8 @@ export const DEPOSIT_NOTIFICATION_TONE: Record<DepositNotificationKind, { bg: st
 };
 
 const RETURN_REFUND_TIMING_SUFFIX = " It may take 5–10 business days to show on your card.";
-/** The return stamp is one chat message to both people. The card timing is about the borrower's card, so the owner (its sender) sees it without. */
+/** A refund stamp ("Deposit refunded." after a return, a cancel or an expiry) is one chat message to both people. The card timing is about the borrower's card, so the owner (its sender) sees it without. */
 export function returnStampForViewer(content: string, senderId: number | null | undefined, viewerId: number | null | undefined): string {
-  const isReturnRefund = content.startsWith("✅ Item returned in good condition. Deposit refunded.") && content.endsWith(RETURN_REFUND_TIMING_SUFFIX);
-  return isReturnRefund && senderId != null && senderId === viewerId ? content.slice(0, -RETURN_REFUND_TIMING_SUFFIX.length) : content;
+  const isRefundWithTiming = (content.startsWith("✅ Item returned in good condition. Deposit refunded.") || content.startsWith("✅ Deposit refunded.")) && content.endsWith(RETURN_REFUND_TIMING_SUFFIX);
+  return isRefundWithTiming && senderId != null && senderId === viewerId ? content.slice(0, -RETURN_REFUND_TIMING_SUFFIX.length) : content;
 }

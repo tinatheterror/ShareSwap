@@ -44,6 +44,8 @@ export type DeletionDeps = {
   stripeCleanup?: (target: StripeCleanupTarget) => Promise<StripeCleanupResult | void>;
   /** Revokes the person's Sign in with Apple grant. Must be safe to repeat; it throws AppleCleanupUnavailableError to make the deletion wait. */
   appleCleanup?: (target: AppleCleanupTarget) => Promise<void>;
+  /** Removes the person's RevenueCat subscriber (their App Store / Google Play purchase record). Must be safe to repeat; a failure makes the deletion wait and retry. */
+  revenueCatCleanup?: (userId: number) => Promise<void>;
   /** Deletes a Connect account for a retry: resolves when it is gone (or already was), throws when Stripe refuses. */
   deleteConnectAccount?: (accountId: string) => Promise<void>;
   sendRequestedEmail?: (to: string, deleteOn: Date, name?: string) => Promise<unknown>;
@@ -214,6 +216,17 @@ export async function finalizeDeletion(userId: number, deps: DeletionDeps = {}):
         throw new DeletionError("apple_revocation_pending", "We could not reach Apple to end the Sign in with Apple link. The deletion will be retried.", 503);
       }
       throw error;
+    }
+  }
+
+  // Then the purchase record at RevenueCat (idempotent too). It cannot cancel an App Store or Google Play subscription: only the
+  // person can, and the deletion screen tells them so.
+  if (deps.revenueCatCleanup) {
+    try {
+      await deps.revenueCatCleanup(userId);
+    } catch (error) {
+      console.error(`[account-deletion] RevenueCat subscriber of user ${userId} could not be deleted:`, error);
+      throw new DeletionError("revenuecat_pending", "We could not reach our purchase provider to remove your purchase record. The deletion will be retried.", 503);
     }
   }
 

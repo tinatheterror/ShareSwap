@@ -73,7 +73,7 @@ test("an account with nothing open can be deleted", async () => {
     blockers: [],
     autoResolve: { requests: 0 },
     wallet: { available: "0.00", pending: "0.00", tier: "none", forfeitedOnDeletion: "0.00", requiresForfeitAcknowledgement: false, withdrawalOffer: null },
-    willEnd: { subscription: false },
+    willEnd: { subscription: false, storeSubscription: null },
   });
 });
 

@@ -1,6 +1,7 @@
 import { and, eq, inArray, notInArray, or, sql } from "drizzle-orm";
-import { db, depositSettlementOperations, itemRequests, items, rentalPayouts, securityClaims, users } from "@workspace/db";
+import { db, depositSettlementOperations, iapSubscriptions, itemRequests, items, rentalPayouts, securityClaims, users } from "@workspace/db";
 import { publicName } from "../public-identity";
+import { sourceOfStore, type IapStore } from "../member-entitlements";
 import { classifyRequestLane } from "../request-lanes";
 import {
   AUTO_RESOLVABLE_REQUEST_STATUSES,
@@ -42,7 +43,8 @@ export type DeletionEligibility = {
     withdrawalOffer: { amount: string; minimumWaived: true; canWithdraw: boolean } | null;
   };
   /** Things deletion will end without the user doing anything first. */
-  willEnd: { subscription: boolean };
+  /** `storeSubscription` names a live App Store / Google Play subscription: deleting the account does not cancel it, the member must. */
+  willEnd: { subscription: boolean; storeSubscription: "apple" | "google" | null };
 };
 
 const ACTIVE_SUBSCRIPTION_STATUSES = ["active", "trialing", "past_due"];
@@ -132,6 +134,12 @@ export async function getDeletionEligibility(userId: number, executor: Pick<type
     .where(eq(users.id, userId))
     .limit(1);
   if (!user) throw new Error(`user ${userId} not found`);
+  const [store] = await executor
+    .select({ store: iapSubscriptions.store, expiresAt: iapSubscriptions.entitlementExpiresAt })
+    .from(iapSubscriptions)
+    .where(eq(iapSubscriptions.userId, userId))
+    .limit(1);
+  const storeSubscription = store?.expiresAt && store.expiresAt.getTime() > Date.now() ? sourceOfStore(store.store as IapStore) as "apple" | "google" : null;
 
   const { openRequestCount, blocking: blockingRequests } = await findBlockingRequests(userId, executor);
 
@@ -202,6 +210,6 @@ export async function getDeletionEligibility(userId: number, executor: Pick<type
         ? { amount: dollars(availableCents), minimumWaived: true, canWithdraw: !!user.stripeConnectedAccountId }
         : null,
     },
-    willEnd: { subscription: ACTIVE_SUBSCRIPTION_STATUSES.includes(user.stripeSubscriptionStatus ?? "") },
+    willEnd: { subscription: ACTIVE_SUBSCRIPTION_STATUSES.includes(user.stripeSubscriptionStatus ?? ""), storeSubscription },
   };
 }

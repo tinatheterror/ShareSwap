@@ -881,7 +881,8 @@ import { completeVerificationIfReady } from "../verification-completion";
 import { cardIsExpired, cardIsUsable } from "../card-usable";
 import { CARD_EXPIRY_EVERY_MS, CARD_EXPIRY_JOB, sweepCardExpiry } from "../card-expiry-service";
 import { subscriptionWebhookHandler, type SubscriptionWebhookDeps } from "../subscription-webhook";
-import { DISPUTE_WEBHOOK_PATH, SUBSCRIPTION_WEBHOOK_PATH, isServerToServerPath } from "../server-to-server-routes";
+import { DISPUTE_WEBHOOK_PATH, REVENUECAT_WEBHOOK_PATH, SUBSCRIPTION_WEBHOOK_PATH, isServerToServerPath } from "../server-to-server-routes";
+import { createRevenueCatCleanup, refreshStoreSubscription, revenueCatWebhookHandler, syncMemberFromRevenueCat, RevenueCatNotConfiguredError, type RevenueCatDeps } from "../revenuecat.js";
 import { disputeWebhookHandler } from "../dispute-webhook";
 import { getWalletSummary, parseCursor, parsePageLimit } from "../wallet-summary";
 import { handoffSweepLimiter } from "../handoff-sweep-limit";
@@ -1945,6 +1946,8 @@ export function registerRoutes(
     stripe?: unknown;
     /** Stripe client, signing secret and store for the subscription webhook; tests inject fakes. */
     subscriptionWebhook?: SubscriptionWebhookDeps;
+    /** RevenueCat client, rows and secret for the store-subscription webhook and sync; tests inject fakes. */
+    revenueCat?: RevenueCatDeps & { getSecret?: () => string | undefined };
     /** Stripe cleanup, emails and clock for account deletion; tests inject fakes. */
     accountDeletion?: DeletionDeps;
   } = {},
@@ -15153,6 +15156,7 @@ Respond with ONLY the category name, nothing else.`
     now: options.now,
     stripeCleanup: createStripeCleanup(async () => (await getUncachableStripeClient()) as unknown as StripeCleanupClient),
     appleCleanup: createAppleCleanup(),
+    revenueCatCleanup: createRevenueCatCleanup(),
     deleteConnectAccount: createConnectDeleter(async () => (await getUncachableStripeClient()) as unknown as StripeCleanupClient),
     persona: createPersonaClient(),
     ...options.accountDeletion,
@@ -15257,6 +15261,7 @@ Respond with ONLY the category name, nothing else.`
       }
       // The plan is the best of Stripe and the member's store subscription; a Stripe plan and a store plan together are
       // reconciled here too (the web one is set to end at its period end).
+      await refreshStoreSubscription(req.user.id, options.revenueCat);
       const plan = await reconcileMember(req.user.id);
       const iap = plan?.record.iap ?? null;
       const onStore = plan?.source === "apple" || plan?.source === "google";
@@ -15459,6 +15464,24 @@ Respond with ONLY the category name, nothing else.`
       res.status(500).json({ message: "Failed to open subscription management" });
     }
   });
+
+  // Right after a purchase (or "Restore purchases") in the mobile app: read the member's store subscription from RevenueCat now,
+  // instead of waiting for its webhook, so the new plan shows at once.
+  app.post("/api/subscription/iap/sync", requireEmailVerified, async (req: any, res) => {
+    if (!req.user) return res.status(401).json({ message: "Not authenticated" });
+    try {
+      const result = await syncMemberFromRevenueCat(req.user.id, options.revenueCat ?? {});
+      if (!result.synced) return res.status(404).json({ message: "Account not found" });
+      return res.json({ tier: result.plan?.tier ?? "free", source: result.plan?.source ?? null, active: !!result.facts && result.plan?.source !== null });
+    } catch (error) {
+      if (error instanceof RevenueCatNotConfiguredError) return res.status(503).json({ message: "Store purchases are not available right now." });
+      console.error("IAP sync error:", error);
+      return res.status(502).json({ message: "We couldn't check your purchase yet. It will show up shortly; if it doesn't, tap Restore purchases." });
+    }
+  });
+
+  // RevenueCat webhook (App Store and Google Play subscriptions)
+  app.post(REVENUECAT_WEBHOOK_PATH, revenueCatWebhookHandler(options.revenueCat));
 
   // Stripe subscription webhook
   app.post(SUBSCRIPTION_WEBHOOK_PATH, subscriptionWebhookHandler(options.subscriptionWebhook));

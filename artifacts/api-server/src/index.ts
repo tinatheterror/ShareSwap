@@ -10,6 +10,7 @@ import { payPendingReferrals } from "./referrals";
 import { getUncachableStripeClient, logStripeStartup } from "./stripe.server";
 import { cleanupStuckHandoffRequests } from "./stuck-handoff-cleanup";
 import { requireSubscriptionWebhookSecret } from "./subscription-webhook";
+import { revenueCatBootWarnings } from "./revenuecat";
 import { DISPUTE_WEBHOOK_SECRET_ENV } from "./dispute-webhook";
 import { moderationEmail } from "./moderation-config";
 import { termsEnforcementBootWarning } from "./terms-enforcement";
@@ -64,6 +65,9 @@ async function start() {
 
   // A missing webhook signing secret stops the boot, like missing Stripe keys.
   requireSubscriptionWebhookSecret();
+
+  // The RevenueCat webhook secret and API key only warn (names only), for the same reason: the dashboard may not exist yet.
+  for (const line of revenueCatBootWarnings()) logger.warn(line);
 
   // The dispute webhook secret only warns (names only): the app must be able to deploy before the Stripe endpoint exists.
   // Until it is set the endpoint rejects every request, so no dispute is recorded, no admin is alerted and no evidence is requested.

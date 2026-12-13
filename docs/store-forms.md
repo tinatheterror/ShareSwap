@@ -70,7 +70,7 @@ Answer **Yes, we collect data**. For every type below: **Linked to the user's id
 
 **Does the app collect or share required user data types? Yes.** **Is all of it encrypted in transit? Yes** (HTTPS only). **Can people request deletion? Yes**, in the app (Settings > Delete Account) and at `https://shareswap.app/delete-account`. **Independent security review: No. Play Families: No.**
 
-Google's "shared" excludes transfers to a **service provider** that processes data on your behalf, user-initiated transfers with clear disclosure, and legal requests. So Stripe, Persona, Resend, Expo/Google push, OpenAI (after consent) and our host are listed as **collected, not shared**. Uber Direct (an independent courier network) and, for Google sign-in, Google are the judgement calls; I recommend **Shared** for Uber Direct on the three rows marked so.
+Google's "shared" excludes transfers to a **service provider** that processes data on your behalf, user-initiated transfers with clear disclosure, and legal requests. So Stripe, RevenueCat, Persona, Resend, Expo/Google push, OpenAI (after consent) and our host are listed as **collected, not shared**. Uber Direct (an independent courier network) and, for Google sign-in, Google are the judgement calls; I recommend **Shared** for Uber Direct on the three rows marked so.
 
 | Play category > type | Collected | Shared | Required or optional | Purposes |
 |---|---|---|---|---|
@@ -120,7 +120,7 @@ Payments for physical items and deposits, and the marketplace itself, are not ag
 
 ## 5. Google Play content rating (IARC questionnaire)
 
-Category: **Social / Communication or Shopping** (marketplace). Answers: violence **No**, sexuality **No**, language **No**, controlled substances **No**, gambling **No**; **users can interact: Yes**; **users can share user-generated content: Yes**; **shares the user's location with others: Decide** (the item's location is shown to nearby members; it is a typed address or area, never live position); **digital purchases: Yes** if the questionnaire counts subscriptions (Stripe-billed Member and Pro plans), otherwise No; **unrestricted internet access: No**. Target audience: **18 and over only**, not directed at children.
+Category: **Social / Communication or Shopping** (marketplace). Answers: violence **No**, sexuality **No**, language **No**, controlled substances **No**, gambling **No**; **users can interact: Yes**; **users can share user-generated content: Yes**; **shares the user's location with others: Decide** (the item's location is shown to nearby members; it is a typed address or area, never live position); **digital purchases: Yes** (the Member subscription is now an In-App Purchase / Play Billing subscription); **unrestricted internet access: No**. Target audience: **18 and over only**, not directed at children.
 
 ## 6. Before you enter anything
 
@@ -130,3 +130,12 @@ Category: **Social / Communication or Shopping** (marketplace). Answers: violenc
 - [ ] Confirm the web games page does not show the sponsor names as advertising.
 - [ ] Inspect the built app (`npx expo config --type introspect` and the Info.plist / manifest) to confirm only camera, photo-library and notification permissions are declared and no tracking SDK slipped in.
 - [ ] Re-do this file if any SDK is added later (Apple Pay / `@stripe/stripe-react-native` is a parked item that would add one).
+
+
+## Added 2026-12-13: the Member subscription (RevenueCat)
+
+The mobile apps now include the RevenueCat SDK (`react-native-purchases`) and sell Member through the App Store and Google Play. Re-answer both forms with this in mind:
+
+- **App Store privacy labels:** Purchases > **Purchase History: Yes**, collected, linked to the user, used for **App Functionality**, **not** used for tracking. The SDK sends the ShareSwap user number (not name or email) and the store receipt to RevenueCat. "Data not collected" is no longer an option for Purchases. The earlier statement that no third-party SDK handles data (line 10) must now name RevenueCat.
+- **Google Play Data safety:** Financial info > **Purchase history: Yes**, collected, not shared (RevenueCat is a service provider acting on our behalf), for App functionality; Device or other IDs: the RevenueCat anonymous/app user id is the ShareSwap user number, already declared as User IDs.
+- **Privacy policy:** the RevenueCat line and the deletion sentence were added to `docs/legal/privacy-policy.md` (draft: counsel must read them before launch).

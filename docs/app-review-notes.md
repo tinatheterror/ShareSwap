@@ -52,14 +52,16 @@ Tested against a local database (create, rerun, no duplicates) and with fake Str
 - Disposable account for the deletion check: `[DELETE_ME_EMAIL]` / `[DELETE_ME_PASSWORD]`. It has no open bookings, no claims and no wallet balance, so deletion is allowed.
 - Sign in with Apple is also offered (Apple's own sign-in sheet, "Hide My Email" supported).
 
-**Payments.** Rentals and deposits are paid to other members for physical items and are processed by Stripe; they are not digital goods. You do not need to pay for anything to review the app: the demo account already has a saved card (`[CARD_BRAND_AND_LAST4: as shown in Settings > Payment Methods]`) and the Member plan, which is on a $0 review subscription. Please do not replace or remove the saved card.
+**Payments.** Rentals and deposits are paid to other members for physical items and are processed by Stripe; they are not digital goods. You do not need to pay for anything to review the rentals and deposits: the demo account already has a saved card (`[CARD_BRAND_AND_LAST4: as shown in Settings > Payment Methods]`) and the Member plan, which is on a $0 review subscription. Please do not replace or remove the saved card.
 
-**Subscriptions (Profile tab > your plan card > Subscription screen).** The Member plan ($4.99/month) is billed through Stripe, not In-App Purchase, because it only changes a limit on **physical items exchanged outside the app**:
+**Subscriptions (Profile tab > your plan card > Subscription screen).** There is one paid plan, Member, an auto-renewing monthly subscription bought with In-App Purchase (product `[PRODUCT_ID]`, price shown by the store, CA$4.99/month). Subscribing, Restore purchases and managing the subscription (Manage in App Store) all work in the sandbox.
 
 - Free: 3 borrows per month. No rental service fee until June 2027 (the app shows this on the Free card).
 - Member: unlimited borrows.
 
-The plan unlocks **no digital content, no app features, no virtual goods and no content or media**. Every screen and feature of the app is available on the Free plan; Member changes only the borrow limit. The "ShareCoins" shown in the app are loyalty points with no cash value that cannot be bought; they are not sold in the app.
+To try the purchase, sign in with the second account `[PURCHASE_TEST_EMAIL]` / `[PURCHASE_TEST_PASSWORD]`, which is on the Free plan, and tap Subscribe on the Member card. (The main demo account is already on Member through a web subscription, so its screen shows the "subscribed on the web" message instead of a purchase button.) A member who subscribed on the web before keeps that plan; the app only says so and does not link to the web.
+
+Member unlocks **no digital content and no other feature**: every screen of the app works on the Free plan, and Member only lifts the monthly borrow limit. The "ShareCoins" shown in the app are loyalty points with no cash value that cannot be bought.
 
 **Deleting an account (guideline 5.1.1(v)).** Sign in with the disposable account, then Settings > Delete Account. The app shows what will happen, and the account is deleted after a 14-day grace period during which it can be cancelled from the banner on Home and Settings. To skip the wait, choose "Delete now" on the confirmation screen; the account is deleted immediately, signed out, and cannot sign in again. Accounts created with Sign in with Apple also have the Apple sign-in grant revoked. Deletion is refused while the person has an open booking, an open claim or a wallet balance of $10 or more, and the app says which; the disposable account has none of these. The same flow is on the web at https://shareswap.app/delete-account.
 
@@ -77,7 +79,7 @@ The plan unlocks **no digital content, no app features, no virtual goods and no 
 
 **Permissions.** Camera and photo library: to photograph items for listings and to record an item's condition at return. Notifications: asked after sign-in, with an explanation screen first. The app does not ask for location, contacts, microphone or tracking permission, and does not track users across other companies' apps or websites.
 
-**Third parties that receive data:** Stripe (payments and payouts), Persona (identity verification), Resend (email), Expo and Apple (push notifications), OpenAI (only after the member agrees in the app, for optional AI helpers that read item photos, screenshots and the item name) and Google (Google sign-in).
+**Third parties that receive data:** Stripe (payments and payouts), RevenueCat (Member subscription purchases: user number and purchase record, no name, email or card), Persona (identity verification), Resend (email), Expo and Apple (push notifications), OpenAI (only after the member agrees in the app, for optional AI helpers that read item photos, screenshots and the item name) and Google (Google sign-in).
 
 **Contact.** `[YOUR_NAME]`, `[YOUR_PHONE]`, `support@shareswap.app`. Available during review.
 
@@ -86,7 +88,8 @@ The plan unlocks **no digital content, no app features, no virtual goods and no 
 ## Before you submit
 
 - [ ] Demo account created with `demo:seed-reviewer` and the disposable account made by hand, both signed in once on a real iPhone (Payment Methods and Subscription screens opened: the card and plan must still be there afterwards).
-- [ ] Every `[PLACEHOLDER]` above filled in.
+- [ ] Every `[PLACEHOLDER]` above filled in, including a second Free account for the sandbox purchase.
+- [ ] The In-App Purchase subscription is attached to the app version in App Store Connect and shows "Ready to Submit" (docs/iap-setup.md).
 - [ ] The privacy policy URL (`https://shareswap.app/privacy`) and the support URL load without signing in.
 - [ ] The sign-in screen shows no "API environment" box (it only appears in development builds; see docs/app-store-readiness.md #8).
 - [ ] Re-read every claim above against the final build; this draft was written from the code, and the app was not run on a device.

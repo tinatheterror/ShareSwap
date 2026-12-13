@@ -217,3 +217,21 @@ test("GET /api/inbox says when the last message is a request event, so the app c
   const live = ((await listInbox(borrower)) as typeof archived).find((r) => r.requestId === typed)!;
   assert.equal(live.previewEventType, null);
 });
+
+test("GET /api/inbox: an event's type and details come from its metadata, and no internal code is ever its preview text", async () => {
+  const released = await newRequest({ status: "CANCELLED" });
+  const untyped = await newRequest({ status: "ACCEPTED" });
+  await db.insert(messages).values({
+    senderId: ownerId, receiverId: borrowerId, requestId: released, content: "✅ Deposit refunded.", messageType: "event",
+    metadata: { eventType: "deposit_released", depositMode: "refundable_charge", amount: 60, processingFeeRefunded: true, secret: "not sent" },
+  } as never);
+  // An event with no type whose text is an internal code (an older writer).
+  await db.insert(messages).values({ senderId: ownerId, receiverId: borrowerId, requestId: untyped, content: "request_expired", messageType: "event", metadata: {} } as never);
+  type Row = Thread & { preview: string; previewEventType: string | null; previewEventMeta: Record<string, unknown> | null };
+  const a = ((await listInbox(borrower, true)) as Row[]).find((r) => r.requestId === released)!;
+  assert.equal(a.previewEventType, "deposit_released");
+  assert.deepEqual(a.previewEventMeta, { depositMode: "refundable_charge", amount: 60, processingFeeRefunded: true });
+  const b = ((await listInbox(borrower)) as Row[]).find((r) => r.requestId === untyped)!;
+  assert.equal(b.previewEventType, "unknown");
+  assert.equal(b.preview, "New update on your request");
+});

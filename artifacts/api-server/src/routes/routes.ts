@@ -1057,6 +1057,19 @@ function requiredDepositProtectionEnd(endDate: Date | null): Date | null {
   return new Date(endOfDueDay.getTime() + (RETURN_PROCESSING_BUFFER_HOURS + CLAIM_REVIEW_BUFFER_HOURS) * 60 * 60 * 1000);
 }
 
+/** What an inbox row says when its last message is an event the app has no wording for, or one whose text is an internal code. */
+const INBOX_EVENT_FALLBACK = "New update on your request";
+/** An internal event code ("request_cancelled", "deposit_released") rather than words. */
+const isRawEventCode = (text: string | null | undefined) => !text || /^[a-z0-9]+(?:_[a-z0-9]+)+$/.test(text.trim());
+/** The few event details an inbox row needs to word the event like its chat stamp. */
+function inboxEventMeta(meta: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of ["mode", "depositMode", "amount", "processingFeeRefunded", "refundable", "requestedEndDate", "days"]) {
+    if (meta[key] !== undefined) out[key] = meta[key];
+  }
+  return out;
+}
+
 /** Chat stamp for a placed deposit. depositMode lets clients choose "Temporary hold placed" vs "Refundable deposit charged". */
 function depositConfirmedMessage(args: { senderId: number; receiverId: number; requestId: number; mode: string | null | undefined; amount: number | string | null | undefined }) {
   const refundable = args.mode === "refundable_charge";
@@ -5780,6 +5793,7 @@ Respond with ONLY the category name, nothing else.`
             isRead: messages.isRead,
             createdAt: messages.createdAt,
             messageType: messages.messageType,
+            metadata: messages.metadata,
             requestId: messages.requestId,
           })
           .from(messages)
@@ -5819,7 +5833,7 @@ Respond with ONLY the category name, nothing else.`
       : [];
 
     // Build per-request message map (covers all requests so we can use unread for archive decisions)
-    const reqMsgMap = new Map<number, { lastMsg: string; lastTime: Date; unread: number; lastSenderId: number; lastType: string | null }>();
+    const reqMsgMap = new Map<number, { lastMsg: string; lastTime: Date; unread: number; lastSenderId: number; lastType: string | null; lastMeta: Record<string, unknown> | null }>();
     for (const msg of allThreadMessages) {
       const rid = msg.requestId!;
       if (!reqMsgMap.has(rid)) {
@@ -5832,6 +5846,7 @@ Respond with ONLY the category name, nothing else.`
           unread,
           lastSenderId: msg.senderId,
           lastType: msg.messageType ?? null,
+          lastMeta: (msg.metadata as Record<string, unknown> | null) ?? null,
         });
       }
     }
@@ -5950,6 +5965,7 @@ Respond with ONLY the category name, nothing else.`
       let previewSentByMe: boolean | null;
       // The last message is a request event ("request_cancelled"): its text is a code the app words itself, so it says which event.
       let previewEventType: string | null = null;
+      let previewEventMeta: Record<string, unknown> | null = null;
 
       // The preview line always shows the most recent message inside the chat.
       if (msgTime && msgTime >= reqTime) {
@@ -5958,7 +5974,14 @@ Respond with ONLY the category name, nothing else.`
         previewType = "message";
         preview = msgData!.lastMsg;
         previewSentByMe = msgData!.lastSenderId === userId;
-        previewEventType = msgData!.lastType === "event" ? msgData!.lastMsg : null;
+        if (msgData!.lastType === "event") {
+          // The apps word an event like its chat stamp from its type; an event with no type is "unknown" (they show a generic line). The
+          // text itself is kept only when it is prose (a claim's own copy): a code such as "request_cancelled" is never a preview.
+          const meta = msgData!.lastMeta ?? {};
+          previewEventType = typeof meta.eventType === "string" && meta.eventType ? meta.eventType : "unknown";
+          previewEventMeta = inboxEventMeta(meta);
+          if (isRawEventCode(preview)) preview = INBOX_EVENT_FALLBACK;
+        }
       } else {
         // Notifications never appear inside the chat, so they never become the preview.
         lastActivityTime =
@@ -5984,6 +6007,7 @@ Respond with ONLY the category name, nothing else.`
         previewType,
         previewSentByMe,
         previewEventType,
+        previewEventMeta,
         unreadCount: threadUnreadCount(reqData.id),
         requestType: reqData.requestType,
         requestStatus: reqData.status,

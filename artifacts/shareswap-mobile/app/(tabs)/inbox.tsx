@@ -37,6 +37,7 @@ export interface InboxItem {
   previewType: "message" | "request";
   previewSentByMe: boolean | null;
   previewEventType?: string | null;
+  previewEventMeta?: Record<string, unknown> | null;
   unreadCount: number;
   requestType: string;
   requestStatus: string;

@@ -216,14 +216,14 @@ test("with a hold placed the cancel is one call, with no 409 and no penalty; a r
   assert.equal(await score(borrowerId), before, "the score never moves");
 });
 
-test("an owner can cancel a BORROW after acceptance through the API, with no penalty either", async () => {
+test("an owner can cancel a BORROW after the deposit through the API: refunded, and 5 trust points lost", async () => {
   const { id } = await newRequest(hold());
   const scoreBefore = await score(ownerId);
   const done = await owner.post(`/api/requests/${id}/cancel`, {});
   assert.equal(done.status, 200);
   assert.equal(((await done.json()) as any).outcome.deposit, "hold_released");
-  assert.deepEqual(await acts(ownerId, id), []);
-  assert.equal(await score(ownerId), scoreBefore);
+  assert.deepEqual((await acts(ownerId, id)).map((a: any) => [a.activityType, a.points]), [["cancel_after_deposit", -5]]);
+  assert.equal(await score(ownerId), scoreBefore! - 5);
 });
 
 test("withdrawing a PENDING request records itself too: free, no deposit, reason 'withdrawn'", async () => {
@@ -245,7 +245,7 @@ test("the cancel route writes the record over HTTP too", async () => {
   const row = await load(id);
   assert.deepEqual(
     [row.cancelledBy, row.cancelledFromStatus, row.cancelReason, row.cancelledWithPenalty, row.cancelDepositState],
-    [ownerId, "DEPOSIT_CONFIRMED", "item_unavailable", false, "authorized"],
+    [ownerId, "DEPOSIT_CONFIRMED", "item_unavailable", true, "authorized"],
   );
 });
 

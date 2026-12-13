@@ -631,7 +631,7 @@ test("a refund failure leaves everything unchanged too, and the retry goes throu
 
 // ── Owner cancel ──────────────────────────────────────────────────────────────
 
-test("an owner who cancels after the borrower's hold is not penalised and the borrower is made whole", async () => {
+test("an owner who cancels after the borrower's hold loses 5 trust points, is told, and the borrower is made whole and keeps their score", async () => {
   const owner = await newUser("owner", 120);
   const borrower = await newUser("borrower", 80);
   const { id } = await newRequest(owner, borrower, withHold({ platformFeeChargeId: "pi_platform_fee" }));
@@ -640,7 +640,7 @@ test("an owner who cancels after the borrower's hold is not penalised and the bo
   const result = await cancelBorrowRentRequest({ requestId: id, actorId: owner }, deps(stripe), NOW);
 
   assert.equal(result.status, 200, "no 409 for the owner either");
-  assert.equal((await score(owner)).s, 120, "the owner is not penalised");
+  assert.equal((await score(owner)).s, 115, "the owner loses 5");
   assert.equal((await score(borrower)).s, 80, "the borrower loses nothing");
   assert.deepEqual(stripe.calls.cancel.map((c) => c.id), ["pi_deposit_hold"]);
   assert.equal(stripe.calls.refunds.length, 1);
@@ -648,8 +648,78 @@ test("an owner who cancels after the borrower's hold is not penalised and the bo
   const toBorrower = (await notes(id)).filter((n) => n.userId === borrower);
   assert.match(toBorrower[0].message, /the owner cancelled the request/);
   assert.equal((await chat(id)).find((m) => (m.metadata as any)?.eventType === "request_cancelled")!.senderId, owner);
-  assert.deepEqual(await activities(owner, id), []);
+  const acts = await activities(owner, id);
+  assert.deepEqual(acts.map((a) => [a.activityType, a.points]), [["cancel_after_deposit", -5]]);
   assert.deepEqual(await activities(borrower, id), []);
+  const toOwner = (await notes(id)).filter((n) => n.userId === owner && n.type === "trust_score_changed");
+  assert.equal(toOwner.length, 1);
+  assert.equal(toOwner[0].title, "Trust score −5");
+  assert.equal(toOwner[0].message, "Trust score −5 for cancelling after the deposit was paid.");
+  assert.deepEqual((await notes(id)).filter((n) => n.userId === borrower && n.type === "trust_score_changed"), [], "the borrower is not told about the owner's penalty");
+  assert.equal((await load(id)).cancelledWithPenalty, true);
+});
+
+test("an owner who cancels a rental after the deposit was charged loses 5; cancelling again changes nothing", async () => {
+  const owner = await newUser("owner", 120);
+  const renter = await newUser("renter", 80);
+  const { id } = await newRequest(owner, renter, withHold({ requestType: "RENT", depositMode: "refundable_charge", depositStatus: "held", depositPaymentIntentId: "pi_refundable" }));
+  const stripe = fakeStripe();
+  stripe.intentStatus.set("pi_refundable", "succeeded");
+
+  assert.equal((await cancelBorrowRentRequest({ requestId: id, actorId: owner }, deps(stripe), NOW)).status, 200);
+  const again = await cancelBorrowRentRequest({ requestId: id, actorId: owner }, deps(stripe), NOW);
+  assert.equal(again.body.alreadyCancelled, true);
+  assert.equal((await score(owner)).s, 115, "once");
+  assert.equal((await activities(owner, id)).length, 1);
+  assert.equal((await notes(id)).filter((n) => n.type === "trust_score_changed").length, 1);
+});
+
+test("the owner's penalty stops at the floor: a score that cannot fall loses nothing and is told nothing", async () => {
+  const owner = await newUser("owner", 3);
+  const borrower = await newUser("borrower", 80);
+  const a = await newRequest(owner, borrower, withHold());
+  await cancelBorrowRentRequest({ requestId: a.id, actorId: owner }, deps(fakeStripe()), NOW);
+  const low = await score(owner);
+  assert.ok(low.s !== null && low.s >= 0 && low.s < 3, "clamped by the floor, never below it");
+  const floored = await newUser("floored", 0);
+  const b = await newRequest(floored, borrower, withHold());
+  const result = await cancelBorrowRentRequest({ requestId: b.id, actorId: floored }, deps(fakeStripe()), NOW);
+  assert.equal(result.status, 200);
+  assert.equal((await score(floored)).s, 0);
+  assert.deepEqual(await activities(floored, b.id), []);
+  assert.deepEqual((await notes(b.id)).filter((n) => n.type === "trust_score_changed"), []);
+});
+
+test("no penalty for an owner who cancels before the deposit is paid, or when the deposit is in person", async () => {
+  const owner = await newUser("owner", 120);
+  const borrower = await newUser("borrower", 80);
+  const unpaid = await newRequest(owner, borrower, { status: "ACCEPTED" });
+  const inPerson = await newRequest(owner, borrower, { status: "DEPOSIT_CONFIRMED", depositMethod: "in_person" });
+  const pending = await newRequest(owner, borrower, { status: "PENDING" });
+  for (const r of [unpaid, inPerson, pending]) {
+    const result = await cancelBorrowRentRequest({ requestId: r.id, actorId: owner }, deps(fakeStripe()), NOW);
+    assert.equal(result.status, 200);
+    assert.deepEqual(await activities(owner, r.id), []);
+    assert.deepEqual((await notes(r.id)).filter((n) => n.type === "trust_score_changed"), []);
+    assert.equal((await load(r.id)).cancelledWithPenalty, false);
+  }
+  assert.equal((await score(owner)).s, 120);
+});
+
+test("an owner who cancels after the deposit loses nothing when a block lies between them", async () => {
+  const owner = await newUser("owner", 120);
+  const borrower = await newUser("borrower", 80);
+  const { id } = await newRequest(owner, borrower, withHold());
+  await db.insert(userBlocks).values({ blockerId: borrower, blockedId: owner });
+  try {
+    const result = await cancelBorrowRentRequest({ requestId: id, actorId: owner }, deps(fakeStripe()), NOW);
+    assert.equal(result.status, 200);
+    assert.equal((await score(owner)).s, 120);
+    assert.deepEqual(await activities(owner, id), []);
+    assert.equal((await load(id)).cancelledWithPenalty, false);
+  } finally {
+    await db.delete(userBlocks).where(inArray(userBlocks.blockerId, [borrower]));
+  }
 });
 
 test("an owner can cancel an accepted request before any deposit, free", async () => {
@@ -661,7 +731,7 @@ test("an owner can cancel an accepted request before any deposit, free", async (
   assert.equal((result.body.outcome as any).processingFeeKept, null);
 });
 
-test("scores never move on a cancel, whatever the score and the deposit (the -5 penalty is gone)", async () => {
+test("a borrower's score never moves on a cancel, whatever the score and the deposit (only an owner's cancel after payment costs points)", async () => {
   const owner = await newUser("owner");
   for (const startScore of [0, 3, 52, 98]) {
     const borrower = await newUser("borrower", startScore);

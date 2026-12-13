@@ -43,7 +43,7 @@ import { ClaimResponseSheet } from "@/components/ClaimResponseSheet";
 import { CancelDialog } from "@/components/CancelDialog";
 import { CancelOutcomeBanner } from "@/components/CancelOutcomeBanner";
 import { useCancelRequest } from "@/hooks/useCancelRequest";
-import { cancelAction, cancelDialog, cancelToast, type CancelRole } from "@workspace/api-client-react/cancel-flow";
+import { cancelAction, cancelDialog, cancelToast, depositPlaced, type CancelRole } from "@workspace/api-client-react/cancel-flow";
 import { useModeration } from "@/components/ModerationActions";
 import { moderationErrorMessage } from "@/lib/moderation";
 import {
@@ -1994,11 +1994,11 @@ export default function ChatScreen() {
         </View>
       )}
 
-      {/* Every cancel asks first. A borrow or rental says what is refunded; there is no penalty. */}
+      {/* Every cancel asks first. A borrow or rental says what is refunded; an owner cancelling after the deposit was paid is told it lowers their trust score. */}
       <CancelDialog
         spec={
           request && legacyCancelRole
-            ? cancelDialog({ requestType: request.requestType ?? "", status: request.status, role: legacyCancelRole }, "mobile")
+            ? cancelDialog({ requestType: request.requestType ?? "", status: request.status, role: legacyCancelRole, depositPlaced: depositPlaced(request) }, "mobile")
             : null
         }
         pending={cancelFlow.pending}

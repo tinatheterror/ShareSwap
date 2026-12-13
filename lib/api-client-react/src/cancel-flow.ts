@@ -2,7 +2,8 @@
 //
 //   - Every cancel is a plain confirmation first ("Cancel this booking?"), drawn with the same modal on web and mobile instead of
 //     window.confirm / Alert.alert (which cannot label buttons, and do nothing at all for multi-button alerts on react-native-web).
-//     For a BORROW or RENT the modal says what is refunded; there is no penalty and nothing to acknowledge.
+//     For a BORROW or RENT the modal says what is refunded. There is no penalty for the borrower or renter; an OWNER who cancels after the
+//     deposit was paid is told, in the modal, that it lowers their trust score by 5 (nothing to acknowledge).
 //   - "Keep booking" closes the modal and nothing happens. "Cancel" sends the cancel; the server's reply says exactly what was refunded.
 
 export const KEEP_BOOKING = "Keep booking";
@@ -16,6 +17,17 @@ export interface CancelTarget {
   role: CancelRole;
   /** Either person has confirmed the handoff. A swap or gift can no longer be cancelled from then on. */
   handoffConfirmed?: boolean;
+  /** The deposit was authorized or paid in the app (see depositPlaced). Only an owner's cancel of it costs trust points. */
+  depositPlaced?: boolean;
+}
+
+/** The trust points an owner loses for cancelling a borrow or rental after its deposit was paid (the server applies it). */
+export const OWNER_CANCEL_PENALTY_POINTS = 5;
+export const OWNER_CANCEL_PENALTY_HINT = `Cancelling after the deposit is paid lowers your trust score by ${OWNER_CANCEL_PENALTY_POINTS}.`;
+
+/** A deposit authorized or paid in the app, from the request's own fields (an in-person deposit is never "placed"). */
+export function depositPlaced(request: { depositMethod?: string | null; depositStatus?: string | null }): boolean {
+  return request.depositMethod !== "in_person" && (request.depositStatus === "authorized" || request.depositStatus === "held");
 }
 
 /** BORROW and RENT cancels are decided by the server (what is refunded depends on who cancels). */
@@ -79,7 +91,9 @@ export function cancelDialog(target: CancelTarget, platform: CancelPlatform): Ca
       : status === "PENDING"
         ? "Nothing has been charged."
         : "Any deposit hold is released and everything you paid is refunded, except the processing fee if one was charged.";
-    return { title: owner ? "Cancel this request?" : "Cancel this booking?", message, ...keepBooking };
+    // Only an owner, and only once the deposit was paid, loses trust points: the line appears exactly then.
+    const penaltyHint = owner && target.depositPlaced === true ? { hint: OWNER_CANCEL_PENALTY_HINT } : {};
+    return { title: owner ? "Cancel this request?" : "Cancel this booking?", message, ...penaltyHint, ...keepBooking };
   }
 
   if (requestType === "GIFT" && role === "owner") {

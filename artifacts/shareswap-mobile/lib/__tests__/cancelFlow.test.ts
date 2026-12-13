@@ -3,6 +3,7 @@ import {
   cancelAction,
   cancelDialog,
   cancelToast,
+  depositPlaced,
   interpretCancelError,
   interpretCancelSuccess,
   isServerDecidedCancel,
@@ -172,5 +173,41 @@ describe("cancel flow: talking to the server", () => {
     expect(cancelToast({ alreadyCancelled: false, message: "Gift cancelled." })).toEqual({ title: "Gift cancelled." });
     expect(cancelToast({ alreadyCancelled: false, message: "Gift cancelled. Your item is available again." })).toEqual({ title: "Gift cancelled." });
     expect(cancelToast({ alreadyCancelled: true, message: "This request was already cancelled." })).toEqual({ title: "Already cancelled" });
+  });
+});
+
+describe("the owner's cancel dialog says it lowers their trust score, only when it applies", () => {
+  const HINT = "Cancelling after the deposit is paid lowers your trust score by 5.";
+  for (const platform of ["web", "mobile"] as const) {
+    for (const requestType of ["BORROW", "RENT"]) {
+      for (const status of ["ACCEPTED", "DEPOSIT_CONFIRMED"]) {
+        test(`${platform} ${requestType} ${status}: owner with the deposit paid sees it; owner before payment does not`, () => {
+          const paid = cancelDialog({ requestType, status, role: "owner", depositPlaced: true }, platform)!;
+          expect(paid.message).toBe("The borrower will get a full refund.");
+          expect(paid.hint).toBe(HINT);
+          expect(cancelDialog({ requestType, status, role: "owner", depositPlaced: false }, platform)!.hint).toBeUndefined();
+          expect(cancelDialog({ requestType, status, role: "owner" }, platform)!.hint).toBeUndefined();
+        });
+      }
+      test(`${platform} ${requestType}: a borrower or renter is never told it costs trust points`, () => {
+        const spec = cancelDialog({ requestType, status: "DEPOSIT_CONFIRMED", role: "requester", depositPlaced: true }, platform)!;
+        expect(spec.hint).toBeUndefined();
+        expect(JSON.stringify(spec)).not.toMatch(/trust score/i);
+      });
+    }
+    test(`${platform}: a swap or gift owner is never told it costs trust points`, () => {
+      for (const requestType of ["SWAP", "GIFT"]) {
+        const spec = cancelDialog({ requestType, status: "ACCEPTED", role: "owner", depositPlaced: true }, platform);
+        expect(JSON.stringify(spec)).not.toMatch(/trust score/i);
+      }
+    });
+  }
+
+  test("a deposit counts as placed once it is authorized or held in the app, never for an in-person deposit", () => {
+    expect(depositPlaced({ depositMethod: "in_app", depositStatus: "held" })).toBe(true);
+    expect(depositPlaced({ depositMethod: "in_app", depositStatus: "authorized" })).toBe(true);
+    expect(depositPlaced({ depositMethod: "in_app", depositStatus: null })).toBe(false);
+    expect(depositPlaced({ depositMethod: "in_app", depositStatus: "released" })).toBe(false);
+    expect(depositPlaced({ depositMethod: "in_person", depositStatus: "held" })).toBe(false);
   });
 });

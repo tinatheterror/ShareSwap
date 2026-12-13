@@ -149,7 +149,7 @@ test("the reason defaults to user_requested, and the deposit state is read from 
   assert.equal((await load(inPerson)).cancelledBy, owner);
 });
 
-test("a cancel over a placed deposit records the deposit state it was read from, and never a penalty", async () => {
+test("a cancel over a placed deposit records the deposit state it was read from, and a penalty only for the owner", async () => {
   const owner = await newUser("owner");
   const borrower = await newUser("borrower");
   const hold = await newRequest(owner, borrower, withHold());
@@ -166,7 +166,7 @@ test("a cancel over a placed deposit records the deposit state it was read from,
   });
   assert.deepEqual(record(await load(refundable)), {
     ...emptyRecord, cancelledAt: NOW.toISOString(), cancelledBy: owner, cancelledFromStatus: "DEPOSIT_CONFIRMED",
-    cancelReason: "user_requested", cancelledWithPenalty: false, cancelDepositState: "charged",
+    cancelReason: "user_requested", cancelledWithPenalty: true, cancelDepositState: "charged",
   });
 });
 

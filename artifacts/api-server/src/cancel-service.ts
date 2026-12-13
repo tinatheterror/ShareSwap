@@ -13,15 +13,18 @@ import {
   REQUEST_ALREADY_CANCELLED_MESSAGE,
   type CancelDepositState,
 } from "./cancel-copy";
-import { classifyDepositState } from "./deposit-state";
+import { classifyDepositState, depositWasPlaced } from "./deposit-state";
+import { applyCancellationAfterDepositPenalty } from "./trust-score-service";
 import { buildRefundLedgerRows, insertRefundLedger, refundUpfrontCharges, type UpfrontRefund } from "./request-refunds";
 import { usersAreBlocked } from "./content-visibility";
 import { releaseHold } from "./sharecoin-funds";
 
 // Cancelling a BORROW or RENT request (POST /api/requests/:id/cancel).
 //
-//   - Cancelling is free: no trust-score penalty, no acknowledgement step. (Members who cancel after acceptance
-//     three or more times in 30 days are flagged for admins; see cancellation-flags.ts. Nothing happens automatically.)
+//   - Cancelling is free for the borrower or renter: no trust-score penalty. An OWNER who cancels after the deposit was authorized or paid
+//     loses CANCEL_PENALTY_POINTS trust points (the owner's cancel dialog says so first; no acknowledgement step). No penalty for a block
+//     cancel, a cancel before payment, or an in-person deposit. (Members who cancel after acceptance three or more times in 30 days are
+//     flagged for admins; see cancellation-flags.ts. Nothing happens automatically.)
 //   - What is refunded depends on who cancelled (the processing fee is the one thing that can stay):
 //       the requester (borrower / renter) cancels   -> everything except the processing fee: the platform fee, the
 //                                                      rental payment (rental only; its fee stays), a held deposit
@@ -46,6 +49,9 @@ export function requestCancelledNotice(requestType: string | null | undefined, i
   if (requestType === "RENT") return `"${itemName}" rental request cancelled`;
   return `"${itemName}" — ${cancelledByLabel.toLowerCase()} cancelled the request.`;
 }
+
+/** The trust points an owner loses for cancelling a borrow or rental after its deposit was paid. */
+export const CANCEL_PENALTY_POINTS = 5;
 
 export const CANCEL_REASONS = ["user_requested", "changed_plans", "item_unavailable", "other"] as const;
 export type CancelReason = (typeof CANCEL_REASONS)[number];
@@ -185,6 +191,8 @@ export async function cancelBorrowRentRequest(
   // borrow or a rental forfeits the processing fee (Stripe keeps its cost of the charge either way).
   const blocked = await usersAreBlocked(item.ownerId!, request.requesterId!);
   const keepProcessingFee = isRequester && !blocked;
+  // Only the owner, only once the deposit was paid, and never when a block forced the cancel.
+  const penalty = isOwner && !blocked && depositWasPlaced(depositState);
 
   // ── Stripe first. Fees, then the deposit: if the last step fails the deposit is still in place. ──
   let upfront: UpfrontRefund[];
@@ -223,6 +231,7 @@ export async function cancelBorrowRentRequest(
   const depositFeeRefunded = releases.some((r) => (r.refundedFeeCents ?? 0) > 0);
 
   let finalized: boolean;
+  let penaltyPoints = 0;
   try {
     finalized = await db.transaction(async (tx) => {
       const [updated] = await tx
@@ -242,8 +251,8 @@ export async function cancelBorrowRentRequest(
           cancelledBy: actorId,
           cancelledFromStatus: request.status,
           cancelReason: blocked ? BLOCKED_CANCEL_REASON : reason,
-          // The record keeps its old penalty column, always false now (older rows may say true).
-          cancelledWithPenalty: false,
+          // True when the owner lost trust points for this cancel (older rows may say true for either side).
+          cancelledWithPenalty: penalty,
           cancelDepositState: depositState,
         })
         .where(
@@ -312,6 +321,22 @@ export async function cancelBorrowRentRequest(
         requestId,
         isRead: false,
       });
+
+      if (penalty) {
+        const result = await applyCancellationAfterDepositPenalty(actorId, requestId, item.id, tx);
+        penaltyPoints = result.pointsDeducted;
+        if (penaltyPoints > 0) {
+          await tx.insert(notifications).values({
+            userId: actorId,
+            type: "trust_score_changed",
+            title: `Trust score −${penaltyPoints}`,
+            message: `Trust score −${penaltyPoints} for cancelling after the deposit was paid.`,
+            itemId: item.id,
+            requestId,
+            isRead: false,
+          });
+        }
+      }
 
       return true;
     });

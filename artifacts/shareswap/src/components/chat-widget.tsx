@@ -6,7 +6,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useWebSocket } from "@/hooks/use-websocket";
 import { queryClient } from "@/lib/queryClient";
-import { cancelAction, cancelDialog, cancelToast, type CancelRole } from "@workspace/api-client-react/cancel-flow";
+import { cancelAction, cancelDialog, cancelToast, depositPlaced, type CancelRole } from "@workspace/api-client-react/cancel-flow";
 import { useCancelRequest } from "@/hooks/use-cancel-request";
 import { CancelDialog } from "@/components/cancel-dialog";
 import { apiRequest } from "@/lib/queryClient";
@@ -428,7 +428,7 @@ export function ChatWidget() {
     null,
   );
 
-  // Cancel request state: every cancel asks first (a borrow or rental says what is refunded; there is no penalty).
+  // Cancel request state: every cancel asks first (a borrow or rental says what is refunded; an owner cancelling after the deposit was paid is told it lowers their trust score).
   const [cancelConfirmRequest, setCancelConfirmRequest] = useState<{ request: ItemRequest; role: CancelRole } | null>(null);
 
   // Counter-proposal state (for inline chat actions)
@@ -3043,9 +3043,9 @@ export function ChatWidget() {
         </DialogContent>
       </Dialog>
 
-      {/* Every cancel asks first. A borrow or rental says what is refunded; there is no penalty. */}
+      {/* Every cancel asks first. A borrow or rental says what is refunded; an owner cancelling after the deposit was paid is told it lowers their trust score. */}
       <CancelDialog
-        spec={cancelConfirmRequest ? cancelDialog({ requestType: cancelConfirmRequest.request.requestType, status: cancelConfirmRequest.request.status, role: cancelConfirmRequest.role }, "web") : null}
+        spec={cancelConfirmRequest ? cancelDialog({ requestType: cancelConfirmRequest.request.requestType, status: cancelConfirmRequest.request.status, role: cancelConfirmRequest.role, depositPlaced: depositPlaced(cancelConfirmRequest.request) }, "web") : null}
         pending={cancelFlow.pending}
         onConfirm={() => {
           if (!cancelConfirmRequest) return;

@@ -20,7 +20,7 @@ describe("user-facing payment errors", () => {
     [{ code: "incorrect_cvc" }, /security code/],
     [{ code: "invalid_number" }, /card number/],
     [{ requiresAction: true }, /authentication/],
-    [{ code: "authentication_required" }, /authentication/],
+    [{ code: "authentication_required" }, /^Your bank needs extra verification for this card\. Try a different card\.$/],
     [{ selectionState: "payment_pending" }, /still pending/],
     [{ status: 401 }, /sign in again/],
     [new Error("No payment method on file. Please add a card in Settings."), /No payment card is saved/],

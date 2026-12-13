@@ -188,6 +188,7 @@ export function TrustDepositModal({
   const confirmRefundableMutation = useMutation({
     mutationFn: async (endpoint: string) => {
       setIsProcessing(true);
+      setCardVerificationNeeded(false);
       return (await apiRequest("POST", endpoint, { ...ackBody })).json();
     },
     onSuccess: (data) => {
@@ -200,6 +201,11 @@ export function TrustDepositModal({
       setIsProcessing(false);
       if (error?.status === 402 && error?.requiresAction && error?.clientSecret) {
         setAuthenticationClientSecret(error.clientSecret);
+        return;
+      }
+      if (error?.code === CARD_VERIFICATION_REQUIRED_CODE || error?.code === "authentication_required") {
+        // The bank wants the cardholder, which an off-session charge cannot show: the borrower is sent to card settings to use another card.
+        setCardVerificationNeeded(true);
         return;
       }
       toast({ title: "Refundable payment failed", description: paymentErrorMessage(error), variant: "destructive" });

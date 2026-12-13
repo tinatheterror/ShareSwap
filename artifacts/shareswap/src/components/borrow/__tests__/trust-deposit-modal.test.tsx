@@ -74,6 +74,22 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
     expect(screen.queryByText("Confirm refundable deposit")).toBeNull();
   });
 
+  it("a bank that insists on verification shows the extra-verification message with a link to card settings, and another card can be used", async () => {
+    const verification = Object.assign(new Error("verify"), { status: 402, code: "CARD_VERIFICATION_REQUIRED" });
+    mocks.apiRequest
+      .mockRejectedValueOnce(consentError(2.75)).mockRejectedValueOnce(verification)
+      .mockRejectedValueOnce(consentError(2.75)).mockResolvedValueOnce(ok({ selectionState: "confirmed", nextStep: "await_handoff" }));
+    renderModal({ startDate: "2026-12-03", endDate: "2026-12-08" });
+    fireEvent.click(screen.getByTestId("button-authorize-deposit"));
+    const note = await screen.findByTestId("text-card-verification-needed");
+    expect(note).toHaveTextContent("Your bank needs extra verification for this card. Try a different card.");
+    expect(screen.getByTestId("link-card-settings")).toHaveAttribute("href", "/settings");
+    expect(mocks.toast).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("button-authorize-deposit"));
+    expect(await screen.findByTestId("row-processing-fee-charged")).toHaveTextContent("$2.75");
+    expect(screen.queryByTestId("text-card-verification-needed")).toBeNull();
+  });
+
   it("a borrower whose fee is waived is charged the deposit alone, with no second sheet", async () => {
     mocks.apiRequest.mockRejectedValueOnce(consentError(0)).mockResolvedValueOnce(ok({ selectionState: "confirmed", nextStep: "await_handoff" }));
     renderModal({ startDate: "2026-12-03", endDate: "2026-12-08" });

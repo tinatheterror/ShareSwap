@@ -102,6 +102,20 @@ test("a card that needs authentication keeps the borrower on the one sheet with 
   expect(json(tree)).not.toContain("Confirm refundable deposit");
 });
 
+test("a bank that insists on verification is a clear card error, and the borrower can pay again with another card", async () => {
+  const verification = Object.assign(new Error("verify"), { status: 402, code: "CARD_VERIFICATION_REQUIRED", error: "Your bank needs extra verification for this card. Try a different card." });
+  jest.mocked(apiPost)
+    .mockRejectedValueOnce(consentError(2.75)).mockRejectedValueOnce(verification) // first try: consent, then the refused charge
+    .mockRejectedValueOnce(consentError(2.75)).mockResolvedValueOnce({ selectionState: "confirmed" } as never); // second try, another card
+  const tree = renderSheet({ startDate: "2026-12-03", endDate: "2026-12-08" });
+  await press(tree, hasText("Place "));
+  expect(json(tree)).toContain("Your bank needs extra verification for this card. Try a different card.");
+  expect(json(tree)).not.toContain("Refundable deposit charged");
+  await press(tree, hasText("Place "));
+  expect(json(tree)).toContain("Refundable deposit charged");
+  expect(json(tree)).not.toContain("extra verification");
+});
+
 test("fallback: a 3-day borrow shown as a hold whose card cannot hold it gets its own confirmation, not a silent charge", async () => {
   jest.mocked(apiPost).mockRejectedValueOnce(consentError(2.75)).mockResolvedValueOnce({ selectionState: "confirmed" } as never);
   const tree = renderSheet({ startDate: "2026-12-01", endDate: "2026-12-03" });

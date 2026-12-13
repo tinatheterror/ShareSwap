@@ -1403,6 +1403,11 @@ export async function createRentalPaymentHold({
   };
 }
 
+/** A card failure on the refundable deposit charge, for the server log (no card details). */
+function req_log_card_failure(requestId: number, userId: number, error: any) {
+  console.warn("refundable deposit charge refused by the card", { requestId, userId, code: error?.code ?? error?.raw?.code, declineCode: error?.decline_code ?? error?.raw?.decline_code });
+}
+
 /**
  * This is deliberately separate from hold creation: callers reach it only
  * after displaying refundableConsentBody.consentMessage and collecting an
@@ -1467,7 +1472,13 @@ export async function confirmRefundableDeposit({
     const feeCents = Math.round((borrowFee?.amount ?? rentalPricing?.processingFeeCharged ?? 0) * 100);
     const depositCents = Math.round(pricing.depositAmount * 100);
     const chargeCents = depositCents + rentalCents + feeCents;
-    const intent = await stripeClient.paymentIntents.create({
+    // The idempotency key names the card and the attempt: Stripe replays the first answer for a key, so a key that did not change would hand a
+    // borrower who failed with one card the same failure when they try another (or the same card again after a decline). Every card failure
+    // below moves the attempt on, and a retry of the SAME attempt (a timeout, a double tap) still finds the same payment.
+    const depositAttempt = request.depositHoldAttemptNum || 0;
+    let intent: any;
+    try {
+      intent = await stripeClient.paymentIntents.create({
       amount: chargeCents, currency: chargeCurrency,
       customer: payer.customerId, payment_method: payer.paymentMethodId, confirm: true, off_session: true,
       metadata: {
@@ -1481,7 +1492,21 @@ export async function confirmRefundableDeposit({
         processingFee: String(borrowFee ? borrowFee.amount : (rentalPricing?.processingFeeCharged ?? 0)),
       },
       description: depositCopy.stripeRefundableChargeDescription(requestId),
-    }, { idempotencyKey: `refundable-deposit-${requestId}-${chargeCents}` });
+    }, { idempotencyKey: `refundable-deposit-${requestId}-${chargeCents}-${payer.paymentMethodId}-${depositAttempt}` });
+    } catch (error: any) {
+      // A card the bank or the issuer refuses is the borrower's to fix, not a server fault: answer 402 with the card error, and leave the request
+      // exactly as it was (still ACCEPTED, nothing recorded) so they can pay with another card. Anything else is still an error.
+      const cardError = isCardVerificationRequired(error) || error?.type === "StripeCardError" || error?.raw?.type === "card_error";
+      if (!cardError) throw error;
+      await tx.update(itemRequests).set({ depositHoldAttemptNum: depositAttempt + 1 }).where(eq(itemRequests.id, requestId));
+      req_log_card_failure(requestId, userId, error);
+      return {
+        status: 402,
+        body: isCardVerificationRequired(error)
+          ? { code: CARD_VERIFICATION_REQUIRED_CODE, error: CARD_VERIFICATION_MESSAGE, depositMode: "refundable_charge" }
+          : { ...publicPaymentFailure(error), depositMode: "refundable_charge" },
+      };
+    }
     if (intent.status !== "succeeded") {
       return {
         status: 402,

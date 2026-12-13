@@ -7,7 +7,9 @@ const messages: Record<string, string> = {
   incorrect_number: "Please check your card number and try again.",
   invalid_number: "Please check your card number and try again.",
   CARD_VERIFICATION_REQUIRED: "Your bank needs extra verification for this card. Try a different card.",
-  authentication_required: "Your card needs additional authentication. Authenticate or update your card in Payment Settings, then try again.",
+  authentication_required: "Your bank needs extra verification for this card. Try a different card.",
+  // The cardholder can still authenticate on screen (a payment the app can finish with the bank's challenge).
+  requires_action: "Your card needs additional authentication. Authenticate or update your card in Payment Settings, then try again.",
 };
 
 export const PAYMENT_ERROR_FALLBACK =
@@ -20,7 +22,7 @@ export function paymentErrorMessage(error: unknown): string {
     requiresAction?: boolean; selectionState?: string; type?: string;
   };
   if (failure.status === 401) return "Please sign in again before continuing with your payment.";
-  if (failure.requiresAction) return messages.authentication_required;
+  if (failure.requiresAction) return messages.requires_action;
   if (failure.selectionState === "payment_pending") {
     return "Your payment is still pending. Check Payment Settings before trying again.";
   }

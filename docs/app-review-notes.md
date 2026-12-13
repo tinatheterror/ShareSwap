@@ -2,11 +2,11 @@
 
 For the **App Review Information > Notes** field in App Store Connect (and the equivalent "App access" and policy notes in Play Console). Everything between the two `---` lines under "Paste into App Store Connect" is written to Apple's reviewer; the sections around it are for you. Fill every `[PLACEHOLDER]` before submitting, and delete the bracketed instructions.
 
-Prices are in Canadian dollars at checkout (the app shows `$4.99/mo` and `$9.99/mo`).
+Prices are in Canadian dollars at checkout (the app shows `$4.99/mo`).
 
 ## Decisions and risks to read first (not for Apple)
 
-1. **Subscriptions through Stripe, not In-App Purchase.** Decided (go-live checklist #6). The argument is that Member and Pro only change limits and fees on **physical services consumed outside the app** (guideline 3.1.3(e)). The risk: a reviewer may read "Unlimited borrows" as an in-app feature unlocked by a subscription, which guideline 3.1.1 sends through In-App Purchase. The notes below say plainly what the plans do and do not unlock so the reviewer can judge it. If Apple rejects it, the fallbacks are in docs/app-store-readiness.md blocker #6 (IAP, or web-only purchase with no in-app path).
+1. **Subscriptions through Stripe, not In-App Purchase.** Decided (go-live checklist #6). The argument is that Member only changes the borrow limit on **physical items exchanged outside the app** (guideline 3.1.3(e)). The risk: a reviewer may read "Unlimited borrows" as an in-app feature unlocked by a subscription, which guideline 3.1.1 sends through In-App Purchase. The notes below say plainly what the plans do and do not unlock so the reviewer can judge it. If Apple rejects it, the fallbacks are in docs/app-store-readiness.md blocker #6 (IAP, or web-only purchase with no in-app path).
 2. **The test card works only against Stripe test mode.** Stripe's test card numbers (4242 4242 4242 4242) are refused by live keys. Decided: option (b), a demo account that already has a saved card and the Member plan, so nothing needs to be paid for. The notes below say real payment is not needed. (If you later prefer a separate review environment on Stripe test mode, or a real card with a small limit, the "Payments" paragraph must change.)
 3. **The demo account is made by a script, but it needs real Stripe objects.** The app re-checks the stored card and plan against Stripe: a card whose customer Stripe does not know is cleared the first time Settings > Payment Methods opens, and a Member plan with no live Member subscription is corrected to Free the first time the Subscription screen opens. So a database-only account would lose both within seconds of the reviewer's first tap. See "Create the demo account" below: you make the Stripe customer, card and a $0 Member subscription by hand, and the script links them after checking them. What it does and does not give the account:
    - Verified badge: an approved verification row marked `DEMO_ACCOUNT` with no Persona inquiry id (so `persona:reset-sandbox` never touches it). No ID was checked; the notes tell Apple it is a demo account.
@@ -54,13 +54,12 @@ Tested against a local database (create, rerun, no duplicates) and with fake Str
 
 **Payments.** Rentals and deposits are paid to other members for physical items and are processed by Stripe; they are not digital goods. You do not need to pay for anything to review the app: the demo account already has a saved card (`[CARD_BRAND_AND_LAST4: as shown in Settings > Payment Methods]`) and the Member plan, which is on a $0 review subscription. Please do not replace or remove the saved card.
 
-**Subscriptions (Profile tab > your plan card > Subscription screen).** The Member plan ($4.99/month) and Pro plan ($9.99/month) are billed through Stripe, not In-App Purchase, because they only change limits and fees on **physical services used outside the app**:
+**Subscriptions (Profile tab > your plan card > Subscription screen).** The Member plan ($4.99/month) is billed through Stripe, not In-App Purchase, because it only changes a limit on **physical items exchanged outside the app**:
 
-- Free: 3 borrows per month, a 5% service fee on rentals.
+- Free: 3 borrows per month. No rental service fee until June 2027 (the app shows this on the Free card).
 - Member: unlimited borrows.
-- Pro: unlimited borrows, a 4% rental service fee instead of 5%, and the $1.50 courier fee waived for 5 deliveries a month.
 
-The plans unlock **no digital content, no app features, no virtual goods and no content or media**. Every screen and feature of the app is available on the Free plan; the plans change only the borrow limit and the fees above. The "ShareCoins" shown in the app are loyalty points with no cash value that cannot be bought; they are not sold in the app.
+The plan unlocks **no digital content, no app features, no virtual goods and no content or media**. Every screen and feature of the app is available on the Free plan; Member changes only the borrow limit. The "ShareCoins" shown in the app are loyalty points with no cash value that cannot be bought; they are not sold in the app.
 
 **Deleting an account (guideline 5.1.1(v)).** Sign in with the disposable account, then Settings > Delete Account. The app shows what will happen, and the account is deleted after a 14-day grace period during which it can be cancelled from the banner on Home and Settings. To skip the wait, choose "Delete now" on the confirmation screen; the account is deleted immediately, signed out, and cannot sign in again. Accounts created with Sign in with Apple also have the Apple sign-in grant revoked. Deletion is refused while the person has an open booking, an open claim or a wallet balance of $10 or more, and the app says which; the disposable account has none of these. The same flow is on the web at https://shareswap.app/delete-account.
 
@@ -78,7 +77,7 @@ The plans unlock **no digital content, no app features, no virtual goods and no 
 
 **Permissions.** Camera and photo library: to photograph items for listings and to record an item's condition at return. Notifications: asked after sign-in, with an explanation screen first. The app does not ask for location, contacts, microphone or tracking permission, and does not track users across other companies' apps or websites.
 
-**Third parties that receive data:** Stripe (payments and payouts), Persona (identity verification), Resend (email), Expo and Apple (push notifications), Uber Direct (courier deliveries; name, address and phone number of a delivery), OpenAI (only after the member agrees in the app, for optional AI helpers that read item photos, screenshots and the item name) and Google (Google sign-in).
+**Third parties that receive data:** Stripe (payments and payouts), Persona (identity verification), Resend (email), Expo and Apple (push notifications), OpenAI (only after the member agrees in the app, for optional AI helpers that read item photos, screenshots and the item name) and Google (Google sign-in).
 
 **Contact.** `[YOUR_NAME]`, `[YOUR_PHONE]`, `support@shareswap.app`. Available during review.
 

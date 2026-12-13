@@ -227,6 +227,7 @@ import { rentalPlatformFeeRate } from "../platform-fee";
 import { courierBlocked, COURIER_AVAILABLE } from "../courier-availability";
 import { proPlanBlocked, freePlanRentalFeeNote, PRO_PLAN_AVAILABLE } from "../plan-availability";
 import { DEPOSIT_OPEN_EVERY_MS, sendDepositOpenNotifications } from "../deposit-open-reminders";
+import { DEPOSIT_PAYMENT_REMINDER_EVERY_MS, sendDepositPaymentReminders } from "../deposit-payment-reminders";
 import { holdClaimDeadline, holdClaimDeadlinePassedMessage, releasedHoldNoClaimMessage, holdClaimState, ownerEscalationMessage, ownerStageMessage } from "../hold-claim-deadline";
 import { ensureNonReturnTerms, needsNonReturnTerms } from "../non-return-terms";
 import { CARD_VERIFICATION_MESSAGE, CARD_VERIFICATION_REQUIRED_CODE, isCardVerificationRequired } from "../card-verification";
@@ -11711,6 +11712,19 @@ Respond with ONLY the category name, nothing else.`
       });
       void runDepositOpenNotifications();
       backgroundJobs.setInterval(() => void runDepositOpenNotifications(), DEPOSIT_OPEN_EVERY_MS);
+
+      // Reminds a borrower or renter to pay the deposit 24 hours and 6 hours before an unpaid accepted request is cancelled (48 hours after acceptance).
+      const runDepositPaymentReminders = guardedJob({
+        name: "deposit-payment-reminders",
+        envMode: "live",
+        supportsDryRun: false,
+        run: async () => {
+          const sent = await sendDepositPaymentReminders(currentTime());
+          return `reminded=${sent}`;
+        },
+      });
+      void runDepositPaymentReminders();
+      backgroundJobs.setInterval(() => void runDepositPaymentReminders(), DEPOSIT_PAYMENT_REMINDER_EVERY_MS);
 
       // Daily: members whose saved card expires within 30 days are told, and members whose card has expired lose the Verified badge and are
       // told (card-expiry-service.ts). The card is refreshed from Stripe first. A dry-run switch only counts; "off" skips the tick.

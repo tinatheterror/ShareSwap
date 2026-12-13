@@ -133,9 +133,13 @@ describe("the Subscription screen in the iOS and Android apps", () => {
     expect(mockOpenURL).not.toHaveBeenCalled();
   });
 
-  test("on Android a web subscriber still has Stripe's portal", async () => {
+  test("on Android a web subscriber also gets words only: no Stripe button, no link", async () => {
     const tree = await mount(MEMBER("stripe"), "android");
-    expect(pressables(tree, "Manage billing").length).toBeGreaterThan(0);
+    expect(textOf(tree.root)).toContain("You subscribed on the web. Manage your plan at shareswap.app.");
+    expect(textOf(tree.root)).not.toContain("Manage billing");
+    expect(pressables(tree, "shareswap.app")).toHaveLength(0);
+    expect(mockOpenURL).not.toHaveBeenCalled();
+    expect(mockApiPost).not.toHaveBeenCalledWith("/api/subscription/portal", expect.anything());
   });
 
   test("a cancelled store plan says it ends rather than renews", async () => {

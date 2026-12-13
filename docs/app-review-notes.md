@@ -6,7 +6,7 @@ Prices are in Canadian dollars at checkout (the app shows `$4.99/mo`).
 
 ## Decisions and risks to read first (not for Apple)
 
-1. **Subscriptions through Stripe, not In-App Purchase.** Decided (go-live checklist #6). The argument is that Member only changes the borrow limit on **physical items exchanged outside the app** (guideline 3.1.3(e)). The risk: a reviewer may read "Unlimited borrows" as an in-app feature unlocked by a subscription, which guideline 3.1.1 sends through In-App Purchase. The notes below say plainly what the plans do and do not unlock so the reviewer can judge it. If Apple rejects it, the fallbacks are in docs/app-store-readiness.md blocker #6 (IAP, or web-only purchase with no in-app path).
+1. **Member is bought with In-App Purchase in the iPhone and Android apps; Stripe is for the web only.** Decided 2026-12-13 (replaces the earlier "Stripe, not IAP" decision, go-live checklist #6). The app sells one auto-renewing monthly subscription through the App Store / Google Play (RevenueCat), CA$4.99, with the renewal terms, Restore purchases, Terms and Privacy on the screen. A member who bought on the web keeps that plan: on iPhone and Android the screen says so in words only, with no button or link to manage or buy outside the store. Launch is Canada only. Set-up steps: docs/iap-setup.md.
 2. **The test card works only against Stripe test mode.** Stripe's test card numbers (4242 4242 4242 4242) are refused by live keys. Decided: option (b), a demo account that already has a saved card and the Member plan, so nothing needs to be paid for. The notes below say real payment is not needed. (If you later prefer a separate review environment on Stripe test mode, or a real card with a small limit, the "Payments" paragraph must change.)
 3. **The demo account is made by a script, but it needs real Stripe objects.** The app re-checks the stored card and plan against Stripe: a card whose customer Stripe does not know is cleared the first time Settings > Payment Methods opens, and a Member plan with no live Member subscription is corrected to Free the first time the Subscription screen opens. So a database-only account would lose both within seconds of the reviewer's first tap. See "Create the demo account" below: you make the Stripe customer, card and a $0 Member subscription by hand, and the script links them after checking them. What it does and does not give the account:
    - Verified badge: an approved verification row marked `DEMO_ACCOUNT` with no Persona inquiry id (so `persona:reset-sandbox` never touches it). No ID was checked; the notes tell Apple it is a demo account.
@@ -44,7 +44,7 @@ Tested against a local database (create, rerun, no duplicates) and with fake Str
 
 ---
 
-**About ShareSwap.** ShareSwap is a community marketplace where neighbours borrow, rent, swap and give away physical items (tools, camping gear, books, kitchen equipment). It is offered in Canada and the United States. Every transaction ends with a physical item handed from one person to another.
+**About ShareSwap.** ShareSwap is a community marketplace where neighbours borrow, rent, swap and give away physical items (tools, camping gear, books, kitchen equipment). It is offered in Canada only at launch. Every transaction ends with a physical item handed from one person to another.
 
 **Test accounts.** Sign in with email and password on the first screen.
 

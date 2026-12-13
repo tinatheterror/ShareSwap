@@ -17,13 +17,14 @@ describe("manageAction", () => {
     expect(manageAction("google", "android")).toEqual({ kind: "store", label: "Manage in Google Play", url: GOOGLE_MANAGE_URL });
     expect(manageAction("apple", "android").kind).toBe("store");
   });
-  it("a web plan on iOS is words only: no button, no link", () => {
-    const action = manageAction("stripe", "ios");
-    expect(action).toEqual({ kind: "text", text: "You subscribed on the web. Manage your plan at shareswap.app." });
-    expect(JSON.stringify(action)).not.toMatch(/https?:/);
+  it("a web plan on iOS or Android is words only: no button, no link", () => {
+    for (const os of ["ios", "android"]) {
+      const action = manageAction("stripe", os);
+      expect(action).toEqual({ kind: "text", text: "You subscribed on the web. Manage your plan at shareswap.app." });
+      expect(JSON.stringify(action)).not.toMatch(/https?:/);
+    }
   });
-  it("a web plan elsewhere opens Stripe's portal", () => {
-    expect(manageAction("stripe", "android")).toEqual({ kind: "portal", label: "Manage billing" });
+  it("only the web build opens Stripe's portal", () => {
     expect(manageAction("stripe", "web")).toEqual({ kind: "portal", label: "Manage billing" });
   });
   it("Free has nothing to manage", () => {

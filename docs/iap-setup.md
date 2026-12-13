@@ -21,7 +21,8 @@ Use these names everywhere so the code and the dashboards agree:
 1. **Agreements, Tax and Banking:** accept the **Paid Apps Agreement**, add the bank account and tax forms for ShareSwap Marketplace Inc. Subscriptions cannot be tested for real, or sold, until this is Active.
 2. **Subscriptions > Create a subscription group** named `ShareSwap Member`. Add the group's localization (display name "ShareSwap Member").
 3. **Create the subscription** in that group: reference name `Member monthly`, product id `shareswap_member_monthly`, duration **1 month**.
-4. **Price:** base territory **Canada**, **CA$4.99**. Apple converts it to the other storefronts. **The US storefront bills in USD**, so "CA$4.99 everywhere" is not possible there: decide the US price (Apple converts at its own rate; set it by hand if you want a particular USD number). Check each territory you sell in; remove the ones you do not want.
+4. **Price:** base territory **Canada**, **CA$4.99**. Launch is **Canada only**, so no other price is needed.
+4a. **App Availability: set the app to Canada only** (App Information / Pricing and Availability > App Availability). Also check the subscription's own availability lists Canada only. If US is added later, set a USD price first (the US storefront bills in USD).
 5. **Localization** of the subscription (name "Member", description "Unlimited borrows"), and the **review screenshot** (a screenshot of the Subscription screen on a device) plus review notes for the product.
 6. **App Information > Subscription pricing / Terms of Use:** the app links Terms of Use (`https://shareswap.app/terms`) and Privacy Policy on the screen. Put the Privacy Policy URL in App Information too. Using the standard Apple EULA is fine; if you use the custom Terms, add them in the EULA field.
 7. **Attach the subscription to the app version** you submit (App Store tab > the version > In-App Purchases and Subscriptions > add). Apple reviews the first subscription together with a build.
@@ -34,7 +35,8 @@ Use these names everywhere so the code and the dashboards agree:
 
 1. **Payments profile / merchant account** linked to the developer account (Setup > Payments profile), with the tax information.
 2. **Upload a build with billing to a testing track.** The Play Billing library comes with `react-native-purchases`. Play usually only lets you create subscriptions once an app bundle containing the billing permission has been uploaded (internal testing is enough: `eas submit` uses the `internal` track already).
-3. **Monetize > Products > Subscriptions > Create subscription:** product id `shareswap_member_monthly`, name "ShareSwap Member". Add a **base plan**: auto-renewing, billing period **monthly**, price **CAD 4.99**; set the other countries' prices (US is USD, same note as Apple). **Activate** the base plan.
+3. **Monetize > Products > Subscriptions > Create subscription:** product id `shareswap_member_monthly`, name "ShareSwap Member". Add a **base plan**: auto-renewing, billing period **monthly**, price **CAD 4.99**; keep it available in **Canada only** (no other country prices). **Activate** the base plan.
+3a. **Release the app in Canada only:** Production (or the testing track) > Countries / regions > select **Canada** only. Add the US later, with a USD price, when launch widens.
 4. **Service account for RevenueCat** (so RevenueCat can read purchases): in Google Cloud create a service account in the project linked to Play, enable the **Google Play Android Developer API** and the **Cloud Pub/Sub API**, create a JSON key. In Play Console > Users and permissions invite the service account's email with **View financial data** and **Manage orders and subscriptions**. (It can take hours to take effect.) Keep the JSON for step 3.5.
 5. **Real-time developer notifications:** Monetize > Monetization setup > set the Pub/Sub topic name RevenueCat gives you (step 3.5), and send a test notification.
 6. **License testers:** Setup > License testing > add the Gmail addresses that will test (their purchases are free test purchases and renew every few minutes).
@@ -85,6 +87,6 @@ Sandbox purchases in a build from EAS (`preview` profile, or TestFlight), signed
 
 - **A store subscription can only be cancelled by the member, in the store.** ShareSwap can neither cancel nor refund it (refunds go through Apple or Google; a refund removes Member when RevenueCat reports it).
 - **Sandbox and test purchases are accepted in production** on purpose: Apple's reviewer buys in the sandbox against the production server. They grant Member like real ones; they cost nobody anything.
-- **Price in the app is the store's own price string**, never a hardcoded number, so the US storefront shows the USD price.
+- **Price in the app is the store's own price string**, never a hardcoded number, so it is right whichever storefront is added later.
 - **Pro** is hidden and stays web-only until it has its own store product (docs/post-launch.md #18).
 - **Privacy:** RevenueCat now receives the user number and purchase receipts: the privacy policy, App Store privacy labels and Play Data safety form must say so (docs/store-forms.md, last section).

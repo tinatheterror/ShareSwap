@@ -25,14 +25,14 @@ export type ManageAction =
   | { kind: "text"; text: string };
 
 /**
- * What the "manage" part of the plan card offers. A web (Stripe) subscription on iOS gets words only: the iOS app must not send people
- * to buy or manage outside the App Store with a link, so it just says where the plan lives.
+ * What the "manage" part of the plan card offers. A web (Stripe) subscription in the iOS and Android apps gets words only: the apps must not
+ * send people to buy or manage outside the store with a button or link, so they just say where the plan lives.
  */
 export function manageAction(source: PlanSource | undefined, os: AppOS): ManageAction {
   if (source === "apple") return { kind: "store", label: "Manage in App Store", url: APPLE_MANAGE_URL };
   if (source === "google") return { kind: "store", label: "Manage in Google Play", url: GOOGLE_MANAGE_URL };
   if (source === "stripe") {
-    return os === "ios" ? { kind: "text", text: "You subscribed on the web. Manage your plan at shareswap.app." } : { kind: "portal", label: "Manage billing" };
+    return os === "ios" || os === "android" ? { kind: "text", text: "You subscribed on the web. Manage your plan at shareswap.app." } : { kind: "portal", label: "Manage billing" };
   }
   return { kind: "none" };
 }

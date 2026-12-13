@@ -219,7 +219,7 @@ export async function anonymizeUser(tx: DeletionTx, userId: number, options: { e
     UPDATE users SET ${assignments("users", DELETION_MANIFEST.users.delete)},
       username = ${placeholder}, handle = ${placeholder}, referral_code = ${placeholder},
       display_name = ${DELETED_DISPLAY_NAME}, account_status = 'deleted',
-      subscription_tier = 'free', stripe_subscription_status = CASE WHEN stripe_subscription_id IS NULL THEN stripe_subscription_status ELSE 'canceled' END
+      subscription_tier = 'free', stripe_tier = 'free', stripe_subscription_status = CASE WHEN stripe_subscription_id IS NULL THEN stripe_subscription_status ELSE 'canceled' END
     WHERE id = ${U}`);
 
   return { uploads };

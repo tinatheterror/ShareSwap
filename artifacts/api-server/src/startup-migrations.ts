@@ -623,6 +623,24 @@ export async function ensureReferralRewardColumns() {
   await runMigrationFile(REFERRAL_REWARDS_FILE);
 }
 
+const MEMBER_ENTITLEMENTS_FILE = "lib/db/scripts/0047_member_entitlements.sql";
+
+/** users.stripe_tier and iap_subscriptions (0047): every plan check reads them, so a missing one would fail them; the file is idempotent. */
+export async function ensureMemberEntitlements() {
+  const { rows } = await pool.query(
+    `SELECT (to_regclass('iap_subscriptions') IS NOT NULL) AS table_present,
+            (SELECT count(*)::int FROM information_schema.columns
+              WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'stripe_tier') AS column_present`,
+  );
+  if (rows[0]?.table_present && rows[0]?.column_present === 1) return;
+  try {
+    await runMigrationFile(MEMBER_ENTITLEMENTS_FILE);
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (code !== "42P07" && code !== "42701" && code !== "23505") throw err;
+  }
+}
+
 const POSTAL_AREAS_FILE = "lib/db/scripts/0043_postal_areas_and_user_coordinates.sql";
 const POSTAL_AREAS_SEED_FILE = "lib/db/scripts/0044_postal_areas_seed.sql";
 /** A seeded table has about 1,650 areas; fewer than this means it is missing or was only partly filled. */
@@ -862,6 +880,7 @@ export async function applyStartupMigrations() {
   await clearLeftoverPausedItems();
   await ensureOnboardingTutorialColumn();
   await ensureReferralRewardColumns();
+  await ensureMemberEntitlements();
   await ensurePostalAreas();
   await repairLocationsToPostalAreas();
   await snapListingsToPostalAreas();

@@ -84,6 +84,7 @@ export const users = pgTable("users", {
   subscriptionTier: text("subscription_tier").default("free"), // 'free', 'member', 'pro'
   stripeSubscriptionId: text("stripe_subscription_id"),
   stripeSubscriptionStatus: text("stripe_subscription_status"), // 'active', 'canceled', 'past_due', etc.
+  stripeTier: text("stripe_tier"), // The tier of the Stripe subscription alone (null/'free' without one); subscription_tier is the best of Stripe and the store subscription
   monthlyBorrowCount: integer("monthly_borrow_count").default(0),
   monthlyBorrowResetAt: timestamp("monthly_borrow_reset_at").defaultNow(),
   proDeliveryCount: integer("pro_delivery_count").default(0),
@@ -990,6 +991,22 @@ export const userBlocks = pgTable("user_blocks", {
 }, (table) => ({
   pairUidx: uniqueIndex("user_blocks_pair_uidx").on(table.blockerId, table.blockedId),
   blockedIdx: index("user_blocks_blocked_idx").on(table.blockedId),
+}));
+
+// The member's store (Apple or Google) subscription as RevenueCat reports it, one row per member (0047). The entitlement is live while
+// entitlement_expires_at is in the future; RevenueCat keeps it live through a billing grace period. users.subscription_tier is worked out from this and Stripe.
+export const iapSubscriptions = pgTable("iap_subscriptions", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id),
+  store: text("store").notNull(), // 'app_store' | 'play_store'
+  productId: text("product_id"),
+  entitlementExpiresAt: timestamp("entitlement_expires_at"),
+  willRenew: boolean("will_renew").notNull().default(false),
+  billingIssue: boolean("billing_issue").notNull().default(false),
+  lastEventId: text("last_event_id"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => ({
+  userUidx: uniqueIndex("iap_subscriptions_user_uidx").on(table.userId),
 }));
 
 // Consent to send a kind of content to OpenAI, one row per (person, AI feature). The feature keys and the text the person

@@ -74,7 +74,7 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
     expect(screen.queryByText("Confirm refundable deposit")).toBeNull();
   });
 
-  it("a bank that insists on verification shows the extra-verification message with a link to card settings, and another card can be used", async () => {
+  it("a bank that insists on verification shows the extra-verification message and that nothing was charged, with no settings link (Change is on the card row), and another card can be used", async () => {
     const verification = Object.assign(new Error("verify"), { status: 402, code: "CARD_VERIFICATION_REQUIRED" });
     mocks.apiRequest
       .mockRejectedValueOnce(consentError(2.75)).mockRejectedValueOnce(verification)
@@ -83,7 +83,10 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
     fireEvent.click(screen.getByTestId("button-authorize-deposit"));
     const note = await screen.findByTestId("text-card-verification-needed");
     expect(note).toHaveTextContent("Your bank needs extra verification for this card. Try a different card.");
-    expect(screen.getByTestId("link-card-settings")).toHaveAttribute("href", "/settings");
+    expect(screen.getByTestId("text-card-verification-note").textContent).toBe("You weren't charged.");
+    // A charged sheet switches cards with the card row's Change, so there is no separate settings link.
+    expect(screen.queryByTestId("link-card-settings")).toBeNull();
+    expect(screen.queryByText("Go to card settings")).toBeNull();
     expect(mocks.toast).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("button-authorize-deposit"));
     expect(await screen.findByTestId("row-processing-fee-charged")).toHaveTextContent("$2.75");
@@ -166,7 +169,8 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
     fireEvent.click(screen.getByTestId("button-authorize-deposit"));
     const box = await screen.findByTestId("text-card-verification-needed");
     expect(box).toHaveTextContent("Your bank needs extra verification for this card. Try a different card.");
-    expect(screen.getByTestId("link-card-settings")).toHaveAttribute("href", "/settings");
+    expect(screen.getByTestId("text-card-verification-note").textContent).toBe("You weren't charged.");
+    expect(screen.getByTestId("link-card-settings")).toHaveAttribute("href", "/settings"); // the hold sheet has no card row to Change
     expect(screen.queryByTestId("screen-refundable-deposit-consent")).toBeNull();
     expect(mocks.apiRequest).toHaveBeenCalledTimes(1);
   });

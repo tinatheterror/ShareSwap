@@ -399,7 +399,9 @@ export function TrustDepositModal({
             {cardVerificationNeeded && (
               <div className="text-center text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3" data-testid="text-card-verification-needed" role="alert">
                 <p>{CARD_VERIFICATION_MESSAGE}</p>
-                <a href="/settings" className="underline font-medium" data-testid="link-card-settings">Go to card settings</a>
+                <p data-testid="text-card-verification-note">{DEPOSIT_CHARGE_FAILURE_NOTE}</p>
+                {/* A charged sheet switches cards with the card row's Change; the hold sheet has no card row. */}
+                {!isCharge && <a href="/settings" className="underline font-medium" data-testid="link-card-settings">Go to card settings</a>}
               </div>
             )}
 

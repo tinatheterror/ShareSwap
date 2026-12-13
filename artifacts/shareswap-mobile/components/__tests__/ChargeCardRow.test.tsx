@@ -105,3 +105,15 @@ test("the rental sheet shows the same card row above its Pay button", () => {
   const order = JSON.stringify(tree.toJSON());
   expect(order.indexOf("row-charge-card")).toBeLessThan(order.indexOf("Pay $"));
 });
+
+test("extra verification on a charged sheet: the message and \"You weren't charged.\", no card-settings button (Change is on the card row)", async () => {
+  jest.mocked(apiPost).mockRejectedValue(Object.assign(new Error("verify"), { code: "CARD_VERIFICATION_REQUIRED", status: 402 }));
+  const tree = renderBorrow();
+  await press(tree.root.findAll((n) => typeof n.props.onPress === "function" && textOf(n).includes("Place $60 deposit"))[0]);
+  const text = JSON.stringify(tree.toJSON());
+  expect(text).toContain("Your bank needs extra verification for this card. Try a different card.");
+  expect(text).toContain("You weren't charged.");
+  expect(byId(tree, "link-card-settings")).toHaveLength(0);
+  expect(text).not.toContain("Open card settings");
+  expect(byId(tree, "link-change-card").length).toBeGreaterThan(0);
+});

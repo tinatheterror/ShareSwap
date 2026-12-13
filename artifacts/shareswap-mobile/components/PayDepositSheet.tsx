@@ -446,7 +446,8 @@ export function PayDepositSheet({
                   <Text style={[s.errorText, { marginTop: 4 }]}>{depositFailureNote()}</Text>
                 </View>
               )}
-              {error === CARD_VERIFICATION_MESSAGE && (
+              {/* A charged sheet switches cards with the card row's Change; only the hold sheet (no card row) needs this link. */}
+              {error === CARD_VERIFICATION_MESSAGE && !isCharge && (
                 <Pressable
                   testID="link-card-settings"
                   style={[s.primaryBtn, { backgroundColor: colors.muted }]}

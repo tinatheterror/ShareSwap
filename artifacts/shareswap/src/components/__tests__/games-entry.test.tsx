@@ -13,6 +13,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/compon
 import { GamesDropdownItem, GamesMobileMenuItem } from "../games-entry";
 import { InsufficientShareCoinsModal } from "../borrow/insufficient-sharecoins-modal";
 
+const flag = vi.hoisted(() => ({ on: false }));
+vi.mock("@/lib/games-flags", () => ({ gamesInEarnModal: () => flag.on }));
+
 let games: unknown[] | Error = [];
 
 let client: QueryClient;
@@ -103,10 +106,22 @@ describe("Games entry points once a sponsored game is active", () => {
     expect(await screen.findByRole("menuitem", { name: /Play Games/ })).toBeTruthy();
   });
 
-  it("the 'Not enough ShareCoins' sheet offers Play games, which goes to /games", async () => {
+  it("the 'Not enough ShareCoins' sheet still hides Play games for launch, even with a game active", async () => {
     wrap(modal);
-    fireEvent.click(await screen.findByRole("button", { name: /Play games/i }));
-    expect(navigate).toHaveBeenCalledWith("/games");
+    expect(await screen.findByRole("button", { name: /Invite friends/i })).toBeTruthy();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(screen.queryByRole("button", { name: /Play games/i })).toBeNull();
+  });
+
+  it("once the launch flag is turned on, the sheet offers Play games again, which goes to /games", async () => {
+    flag.on = true;
+    try {
+      wrap(modal);
+      fireEvent.click(await screen.findByRole("button", { name: /Play games/i }));
+      expect(navigate).toHaveBeenCalledWith("/games");
+    } finally {
+      flag.on = false;
+    }
   });
 });
 

@@ -34,6 +34,9 @@ import { InsufficientShareCoinsModal } from "../InsufficientShareCoinsModal";
 const textOf = (node: renderer.ReactTestInstance): string => node.children.map((c) => (typeof c === "string" ? c : textOf(c))).join("");
 const allText = (tree: renderer.ReactTestRenderer) => textOf(tree.root);
 
+const mockFlag = { on: false };
+jest.mock("@/lib/gamesFlags", () => ({ gamesInEarnModal: () => mockFlag.on }));
+
 const mounted: renderer.ReactTestRenderer[] = [];
 
 async function mount(element: React.ReactElement) {
@@ -93,9 +96,21 @@ describe("once a sponsored game is active, the normal entries come back by thems
     expect(mockPush).toHaveBeenCalledWith("/games");
   });
 
-  test("the 'Not enough ShareCoins' sheet offers Play games", async () => {
+  test("the 'Not enough ShareCoins' sheet still hides Play games for launch, even with a game active", async () => {
     const tree = await mount(modal);
-    expect(allText(tree)).toContain("Play games");
+    expect(allText(tree)).not.toMatch(/games/i);
+    expect(allText(tree)).toContain("Invite friends");
+    expect(allText(tree)).toContain("Help neighbours");
+  });
+
+  test("once the launch flag is turned on, the sheet offers Play games again while a game is active", async () => {
+    mockFlag.on = true;
+    try {
+      const tree = await mount(modal);
+      expect(allText(tree)).toContain("Play games");
+    } finally {
+      mockFlag.on = false;
+    }
   });
 });
 

@@ -10,6 +10,7 @@ import { Coins, Users, Gamepad2, HeartHandshake } from "lucide-react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useGamesAvailable } from "@/hooks/useGamesAvailable";
+import { gamesInEarnModal } from "@/lib/gamesFlags";
 
 interface Props {
   isOpen: boolean;
@@ -36,8 +37,9 @@ export function InsufficientShareCoinsModal({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const shortfall = Math.max(0, required - currentBalance);
-  // Play games is offered only while a sponsored game is active.
-  const { available: gamesAvailable } = useGamesAvailable(isOpen);
+  // Play games is hidden for launch (lib/gamesFlags.ts); once it is back, it is offered only while a sponsored game is active.
+  const showGames = gamesInEarnModal();
+  const { available: gamesAvailable } = useGamesAvailable(isOpen && showGames);
 
   function navigate(target: () => void) {
     // Close this modal and any parent sheet first, then wait for
@@ -54,7 +56,7 @@ export function InsufficientShareCoinsModal({
       sub: "Get coins instantly when they join",
       onPress: () => navigate(() => router.push("/referrals" as never)),
     },
-    ...(gamesAvailable
+    ...(showGames && gamesAvailable
       ? [{
           Icon: Gamepad2,
           label: "Play games",

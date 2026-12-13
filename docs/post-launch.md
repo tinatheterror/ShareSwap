@@ -159,7 +159,7 @@ The condition-verification feature is retired (`condition-verification-retired.t
 
 **To do**
 1. Replace the invented sponsors and the CodePen link with real ones, then set `is_active = true`. Finishing a game pays 3.50 to 5.00 ShareCoins, with a monthly cap of 20 and a "complete your first transaction" rule; check those still suit real sponsors.
-2. Show the Games tab and the wallet entry on mobile again.
+2. Show the Games tab and the wallet entry on mobile again, and turn the "Play games" row back on in the "Not enough ShareCoins" sheet: set `GAMES_IN_EARN_MODAL` to `true` in the mobile app's `lib/gamesFlags.ts` and the web app's `lib/games-flags.ts` (it is hidden for launch even while a game is active).
 3. Put games back in the mobile ShareCoins step text, and keep the web wording in step with it (both come from the one shared file). The tests that pin the exact tour wording (`onboarding-content.test.ts`, `OnboardingTour.test.tsx`) change with it.
 4. Until then, if games stay hidden at launch, take the games sentence out of the web step so the tour does not mention something members cannot find.
 

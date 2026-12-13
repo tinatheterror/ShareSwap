@@ -11,6 +11,7 @@ let mockRequestQueryFn: (() => unknown) | undefined;
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: "2", requestId: "42" }),
   useRouter: () => ({ back: jest.fn(), push: jest.fn() }),
+  useFocusEffect: () => {},
 }));
 
 jest.mock("@/context/AuthContext", () => ({

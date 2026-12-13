@@ -23,6 +23,7 @@ const other = (status: string, id = 43) => ({ ...base, id, status, requesterId: 
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: "2", requestId: "42" }),
   useRouter: () => ({ back: jest.fn(), push: jest.fn() }),
+  useFocusEffect: () => {},
 }));
 jest.mock("@/context/AuthContext", () => ({ useAuth: () => ({ user: { id: 1, shareCoins: 10 } }) }));
 jest.mock("@/hooks/useColors", () => ({

@@ -1,9 +1,9 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { markOwnConfirm, useRequestChangeHaptics } from "@/hooks/useRequestChangeHaptics";
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -316,6 +316,22 @@ export default function ChatScreen() {
   // Payment sheets
   const [showDepositSheet, setShowDepositSheet] = useState(false);
   const [showRentalSheet, setShowRentalSheet] = useState(false);
+  // "Change" on the card row: close the sheet, open the saved-card screen, and open the same sheet again when this screen is back in front.
+  const reopenSheetAfterCard = useRef<"deposit" | "rental" | null>(null);
+  const changeCardThenReopen = (which: "deposit" | "rental") => {
+    reopenSheetAfterCard.current = which;
+    setShowDepositSheet(false);
+    setShowRentalSheet(false);
+    router.push("/payment-methods" as never);
+  };
+  useFocusEffect(
+    useCallback(() => {
+      const which = reopenSheetAfterCard.current;
+      if (!which) return;
+      reopenSheetAfterCard.current = null;
+      if (which === "deposit") setShowDepositSheet(true); else setShowRentalSheet(true);
+    }, []),
+  );
 
   // Handoff / return / review sheets
   const [showHandoffSheetOwner, setShowHandoffSheetOwner] = useState(false);
@@ -1263,7 +1279,7 @@ export default function ChatScreen() {
               >
                 <Shield size={14} color="#fff" strokeWidth={2} />
                 <Text style={[card.btnLabel, { color: "#fff" }]}>
-                  {payDepositButton(request as any, "Pay Deposit").label}
+                  {payDepositButton(request as any, "Pay deposit").label}
                 </Text>
               </Pressable>
             )}
@@ -2094,6 +2110,7 @@ export default function ChatScreen() {
           endDate={request.endDate}
           trustScore={Number((user as any)?.trustScore ?? 0)}
           maxChargeAckNeeded={!!(request as any).maxChargeAckNeeded}
+          onChangeCard={() => changeCardThenReopen("deposit")}
         />
       )}
 
@@ -2117,6 +2134,7 @@ export default function ChatScreen() {
           }}
           startDate={request.startDate}
           endDate={request.endDate}
+          onChangeCard={() => changeCardThenReopen("rental")}
         />
       )}
     </KeyboardAvoidingView>

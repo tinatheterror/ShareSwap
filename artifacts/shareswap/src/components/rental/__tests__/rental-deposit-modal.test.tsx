@@ -98,3 +98,32 @@ describe("RentalDepositModal: the processing fee is on what is actually charged"
     expect(screen.getByText("Security deposit")).toBeInTheDocument();
   });
 });
+
+describe("RentalDepositModal: the charged sheet's card row and a declined card", () => {
+  it("shows the card in use above the Pay button, and a decline says 'You weren't charged.' with no hold wording", async () => {
+    const chargedFee = processingFeeFor(TEST_BANDS, RENTAL + DEPOSIT) as number;
+    const declined = Object.assign(new Error("declined"), { status: 402, code: "card_declined" });
+    mocks.apiRequest.mockRejectedValueOnce(consentError(chargedFee)).mockRejectedValueOnce(declined);
+    const qc = new QueryClient({ defaultOptions: { mutations: { retry: false }, queries: { retry: false } } });
+    qc.setQueryData(["/api/payment-method"], { hasPaymentMethod: true, paymentMethod: { brand: "visa", last4: "0341" } });
+    render(
+      <QueryClientProvider client={qc}>
+        <RentalDepositModal
+          isOpen onClose={vi.fn()} onSuccess={vi.fn()}
+          request={{ id: 42, itemId: 7, deliveryMethod: "pickup", startDate: "2026-12-01", endDate: "2026-12-04" }}
+          item={{ name: "Camping stove", tier: 2, category: "Sports & Outdoors", replacementValue: 200, dollarsPrice: "14", securityDeposit: DEPOSIT, photos: [] }}
+        />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByTestId("text-charge-card")).toHaveTextContent("Visa •••• 0341");
+    const pay = screen.getByTestId("button-pay-rental-charge");
+    expect(screen.getByTestId("row-charge-card").compareDocumentPosition(pay) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(pay);
+    const box = await screen.findByTestId("text-deposit-decline-error");
+    expect(box).toHaveTextContent("Your card was declined. Try another card or contact your bank.");
+    expect(screen.getByTestId("text-deposit-decline-note").textContent).toBe("You weren't charged.");
+    expect(box.textContent ?? "").not.toMatch(/\bhold\b/i);
+    expect(mocks.toast).not.toHaveBeenCalled();
+    expect(screen.getByTestId("button-pay-rental-charge")).toBeEnabled();
+  });
+});

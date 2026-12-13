@@ -49,11 +49,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { format } from "date-fns";
-import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
 import { usePricingBands } from "@/lib/pricing-bands";
 import { formatMoney } from "@/lib/money";
 import { sumTierShareCoins, calculateMultiSwap } from "@/lib/swap-calculator";
 import { TrustDepositModal } from "@/components/borrow/trust-deposit-modal";
+import { peekDepositSheet, forgetDepositSheet } from "@/lib/charge-card";
 import { RentalDepositModal } from "@/components/rental/rental-deposit-modal";
 import { HandoffConfirmationModal } from "@/components/borrow/handoff-confirmation-modal";
 import { ReturnConfirmationModal } from "@/components/borrow/return-confirmation-modal";
@@ -380,7 +380,7 @@ export function ChatWidget() {
   const pricingBands = usePricingBands(); // the server's deposit bands (re-renders the chat when they load)
   const { toast } = useToast();
   const qc = useQueryClient();
-  const [, navigate] = useLocation();
+  const [location, navigate] = useLocation();
 
   const [isOpen, setIsOpen] = useState(false);
   const [pendingResend, setPendingResend] = useState<{
@@ -558,6 +558,19 @@ export function ChatWidget() {
     enabled: !!user,
     refetchInterval: 20_000,
   });
+
+  // "Change" on a charged deposit sheet's card row sent the person to their card: when they leave that page the same sheet opens again.
+  useEffect(() => {
+    if (location.startsWith("/payment-methods")) return;
+    const pending = peekDepositSheet();
+    if (!pending) return;
+    const found = requests.find((r) => r.id === pending.requestId && r.status === "ACCEPTED");
+    if (!found) return;
+    forgetDepositSheet();
+    setSelectedRequest(found);
+    if (pending.sheet === "rental") setShowRentalDepositModal(true); else setShowTrustDepositModal(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location, requests]);
   const overdueExtensionMutation = useMutation({
     mutationFn: async (requestId: number) => {
       const res = await apiRequest("POST", `/api/requests/${requestId}/extension`, { days: 1 });
@@ -2427,17 +2440,16 @@ export function ChatWidget() {
                     );
                   }
 
-                  // BORROW + in_person deposit: skip the Pay Deposit step (backend auto-advances to DEPOSIT_CONFIRMED).
+                  // BORROW + in_person deposit: skip the Pay deposit step (backend auto-advances to DEPOSIT_CONFIRMED).
                   // Guard here handles any edge-case legacy ACCEPTED rows — drop through to the handoff PIN block below.
                   if (
                     pr.status === "ACCEPTED" &&
                     pr.requestType === "BORROW" &&
                     !(pr.depositMethod === "in_person")
                   ) {
-                    const dc = calculateSecurityDeposit(Number(pr.item.replacementValue), bt, pricingBands);
                     // A borrow with a deposit HOLD opens for payment at 12:00 AM Vancouver time the day before it starts (the server sends
                     // depositOpensAt and depositNotYetOpen, and enforces it). Until then the button is greyed out and says when it opens.
-                    const payButton = payDepositButton(pr as any, dc ? `Pay $${dc.finalDeposit} deposit` : "Pay deposit");
+                    const payButton = payDepositButton(pr as any, "Pay deposit");
                     return (
                       <div className="px-3 py-2 border-t border-teal-100 bg-teal-50">
                         <Button className="w-full h-10 bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium rounded-xl"
@@ -2649,7 +2661,7 @@ export function ChatWidget() {
           <Card className="max-w-md w-full">
             <CardContent className="p-6">
               <h3 className="text-lg font-semibold mb-4">
-                Pay Deposit
+                Pay deposit
               </h3>
               <Elements
                 stripe={stripePromise}

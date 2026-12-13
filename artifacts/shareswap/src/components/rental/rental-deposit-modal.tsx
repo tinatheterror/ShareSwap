@@ -18,7 +18,8 @@ import { calculateRentalDeposit, calculateRentalRate, calculateRentalPrice, getD
 import { processingFeeFor, usePricingBands } from "@/lib/pricing-bands";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import { getStripePromise } from "@/lib/stripe-client";
-import { HOLD_CONFIRM_LINE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, PROCESSING_FEE_NOT_REFUNDABLE, formatMoney } from "@/lib/deposit-copy";
+import { HOLD_CONFIRM_LINE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, PROCESSING_FEE_NOT_REFUNDABLE, DEPOSIT_CHARGE_FAILURE_NOTE, formatMoney } from "@/lib/deposit-copy";
+import { ChargeCardRow } from "@/components/borrow/charge-card-row";
 
 const stripePromise = getStripePromise();
 // processingFee is the server's fee for the refundable-charge case: on the rental plus the deposit, charged in ONE payment of deposit + rental + fee.
@@ -217,8 +218,8 @@ function BreakdownRows({ rentalPrice, rentalSubtotal, discountPct, discountAmoun
 }
 
 // A rental takes its deposit as a refundable charge: one payment of rental + deposit + fee, paid by the one button (no second sheet).
-function ChargeConfirmForm({ onPay, onCancel, isPending, rentalPrice, rentalSubtotal, discountPct, discountAmount, depositAmount, processingFee, deliveryFee, days }: {
-  onPay: () => void; onCancel: () => void; isPending: boolean;
+function ChargeConfirmForm({ requestId, declineError, onPay, onCancel, isPending, rentalPrice, rentalSubtotal, discountPct, discountAmount, depositAmount, processingFee, deliveryFee, days }: {
+  requestId: number; declineError: string | null; onPay: () => void; onCancel: () => void; isPending: boolean;
   rentalPrice: number; rentalSubtotal: number; discountPct: number; discountAmount: number; depositAmount: number; processingFee: number; deliveryFee: number; days: number;
 }) {
   const total = rentalPrice + processingFee + deliveryFee + depositAmount;
@@ -229,6 +230,13 @@ function ChargeConfirmForm({ onPay, onCancel, isPending, rentalPrice, rentalSubt
         <Info className="h-3.5 w-3.5 shrink-0 text-blue-500" />
         <span data-testid="text-rental-refundable-consent">{CHARGE_CONFIRM_LINE} <a href="/faq#processing-fee" target="_blank" rel="noopener noreferrer" className="underline" data-testid="link-charge-learn-more">Learn more</a></span>
       </div>
+      {declineError && (
+        <div className="text-center text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2" data-testid="text-deposit-decline-error" role="alert">
+          <p>{declineError}</p>
+          <p data-testid="text-deposit-decline-note">{DEPOSIT_CHARGE_FAILURE_NOTE}</p>
+        </div>
+      )}
+      <ChargeCardRow requestId={requestId} sheet="rental" onClose={onCancel} disabled={isPending} />
       <div className="flex gap-2 pt-1">
         <Button type="button" variant="outline" onClick={onCancel} disabled={isPending} className="flex-1" data-testid="button-cancel-rental-payment">Cancel</Button>
         <Button onClick={onPay} disabled={isPending} className="flex-1 bg-green-600 hover:bg-green-700 text-white" data-testid="button-pay-rental-charge">
@@ -322,6 +330,8 @@ export function RentalDepositModal({
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [hasSavedCard, setHasSavedCard] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
+  // A declined card on the charged rental: the reason, then that nothing was charged.
+  const [declineError, setDeclineError] = useState<string | null>(null);
   const [consent, setConsent] = useState<DepositConsent | null>(null);
   const [authenticationClientSecret, setAuthenticationClientSecret] = useState<string | null>(null);
 
@@ -391,6 +401,7 @@ export function RentalDepositModal({
 
   const confirmRefundableMutation = useMutation({
     mutationFn: async (endpoint: string) => {
+      setDeclineError(null);
       return (await apiRequest("POST", endpoint, {})).json();
     },
     onSuccess: (data) => {
@@ -401,6 +412,12 @@ export function RentalDepositModal({
     onError: (error: any) => {
       if (error?.status === 402 && error?.requiresAction && error?.clientSecret) {
         setAuthenticationClientSecret(error.clientSecret);
+        return;
+      }
+      if (isCharge) {
+        setDeclineError(paymentErrorMessage(error));
+        // The consent has been used up by the failed charge: the sheet starts over from its Pay button, which asks the server again.
+        setConsent(null);
         return;
       }
       toast({ title: "Refundable payment failed", description: paymentErrorMessage(error), variant: "destructive" });
@@ -504,7 +521,9 @@ export function RentalDepositModal({
             </div>
           ) : isCharge && amountsReady && !clientSecret && !initError ? (
             <ChargeConfirmForm
-              onPay={() => createPaymentHoldMutation.mutate()}
+              requestId={request.id}
+              declineError={declineError}
+              onPay={() => { setDeclineError(null); createPaymentHoldMutation.mutate(); }}
               onCancel={handleClose}
               isPending={createPaymentHoldMutation.isPending || confirmRefundableMutation.isPending}
               rentalPrice={rentalPrice} rentalSubtotal={rentalSubtotal} discountPct={discountPct} discountAmount={discountAmount}

@@ -15,7 +15,8 @@
  */
 
 import React, { useState, useCallback } from "react";
-import { HOLD_CONFIRM_LINE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, PROCESSING_FEE_NOT_REFUNDABLE, DEPOSIT_HOLD_FAILURE_NOTE, formatMoney } from "@/lib/depositCopy";
+import { HOLD_CONFIRM_LINE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, PROCESSING_FEE_NOT_REFUNDABLE, depositFailureNote, formatMoney } from "@/lib/depositCopy";
+import { ChargeCardRow } from "@/components/ChargeCardRow";
 import {
   ActivityIndicator,
   Modal,
@@ -86,6 +87,8 @@ export interface PayRentalSheetProps {
   };
   startDate: string | null;
   endDate: string | null;
+  /** The Change link on the card row: the screen closes this sheet, opens card settings, and opens the sheet again afterwards. */
+  onChangeCard?: () => void;
 }
 
 // ── Component ──────────────────────────────────────────────────────────────────
@@ -98,6 +101,7 @@ export function PayRentalSheet({
   item,
   startDate,
   endDate,
+  onChangeCard,
 }: PayRentalSheetProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -480,8 +484,16 @@ export function PayRentalSheet({
               {error && (
                 <View style={s.errorBox}>
                   <Text style={s.errorText}>{error}</Text>
-                  <Text style={[s.errorText, { marginTop: 4 }]}>{DEPOSIT_HOLD_FAILURE_NOTE}</Text>
+                  <Text style={[s.errorText, { marginTop: 4 }]}>{depositFailureNote()}</Text>
                 </View>
+              )}
+
+              {/* The card this charge goes on */}
+              {isCharge && (
+                <ChargeCardRow
+                  disabled={processing}
+                  onChange={() => { if (onChangeCard) onChangeCard(); else { onClose(); router.push("/payment-methods" as never); } }}
+                />
               )}
 
               {/* CTA */}

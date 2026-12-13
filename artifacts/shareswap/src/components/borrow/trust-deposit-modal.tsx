@@ -5,6 +5,7 @@ import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ChargeCardRow } from "@/components/borrow/charge-card-row";
 import { apiRequest } from "@/lib/queryClient";
 import { Lock, Loader2, MessageCircle, Coins } from "lucide-react";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
@@ -13,7 +14,7 @@ import { format } from "date-fns";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { getStripePromise } from "@/lib/stripe-client";
 import { paymentErrorMessage } from "@/lib/payment-error";
-import { CARD_VERIFICATION_MESSAGE, CARD_VERIFICATION_REQUIRED_CODE, HOLD_CONFIRM_LINE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, NOT_CHARGED_UNLESS_CLAIM, formatMoney } from "@/lib/deposit-copy";
+import { CARD_VERIFICATION_MESSAGE, CARD_VERIFICATION_REQUIRED_CODE, HOLD_CONFIRM_LINE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, DEPOSIT_CHARGE_FAILURE_NOTE, NOT_CHARGED_UNLESS_CLAIM, formatMoney } from "@/lib/deposit-copy";
 
 const stripePromise = getStripePromise();
 
@@ -100,6 +101,8 @@ export function TrustDepositModal({
   const [authenticationClientSecret, setAuthenticationClientSecret] = useState<string | null>(null);
   // The bank wants extra verification (3D Secure) for this card, which a deposit hold can't show: say so, with a way to change the card.
   const [cardVerificationNeeded, setCardVerificationNeeded] = useState(false);
+  // A declined card on a charged deposit: the reason, then that nothing was charged. (With holds on, the toast still carries it.)
+  const [declineError, setDeclineError] = useState<string | null>(null);
   const [maxChargeAcknowledged, setMaxChargeAcknowledged] = useState(false);
   const needsMaxChargeAck = !isRental && !!request.maxChargeAckNeeded;
   // Sent with each payment call while the server has no maximum charge on this borrow; it records it then.
@@ -132,6 +135,7 @@ export function TrustDepositModal({
     mutationFn: async () => {
       setIsProcessing(true);
       setCardVerificationNeeded(false);
+      setDeclineError(null);
       // Establish the deposit mode first. A 409 requires visible consent before
       // any fee endpoint is called.
       const holdRes = await apiRequest("POST", "/api/stripe/create-deposit-hold", {
@@ -139,7 +143,7 @@ export function TrustDepositModal({
         ...ackBody,
       });
       const holdData = await holdRes.json();
-      if (!holdData.paymentIntentId) throw new Error(holdData.error || "Failed to create deposit hold");
+      if (!holdData.paymentIntentId) throw new Error(holdData.error || (holdsEnabled() ? "Failed to create deposit hold" : "We couldn’t complete this payment. Please try again."));
       // A held deposit (3 days or less) has no processing fee. A refundable charge (4 days or more) carries its fee in the same payment, shown at
       // the consent step; the fee is the server's and is never sent from here.
       const response = await apiRequest(
@@ -177,6 +181,10 @@ export function TrustDepositModal({
         if (isCharge) confirmRefundableMutation.mutate(next.consentEndpoint);
         return;
       }
+      if (isCharge) {
+        setDeclineError(paymentErrorMessage(error));
+        return;
+      }
       toast({
         title: "Payment failed",
         description: paymentErrorMessage(error),
@@ -189,6 +197,7 @@ export function TrustDepositModal({
     mutationFn: async (endpoint: string) => {
       setIsProcessing(true);
       setCardVerificationNeeded(false);
+      setDeclineError(null);
       return (await apiRequest("POST", endpoint, { ...ackBody })).json();
     },
     onSuccess: (data) => {
@@ -206,6 +215,10 @@ export function TrustDepositModal({
       if (error?.code === CARD_VERIFICATION_REQUIRED_CODE || error?.code === "authentication_required") {
         // The bank wants the cardholder, which an off-session charge cannot show: the borrower is sent to card settings to use another card.
         setCardVerificationNeeded(true);
+        return;
+      }
+      if (isCharge) {
+        setDeclineError(paymentErrorMessage(error));
         return;
       }
       toast({ title: "Refundable payment failed", description: paymentErrorMessage(error), variant: "destructive" });
@@ -389,6 +402,15 @@ export function TrustDepositModal({
                 <a href="/settings" className="underline font-medium" data-testid="link-card-settings">Go to card settings</a>
               </div>
             )}
+
+            {declineError && (
+              <div className="text-center text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3" data-testid="text-deposit-decline-error" role="alert">
+                <p>{declineError}</p>
+                <p data-testid="text-deposit-decline-note">{DEPOSIT_CHARGE_FAILURE_NOTE}</p>
+              </div>
+            )}
+
+            {isCharge && <ChargeCardRow requestId={request.id} sheet={isRental ? "rental" : "borrow"} onClose={onClose} disabled={isProcessing} />}
 
             <Button
               onClick={() => payDepositMutation.mutate()}

@@ -23,3 +23,16 @@ describe("with holds off, every in-app deposit is a refundable charge with the f
     expect(depositPhaseDescription("released", { amount: 105 })).toBe("$105 deposit refunded to your card.");
   });
 });
+
+import { cardLabel } from "../chargeCard";
+import { depositFailureNote } from "../depositCopy";
+
+test("the second line under a card error says nothing about a hold while holds are off", () => {
+  expect(depositFailureNote()).toBe("You weren't charged.");
+});
+
+test("the card row label", () => {
+  expect(cardLabel("visa", "0341")).toBe("Visa •••• 0341");
+  expect(cardLabel("amex", "0005")).toBe("American Express •••• 0005");
+  expect(cardLabel("visa", null)).toBeNull();
+});

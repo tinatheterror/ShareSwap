@@ -136,6 +136,9 @@ export const CARD_VERIFICATION_MESSAGE = "Your bank needs extra verification for
 export const HOLD_EXPLAINER_SHORT = "This is a deposit hold, not a charge.";
 export const NOT_CHARGED_UNLESS_CLAIM = "Not charged unless a claim is opened.";
 /** The line shown wherever a processing fee is charged (borrow and rental checkout); the server's consent text ends with the same sentence. */
+/** The second line under a declined card on a charged deposit. */
+export const DEPOSIT_CHARGE_FAILURE_NOTE = "You weren't charged.";
+
 export const PROCESSING_FEE_NOT_REFUNDABLE = "The processing fee isn't refundable if you cancel.";
 
 /**

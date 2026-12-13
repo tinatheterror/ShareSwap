@@ -14,7 +14,8 @@ jest.mock("@/hooks/useColors", () => ({
   useColors: () => ({ card: "#fff", foreground: "#111", mutedForeground: "#666", muted: "#f5f5f5", border: "#ddd", background: "#fff", primary: "#0d9488" }),
 }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) }));
-jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn() }) }));
+// The card row on a charged sheet reads the saved card; these suites have none (the row is tested in ChargeCardRow.test.tsx).
+jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn() }), useQuery: () => ({ data: undefined }) }));
 jest.mock("@/lib/api", () => ({ apiPost: jest.fn(), apiGet: jest.fn() }));
 jest.mock("@/lib/pricing-bands", () => ({
   ...jest.requireActual("@/lib/pricing-bands-core"),

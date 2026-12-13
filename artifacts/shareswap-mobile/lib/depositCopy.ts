@@ -353,6 +353,11 @@ export function depositNotificationKind(type: string): DepositNotifKind {
 }
 
 export const DEPOSIT_HOLD_FAILURE_NOTE = "No deposit hold was placed and your deposit was not charged.";
+/** The second line under a card error. With holds off every in-app deposit is a charge, so there is no hold to mention. */
+export const DEPOSIT_CHARGE_FAILURE_NOTE = "You weren't charged.";
+export function depositFailureNote(): string {
+  return holdsEnabled() ? DEPOSIT_HOLD_FAILURE_NOTE : DEPOSIT_CHARGE_FAILURE_NOTE;
+}
 /** The line on the confirm-your-borrow sheet for a refundable charge. */
 export const BORROW_CHARGE_CONFIRM_NOTE = CHARGE_CONFIRM_LINE;
 

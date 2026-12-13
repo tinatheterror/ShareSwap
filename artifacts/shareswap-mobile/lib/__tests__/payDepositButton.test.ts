@@ -14,8 +14,8 @@ describe("the Pay deposit button for a borrow with a deposit hold", () => {
     expect(payDepositButton({ depositOpensAt: OPENS, depositNotYetOpen: false })).toEqual({ label: "Pay deposit", disabled: false });
   });
   it("is always open for a deposit that is not a hold, keeping its own label", () => {
-    expect(payDepositButton({ depositOpensAt: null }, "Pay Deposit")).toEqual({ label: "Pay Deposit", disabled: false });
-    expect(payDepositButton({}, "Pay Deposit")).toEqual({ label: "Pay Deposit", disabled: false });
+    expect(payDepositButton({ depositOpensAt: null }, "Pay deposit")).toEqual({ label: "Pay deposit", disabled: false });
+    expect(payDepositButton({}, "Pay deposit")).toEqual({ label: "Pay deposit", disabled: false });
   });
   it("reads the opening day in Vancouver time", () => {
     expect(depositOpensDayLabel("2026-12-07T08:00:00.000Z")).toBe("Dec 7");

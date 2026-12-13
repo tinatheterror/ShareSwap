@@ -28,8 +28,9 @@ import { apiPost } from "@/lib/api";
 import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
 import { usePricingBands, borrowDepositFee, borrowDepositMode, borrowRuleDays } from "@/lib/pricing-bands";
 import { paymentErrorMessage } from "@/lib/payment-error";
-import { CARD_VERIFICATION_MESSAGE, CARD_VERIFICATION_REQUIRED_CODE, HOLD_CONFIRM_LINE, DEPOSIT_HOLD_FAILURE_NOTE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, formatMoney } from "@/lib/depositCopy";
+import { CARD_VERIFICATION_MESSAGE, CARD_VERIFICATION_REQUIRED_CODE, HOLD_CONFIRM_LINE, depositFailureNote, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, formatMoney } from "@/lib/depositCopy";
 import { holdsEnabled } from "@/lib/holdsFlag";
+import { ChargeCardRow } from "@/components/ChargeCardRow";
 
 const PRIMARY = "#0d9488";
 
@@ -86,6 +87,8 @@ export interface PayDepositSheetProps {
   trustScore: number;
   /** An in-app borrow with no recorded maximum charge (switched from in-person by a counter-offer): the borrower must acknowledge it before paying. */
   maxChargeAckNeeded?: boolean;
+  /** The Change link on the card row: the screen closes this sheet, opens card settings, and opens the sheet again afterwards. */
+  onChangeCard?: () => void;
 }
 
 // ── Component ──────────────────────────────────────────────────────────────────
@@ -100,6 +103,7 @@ export function PayDepositSheet({
   endDate,
   trustScore,
   maxChargeAckNeeded = false,
+  onChangeCard,
 }: PayDepositSheetProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -439,7 +443,7 @@ export function PayDepositSheet({
               {error && (
                 <View style={s.errorBox}>
                   <Text style={s.errorText}>{error}</Text>
-                  <Text style={[s.errorText, { marginTop: 4 }]}>{DEPOSIT_HOLD_FAILURE_NOTE}</Text>
+                  <Text style={[s.errorText, { marginTop: 4 }]}>{depositFailureNote()}</Text>
                 </View>
               )}
               {error === CARD_VERIFICATION_MESSAGE && (
@@ -451,6 +455,14 @@ export function PayDepositSheet({
                 >
                   <Text style={[s.primaryBtnText, { color: colors.foreground }]}>Open card settings</Text>
                 </Pressable>
+              )}
+
+              {/* The card this charge goes on */}
+              {isCharge && (
+                <ChargeCardRow
+                  disabled={processing}
+                  onChange={() => { if (onChangeCard) onChangeCard(); else { onClose(); router.push("/payment-methods" as never); } }}
+                />
               )}
 
               {/* CTA */}

@@ -13,6 +13,7 @@ let mockUser: { id: number; username: string; shareCoins: number } | null = null
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: "2", requestId: "73" }),
   useRouter: () => ({ back: jest.fn(), push: jest.fn() }),
+  useFocusEffect: () => {},
 }));
 
 jest.mock("@/context/AuthContext", () => ({

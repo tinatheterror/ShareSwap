@@ -3,6 +3,8 @@ import {
   claimOpenedBorrowerCopy, claimOpenedOwnerLine, claimResolvedBorrowerCopy, claimResolvedCardView, claimResolvedOwnerLine,
   depositConfirmedStamp, depositNotificationKind, depositReleasedStamp, returnStampForViewer, CANCEL_BOOKING_MESSAGE, CLAIM_REVIEW_TOP,
 } from "../depositCopy";
+// These tests are about the hold wording and rules, so holds are ON here; HOLDS_ENABLED is false for launch (lib/holdsFlag.ts). The flag-off behaviour is in holdsOff tests (lib/__tests__/holdsOff.test.ts and components/__tests__/holdsOff*.test.tsx).
+jest.mock("../holdsFlag", () => ({ HOLDS_ENABLED: true, holdsEnabled: () => true }));
 
 const BANNED = /deposit secured|funds secured|payment completed|deposit processed|authorization expires/i;
 

@@ -1,5 +1,7 @@
 import { borrowDepositFee, borrowDepositMode, borrowRuleDays, processingFeeFor, shareCoinsForTier, shareCoinTier } from "../pricing-bands-core";
 import { BANDS } from "../testing/pricingBandsFixture";
+// These tests are about the hold wording and rules, so holds are ON here; HOLDS_ENABLED is false for launch (lib/holdsFlag.ts). The flag-off behaviour is in holdsOff tests (lib/__tests__/holdsOff.test.ts and components/__tests__/holdsOff*.test.tsx).
+jest.mock("../holdsFlag", () => ({ HOLDS_ENABLED: true, holdsEnabled: () => true }));
 
 // The list-an-item form shows the ShareCoin tier from the server's table: the owner's price range and the condition, never the AI value.
 describe("ShareCoin tier from the original price range and condition", () => {

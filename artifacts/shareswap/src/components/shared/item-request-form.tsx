@@ -1,3 +1,4 @@
+import { holdsEnabled } from "@/lib/holds-flag";
 import {
   Dialog,
   DialogContent,
@@ -763,7 +764,9 @@ export function ItemRequestForm({
                                   </>
                                 ) : (
                                   <p className="text-[10px] text-gray-400 mt-0.5">
-                                    ${depositCalc.finalDeposit} temporary card hold — not charged unless a claim is opened. No processing fee.
+                                    {holdsEnabled()
+                                      ? `${"$"}${depositCalc.finalDeposit} temporary card hold — not charged unless a claim is opened. No processing fee.`
+                                      : `${"$"}${depositCalc.finalDeposit} charged now and refunded after the item is returned.`}
                                   </p>
                                 );
                               })()}
@@ -889,7 +892,9 @@ export function ItemRequestForm({
                         <span className="text-gray-600">
                           <span className="font-medium">Trust Deposit</span>{" "}
                           <span className="italic">
-                            — Temporary card hold, not a charge. Released after the item is returned normally; not charged unless a claim is opened.
+                            {holdsEnabled()
+                              ? "— Temporary card hold, not a charge. Released after the item is returned normally; not charged unless a claim is opened."
+                              : "— Refundable charge. Refunded after the item is returned normally, unless a claim is opened. The processing fee is not refunded."}
                           </span>
                         </span>
                       </div>
@@ -951,7 +956,9 @@ export function ItemRequestForm({
                         <span className="text-green-500">🟢</span>
                         <span className="text-gray-600">
                           <span className="font-medium">Security Deposit</span>{" "}
-                          — Temporary card hold, not a charge. Released after the item is returned normally; not charged unless a claim is opened.
+                          {holdsEnabled()
+                            ? "— Temporary card hold, not a charge. Released after the item is returned normally; not charged unless a claim is opened."
+                            : "— Refundable charge. Refunded after the item is returned normally, unless a claim is opened. The processing fee is not refunded."}
                         </span>
                       </div>
                       <div className="flex items-center gap-2">

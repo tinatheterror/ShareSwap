@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { holdsEnabled } from "@/lib/holds-flag";
 import {
   Dialog,
   DialogContent,
@@ -239,7 +240,7 @@ export function HandoffConfirmationModal({
               </>
             ) : ownerPin?.waitingForDeposit ? (
               <div data-testid="handoff-code-waiting-for-deposit" className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-3 text-sm text-amber-800">
-                {ownerPin.message || "Waiting for the borrower to place their deposit hold."}
+                {ownerPin.message || (holdsEnabled() ? "Waiting for the borrower to place their deposit hold." : "Code will be available once the borrower has paid.")}
               </div>
             ) : ownerPin?.handoffNotYetOpen ? (
               <div data-testid="handoff-not-open" className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-3 text-center text-sm font-medium text-amber-800">

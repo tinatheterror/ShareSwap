@@ -5,6 +5,9 @@ import { OVERDUE_POLICY, claimAllowedAtStage } from "./overdue-policy.js";
 import { claimOpenedPushCopy } from "./claim-response-reminders.js";
 import { depositNotYetOpen, depositOpenCopy, depositOpensAt, formatDepositOpensDay, handoffNotOpenMessage, handoffNotYetOpen, handoffOpensAt, holdDepositOpensAt, isHoldBorrow } from "./deposit-timing.js";
 import { refundableConsentMessage, CHARGE_CONFIRM_LINE } from "./deposit-copy.js";
+// The hold mechanics are tested with holds ON; HOLDS_ENABLED is false for launch (deposit-bands.ts). The flag-off rules are tested in deposit-holds-off.test.ts.
+import { setHoldsEnabledForTests } from "./deposit-bands.js";
+setHoldsEnabledForTests(true);
 
 // A DST zone is pinned: the platform zone's rules differ between tz database versions (see request-dates tests).
 const LA = "America/Los_Angeles";

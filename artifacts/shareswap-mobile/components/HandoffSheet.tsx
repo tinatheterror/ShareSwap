@@ -18,6 +18,7 @@ import { markOwnConfirm } from "@/hooks/useRequestChangeHaptics";
 import { useColors } from "@/hooks/useColors";
 import { apiGet, apiPost } from "@/lib/api";
 import { inPersonDepositReminder } from "@/lib/depositCopy";
+import { holdsEnabled } from "@/lib/holdsFlag";
 
 interface HandoffSheetProps {
   visible: boolean;
@@ -234,7 +235,7 @@ export function HandoffSheet({
                 <Text style={ss.ownerCode}>{ownerPin.pin}</Text>
               </>
             ) : ownerPin?.waitingForDeposit ? (
-              <Text testID="handoff-code-waiting-for-deposit" style={{ color: "#92400e", fontSize: 13, textAlign: "center" }}>{ownerPin.message || OWNER_CODE_WAITING_FOR_HOLD}</Text>
+              <Text testID="handoff-code-waiting-for-deposit" style={{ color: "#92400e", fontSize: 13, textAlign: "center" }}>{ownerPin.message || (holdsEnabled() ? OWNER_CODE_WAITING_FOR_HOLD : "Code will be available once the borrower has paid.")}</Text>
             ) : ownerPin?.handoffNotYetOpen ? (
               <Text testID="handoff-not-open" style={{ color: "#92400e", fontSize: 14, fontFamily: "Inter_600SemiBold", textAlign: "center" }}>{ownerPin.message || handoffNotOpenText || "Handoff opens soon."}</Text>
             ) : ownerPin?.pinUsed ? (

@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { holdsEnabled } from "@/lib/holds-flag";
 
 /**
  * The money tables for borrowing, renting and ShareCoin tiers. They live on the server (api-server deposit-bands.ts and
@@ -76,6 +77,7 @@ export function borrowRuleDays(start: Date | string | null | undefined, end: Dat
 /** How a borrow's deposit is taken: held for 1 to maxHeldDays days, charged (and refunded) beyond that. Null until the numbers have loaded. */
 export function borrowDepositMode(bands: PricingBands | null, days: number): DepositMode | null {
   if (!bands) return null;
+  if (!holdsEnabled()) return "refundable_charge"; // holds are off (lib/holds-flag.ts): every in-app deposit is a charge
   return days <= bands.borrowDeposit.maxHeldDays ? "authorization" : "refundable_charge";
 }
 

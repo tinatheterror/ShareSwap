@@ -10,6 +10,8 @@ vi.mock("@/lib/queryClient", () => ({ apiRequest: vi.fn() }));
 vi.mock("@/components/shared/navbar", () => ({ Navbar: () => null }));
 
 import FAQPage from "../faq-page";
+// These tests are about the hold wording and rules, so holds are ON here; HOLDS_ENABLED is false for launch (lib/holds-flag.ts). The flag-off behaviour is in holds-off.test.tsx.
+vi.mock("@/lib/holds-flag", () => ({ HOLDS_ENABLED: true, holdsEnabled: () => true }));
 
 // jsdom has no layout: the page scrolls to the section it was linked to.
 Element.prototype.scrollIntoView = vi.fn();

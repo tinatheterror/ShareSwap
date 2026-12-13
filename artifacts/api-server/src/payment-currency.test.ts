@@ -35,6 +35,9 @@ import { sendPayout } from "./rental-payout-service.js";
 import { confirmRefundableDeposit, confirmRentalDeposit, createRentalPaymentHold, registerRoutes } from "./routes/routes.js";
 import { depositProcessingFee } from "./deposit-bands.js";
 import { ensurePaymentCurrencyColumn } from "./startup-migrations.js";
+// The hold mechanics are tested with holds ON; HOLDS_ENABLED is false for launch (deposit-bands.ts). The flag-off rules are tested in deposit-holds-off.test.ts.
+import { setHoldsEnabledForTests } from "./deposit-bands.js";
+setHoldsEnabledForTests(true);
 
 const UNIQUE = `payment-currency-${Date.now()}`;
 const PASSWORD = "PaymentCurrency!42";

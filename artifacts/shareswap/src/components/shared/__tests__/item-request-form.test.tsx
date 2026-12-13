@@ -12,6 +12,8 @@ vi.mock("@/hooks/use-verification", () => ({
 }));
 
 import { ItemRequestForm } from "../item-request-form";
+// These tests are about the hold wording and rules, so holds are ON here; HOLDS_ENABLED is false for launch (lib/holds-flag.ts). The flag-off behaviour is in holds-off.test.tsx.
+vi.mock("@/lib/holds-flag", () => ({ HOLDS_ENABLED: true, holdsEnabled: () => true }));
 
 const item = { id: 7, name: "Camping stove", tier: 2, replacementValue: 200, shareCoinPrice: "7", dollarsPrice: "14", securityDeposit: 70, photos: [], ownerId: 2 } as never;
 const renderForm = (requestType: "BORROW" | "RENT" = "BORROW") => render(

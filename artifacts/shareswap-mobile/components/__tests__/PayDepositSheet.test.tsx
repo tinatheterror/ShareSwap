@@ -4,6 +4,8 @@ import renderer from "react-test-renderer";
 import { PayDepositSheet } from "../PayDepositSheet";
 import { apiPost } from "@/lib/api";
 import { BANDS } from "@/lib/testing/pricingBandsFixture";
+// These tests are about the hold wording and rules, so holds are ON here; HOLDS_ENABLED is false for launch (lib/holdsFlag.ts). The flag-off behaviour is in holdsOff tests (lib/__tests__/holdsOff.test.ts and components/__tests__/holdsOff*.test.tsx).
+jest.mock("@/lib/holdsFlag", () => ({ HOLDS_ENABLED: true, holdsEnabled: () => true }));
 
 jest.setTimeout(30000);
 

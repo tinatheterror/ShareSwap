@@ -16,6 +16,8 @@ vi.mock("@stripe/react-stripe-js", () => ({
 }));
 
 import { TrustDepositModal } from "../trust-deposit-modal";
+// These tests are about the hold wording and rules, so holds are ON here; HOLDS_ENABLED is false for launch (lib/holds-flag.ts). The flag-off behaviour is in holds-off.test.tsx.
+vi.mock("@/lib/holds-flag", () => ({ HOLDS_ENABLED: true, holdsEnabled: () => true }));
 
 const ok = (body: unknown) => ({ json: async () => body });
 const renderModal = (over: { replacementValue?: number | null; startDate?: string; endDate?: string; maxChargeAckNeeded?: boolean } = {}) => render(

@@ -41,6 +41,7 @@ import {
 } from "@/lib/rental-calculator";
 import { usePricingBands } from "@/lib/pricing-bands";
 import { useRouter } from "expo-router";
+import { holdsEnabled } from "@/lib/holdsFlag";
 
 const PRIMARY_GREEN = "#16a34a";
 
@@ -290,7 +291,7 @@ export function PayRentalSheet({
             </View>
 
           /* ── Fallback consent: the card's authorization window was too short for the hold shown ── */
-          ) : refundableConsent ? (
+          ) : refundableConsent && holdsEnabled() ? (
             <View style={s.centeredWrap}>
               <Shield size={40} color={PRIMARY_GREEN} strokeWidth={1.5} />
               <Text style={[s.successTitle, { color: colors.foreground }]}>Your card can't hold this deposit</Text>

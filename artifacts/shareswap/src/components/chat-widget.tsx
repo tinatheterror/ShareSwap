@@ -1,4 +1,5 @@
 import { ACCEPT_BLOCKED_MESSAGE, AcceptBlockedNote, ITEM_HAS_ACCEPTED_REQUEST_CODE, isAcceptBlocked } from "@/components/accept-blocked";
+import { holdsEnabled } from "@/lib/holds-flag";
 import React, { useState, useEffect, useRef } from "react";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
@@ -314,7 +315,7 @@ function DepositPaymentForm({
           disabled={!stripe || isProcessing}
           className="flex-1 bg-primary hover:bg-primary/90"
         >
-          {isProcessing ? "Processing..." : "Place deposit hold"}
+          {isProcessing ? "Processing..." : holdsEnabled() ? "Place deposit hold" : "Place deposit"}
         </Button>
       </div>
     </form>
@@ -2754,7 +2755,7 @@ export function ChatWidget() {
             setSelectedRequest(null);
             toast({
               title: "Rental booking confirmed",
-              description: "Your deposit hold is authorized, not charged. Coordinate with the owner to pick up your rental.",
+              description: holdsEnabled() ? "Your deposit hold is authorized, not charged. Coordinate with the owner to pick up your rental." : "Your deposit is paid. Coordinate with the owner to pick up your rental.",
             });
           }}
         />

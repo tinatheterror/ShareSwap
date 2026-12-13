@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { holdsEnabled } from "@/lib/holds-flag";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
 import { Button } from "@/components/ui/button";
@@ -292,7 +293,7 @@ export function TrustDepositModal({
               <RefundablePaymentAuthentication clientSecret={authenticationClientSecret} onAuthenticated={() => confirmRefundableMutation.mutate(consent.consentEndpoint)} onCancel={onClose} />
             </Elements>
           </div>
-        ) : consent && !isCharge ? (
+        ) : consent && !isCharge && holdsEnabled() ? (
           /* ── Fallback consent: the sheet showed a hold, but the card's authorization window was too short for it ── */
           <div className="flex flex-col px-7 pt-8 pb-7" data-testid="screen-refundable-deposit-consent">
             <div className="text-center mb-6">

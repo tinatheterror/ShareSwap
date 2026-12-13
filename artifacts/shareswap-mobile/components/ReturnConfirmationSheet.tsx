@@ -20,6 +20,7 @@ import * as ImagePicker from "expo-image-picker";
 import { useColors } from "@/hooks/useColors";
 import { apiGet, apiPost, apiRequest } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
+import { holdsEnabled } from "@/lib/holdsFlag";
 
 interface ReturnConfirmationSheetProps {
   visible: boolean;
@@ -247,7 +248,9 @@ export function ReturnConfirmationSheet({
             <Text style={[ss.sub, { color: colors.mutedForeground }]}>
               {isRental
                 ? "You're returning this item before your rental period ends. No refund will be issued for unused days."
-                : "You're returning this item early. No penalty applies. Your deposit hold will be released once the owner confirms its safe return. You will not be charged."}
+                : holdsEnabled()
+                  ? "You're returning this item early. No penalty applies. Your deposit hold will be released once the owner confirms its safe return. You will not be charged."
+                  : "You're returning this item early. No penalty applies. Your deposit is refunded once the owner confirms its safe return."}
             </Text>
           )}
 
@@ -338,7 +341,9 @@ export function ReturnConfirmationSheet({
                 <Text style={{ color: "#1d4ed8", fontSize: 13, flex: 1 }}>
                   {isRental
                     ? "You keep the full rental amount — no refund for unused days."
-                    : "No ShareCoins deducted for early return. The borrower's deposit hold will be released (they will not be charged)."}
+                    : holdsEnabled()
+                    ? "No ShareCoins deducted for early return. The borrower's deposit hold will be released (they will not be charged)."
+                    : "No ShareCoins deducted for early return. The borrower's deposit will be refunded."}
                 </Text>
               </View>
             )}

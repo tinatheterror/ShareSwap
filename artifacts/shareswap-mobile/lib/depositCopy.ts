@@ -9,6 +9,7 @@
  */
 
 import { formatMoney } from "./money";
+import { holdsEnabled } from "./holdsFlag";
 
 export type DepositPhase = "none" | "hold" | "charged" | "released" | "resolved";
 
@@ -89,7 +90,7 @@ export function depositPhaseLabel(phase: DepositPhase, refundable = false): stri
   switch (phase) {
     case "hold": return "Temporary hold";
     case "charged": return refundable ? "Refundable deposit charged" : "Charged (claim open)";
-    case "released": return "Hold released";
+    case "released": return holdsEnabled() ? "Hold released" : "Deposit refunded";
     case "resolved": return "Claim resolved";
     default: return "No deposit";
   }
@@ -108,7 +109,7 @@ export function depositPhaseDescription(
         ? `${amt} refundable deposit charge. Refunded after the item is returned in good condition.`
         : `${formatMoney(opts.chargedAmount ?? opts.amount, opts.currency)} charged because a claim was opened. It may be refunded depending on the outcome.`;
     case "released":
-      return `${amt} deposit hold released. You were not charged.`;
+      return holdsEnabled() ? `${amt} deposit hold released. You were not charged.` : `${amt} deposit refunded to your card.`;
     case "resolved":
       return "The claim was resolved. See the refund and retained amounts below.";
     default:
@@ -192,6 +193,7 @@ export function holdPlacedMessage(amount: number | string | null | undefined, cu
   return `Your ${formatMoney(amount, currency)} deposit hold is in place. You have not been charged. ${NOT_CHARGED_UNLESS_CLAIM}`;
 }
 export function holdReleasedMessage(amount: number | string | null | undefined, currency?: string | null): string {
+  if (!holdsEnabled()) return `${formatMoney(amount, currency)} deposit refunded to your card.`;
   return `${formatMoney(amount, currency)} deposit hold released. You were not charged.`;
 }
 export const CANCEL_BOOKING_MESSAGE = "Your deposit hold will be released. You will not be charged.";

@@ -29,6 +29,7 @@ import { calculateSecurityDeposit } from "@/lib/deposit-calculator";
 import { usePricingBands, borrowDepositFee, borrowDepositMode, borrowRuleDays } from "@/lib/pricing-bands";
 import { paymentErrorMessage } from "@/lib/payment-error";
 import { CARD_VERIFICATION_MESSAGE, CARD_VERIFICATION_REQUIRED_CODE, HOLD_CONFIRM_LINE, DEPOSIT_HOLD_FAILURE_NOTE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, formatMoney } from "@/lib/depositCopy";
+import { holdsEnabled } from "@/lib/holdsFlag";
 
 const PRIMARY = "#0d9488";
 
@@ -316,7 +317,7 @@ export function PayDepositSheet({
                 <Text style={s.primaryBtnText}>Done</Text>
               </Pressable>
             </View>
-          ) : refundableConsent ? (
+          ) : refundableConsent && holdsEnabled() ? (
             <View style={s.content}>
               <Text style={[s.title, { color: colors.foreground }]}>Your card can’t hold this deposit</Text>
               <View style={[s.breakdownBox, { backgroundColor: colors.muted, borderColor: colors.border }]}>

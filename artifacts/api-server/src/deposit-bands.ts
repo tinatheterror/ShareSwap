@@ -44,7 +44,22 @@ export const WEEKLY_RATE_FLOOR = 3;
 // processing fee: Stripe's cost, plus a markup, rounded up. The deposit and the fee are ONE payment (the card is charged deposit + fee
 // once), so Stripe's fixed fee is paid once; only the deposit is refunded later (deposit-charge.ts), a partial refund.
 
-/** Borrows of this many days or fewer are held; longer ones are charged. (Rentals are never held.) */
+/**
+ * THE switch for deposit holds. Off for launch: every in-app trust deposit is a refundable charge with the processing fee (what a borrow of 4
+ * days or more already is), because a card hold only lasts about a week (Visa online holds ~4d18h) and is not long enough to cover the borrow
+ * plus the return and claim buffers. All the hold code stays and runs again when this is true (docs/post-launch.md, "Deposit holds"). The web
+ * (lib/holds-flag.ts) and mobile (lib/holdsFlag.ts) apps have the same switch and must be changed together.
+ */
+export const HOLDS_ENABLED = false;
+let holdsOverrideForTests: boolean | null = null;
+/** The switch as the code reads it. Tests that exercise the hold mechanics turn it on with setHoldsEnabledForTests. */
+export const holdsEnabled = (): boolean => holdsOverrideForTests ?? HOLDS_ENABLED;
+export function setHoldsEnabledForTests(value: boolean | null): void {
+  if (process.env.NODE_ENV === "production") throw new Error("setHoldsEnabledForTests is for tests only");
+  holdsOverrideForTests = value;
+}
+
+/** Borrows of this many days or fewer are held (while HOLDS_ENABLED); longer ones are charged. (Rentals are never held.) */
 export const MAX_HELD_BORROW_DAYS = 3;
 /** Stripe's card fee: this share of each charge plus a fixed amount (Stripe Canada's standard domestic rate: 2.9% + $0.30). */
 export const STRIPE_FEE_PERCENT = 0.029;
@@ -63,9 +78,9 @@ export function borrowDays(startDate: Date | string | null | undefined, endDate:
   return Math.max(1, Number.isFinite(days) ? days : 1);
 }
 
-/** How a borrow's deposit is taken: held for 1 to MAX_HELD_BORROW_DAYS days, charged (refundably) beyond that. */
+/** How a borrow's deposit is taken: held for 1 to MAX_HELD_BORROW_DAYS days, charged (refundably) beyond that. With holds off, always charged. */
 export function borrowDepositMode(days: number): DepositMode {
-  return days <= MAX_HELD_BORROW_DAYS ? "authorization" : "refundable_charge";
+  return holdsEnabled() && days <= MAX_HELD_BORROW_DAYS ? "authorization" : "refundable_charge";
 }
 
 /** How a rental's deposit is taken: always a refundable charge, whatever the length (one payment of rental + deposit + fee). */
@@ -147,7 +162,7 @@ export function pricingBandsPayload() {
     rentalDiscounts: RENTAL_DISCOUNTS,
     // The borrow deposit's hold-or-charge rule and the processing fee's rates (one fee for borrows and rentals), so the apps can show what the server will charge.
     borrowDeposit: {
-      maxHeldDays: MAX_HELD_BORROW_DAYS,
+      maxHeldDays: holdsEnabled() ? MAX_HELD_BORROW_DAYS : 0, // 0: nothing is held, every borrow is charged (HOLDS_ENABLED)
       stripePercent: STRIPE_FEE_PERCENT,
       stripeFixed: STRIPE_FEE_FIXED,
       markup: DEPOSIT_FEE_MARKUP,

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { holdsEnabled } from "@/lib/holds-flag";
 import {
   Dialog,
   DialogContent,
@@ -132,7 +133,7 @@ function SavedCardConfirmForm(props: FormProps) {
           ) : (
             <>
               <span className="flex items-center gap-1.5 leading-none"><CreditCard className="h-4 w-4" />Pay ${totalChargedToday.toFixed(2)}</span>
-              <span className="text-[10px] opacity-75 font-normal leading-none -mt-0.5">Plus a separate {formatMoney(depositAmount)} deposit hold</span>
+              <span className="text-[10px] opacity-75 font-normal leading-none -mt-0.5">{holdsEnabled() ? `Plus a separate ${formatMoney(depositAmount)} deposit hold` : `Plus a refundable ${formatMoney(depositAmount)} deposit`}</span>
             </>
           )}
         </Button>
@@ -302,7 +303,7 @@ function PayAndConfirmForm({
       <div className="flex gap-2 pt-1">
         <Button type="button" variant="outline" onClick={onCancel} disabled={isProcessing} className="flex-1" data-testid="button-cancel-rental-payment">Cancel</Button>
         <Button type="submit" disabled={!stripe || isProcessing} className="flex-1 bg-green-600 hover:bg-green-700 text-white" data-testid="button-pay-rental-and-authorize-deposit">
-          {isProcessing ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Processing…</> : <><CreditCard className="h-4 w-4 mr-2" />Pay rental & place deposit hold</>}
+          {isProcessing ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Processing…</> : <><CreditCard className="h-4 w-4 mr-2" />{holdsEnabled() ? "Pay rental & place deposit hold" : "Pay rental & deposit"}</>}
         </Button>
       </div>
     </form>
@@ -483,7 +484,7 @@ export function RentalDepositModal({
                 <RefundablePaymentAuthentication clientSecret={authenticationClientSecret} onAuthenticated={() => confirmRefundableMutation.mutate(consent.consentEndpoint)} onCancel={handleClose} />
               </Elements>
             </div>
-          ) : consent && !isCharge ? (
+          ) : consent && !isCharge && holdsEnabled() ? (
             <div data-testid="screen-rental-refundable-deposit-consent">
               <p className="text-base font-semibold text-gray-900 text-center mb-3">Your card can’t hold this deposit</p>
               <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900 mb-4" data-testid="text-rental-refundable-consent-message">{consent.consentMessage}</div>

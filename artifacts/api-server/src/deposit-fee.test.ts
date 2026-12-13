@@ -6,6 +6,9 @@ import {
 import { CHARGE_CONFIRM_LINE, PROCESSING_FEE_NOT_REFUNDABLE, refundableConsentMessage } from "./deposit-copy.js";
 import { computeAuthoritativeRentalPricing } from "./rental-pricing.js";
 import { depositRefundAmount, refundableDepositCents } from "./deposit-charge.js";
+// The hold mechanics are tested with holds ON; HOLDS_ENABLED is false for launch (deposit-bands.ts). The flag-off rules are tested in deposit-holds-off.test.ts.
+import { setHoldsEnabledForTests } from "./deposit-bands.js";
+setHoldsEnabledForTests(true);
 
 // The borrow deposit: held for 1-3 days (no fee), charged and refunded for 4 days or more (the borrower pays Stripe's cost plus 25%). Every rental is charged.
 

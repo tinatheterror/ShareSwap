@@ -21,6 +21,9 @@ import {
   resolveHandoffSweepMode,
   runHandoffDeadlineSweep,
 } from "./handoff-deadline-service.js";
+// The hold mechanics are tested with holds ON; HOLDS_ENABLED is false for launch (deposit-bands.ts). The flag-off rules are tested in deposit-holds-off.test.ts.
+import { setHoldsEnabledForTests } from "./deposit-bands.js";
+setHoldsEnabledForTests(true);
 
 // The handoff sweep now has one transition: an ACCEPTED request whose in-app deposit is unpaid 48 hours after acceptance is
 // cancelled. A handoff is confirmed by the code alone, so there is no auto-confirm and no flagging to test.

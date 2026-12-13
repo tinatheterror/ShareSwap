@@ -1,4 +1,5 @@
 import { useParams, Link, useLocation } from "wouter";
+import { holdsEnabled } from "@/lib/holds-flag";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { Navbar } from "@/components/shared/navbar";
@@ -187,12 +188,12 @@ function buildTimeline(tx: TransactionDetail): TimelineEvent[] {
   }
   if (tx.depositAuthorizedAt) {
     events.push({
-      label: "Deposit hold authorized",
+      label: holdsEnabled() ? "Deposit hold authorized" : "Deposit paid",
       timestamp: tx.depositAuthorizedAt,
       icon: <Lock className="h-4 w-4 text-white" />,
       iconBg: "bg-purple-500",
       metadata: tx.trustDepositAmount
-        ? `${formatMoney(tx.trustDepositAmount, tx.paymentCurrency)} deposit hold — not charged`
+        ? holdsEnabled() ? `${formatMoney(tx.trustDepositAmount, tx.paymentCurrency)} deposit hold — not charged` : `${formatMoney(tx.trustDepositAmount, tx.paymentCurrency)} refundable deposit`
         : undefined,
     });
   }
@@ -258,7 +259,7 @@ function buildTimeline(tx: TransactionDetail): TimelineEvent[] {
   }
   if (tx.depositReleasedAt && !["captured", "settled"].includes((tx.depositStatus ?? "").toLowerCase())) {
     events.push({
-      label: "Deposit hold released",
+      label: holdsEnabled() ? "Deposit hold released" : "Deposit refunded",
       timestamp: tx.depositReleasedAt,
       icon: <Unlock className="h-4 w-4 text-white" />,
       iconBg: "bg-green-600",
@@ -576,14 +577,14 @@ export default function TransactionDetailPage() {
                       {tx.depositAuthorizedAt && (
                         <p className="text-xs text-muted-foreground flex items-center gap-1.5">
                           <Lock className="h-3.5 w-3.5" />
-                          Deposit hold authorized on{" "}
+                          {holdsEnabled() ? "Deposit hold authorized on" : "Deposit paid on"}{" "}
                           {format(new Date(tx.depositAuthorizedAt), "MMM d, yyyy 'at' h:mm a")}
                         </p>
                       )}
                       {tx.depositReleasedAt && !["captured", "settled"].includes((tx.depositStatus ?? "").toLowerCase()) && (
                         <p className="text-xs text-green-600 flex items-center gap-1.5">
                           <Unlock className="h-3.5 w-3.5" />
-                          Hold released on{" "}
+                          {holdsEnabled() ? "Hold released on" : "Deposit refunded on"}{" "}
                           {format(new Date(tx.depositReleasedAt), "MMM d, yyyy 'at' h:mm a")}
                         </p>
                       )}

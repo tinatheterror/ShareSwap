@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { REPLAY_LABEL } from "@workspace/onboarding-content";
 import { Button } from "@/components/ui/button";
+import { holdsEnabled } from "@/lib/holds-flag";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
@@ -326,7 +327,7 @@ export default function FAQPage() {
                         { icon: Search, label: "Find & Request Item" },
                         {
                           icon: Lock,
-                          label: "Deposit hold authorized",
+                          label: holdsEnabled() ? "Deposit hold authorized" : "Deposit paid",
                         },
                         { icon: MapPin, label: "Item Pickup" },
                         {
@@ -335,7 +336,7 @@ export default function FAQPage() {
                         },
                         { icon: Package, label: "Use Item With Care" },
                         { icon: CheckCircle, label: "Return Item" },
-                        { icon: Wallet, label: "Deposit hold released" },
+                        { icon: Wallet, label: holdsEnabled() ? "Deposit hold released" : "Deposit refunded" },
                       ].map((step, i, arr) => (
                         <div key={i} className="flex items-center gap-2">
                           <div className="flex flex-col items-center">
@@ -366,7 +367,7 @@ export default function FAQPage() {
                         { icon: ThumbsUp, label: "Approve Request" },
                         {
                           icon: Lock,
-                          label: "Borrower deposit hold placed",
+                          label: holdsEnabled() ? "Borrower deposit hold placed" : "Borrower deposit paid",
                         },
                         { icon: MapPin, label: "Item Handoff" },
                         {
@@ -374,7 +375,7 @@ export default function FAQPage() {
                           label: "ShareCoins earned at handoff",
                         },
                         { icon: RotateCcw, label: "Item Returned" },
-                        { icon: Wallet, label: "Deposit hold released" },
+                        { icon: Wallet, label: holdsEnabled() ? "Deposit hold released" : "Deposit refunded" },
                       ].map((step, i, arr) => (
                         <div key={i} className="flex items-center gap-2">
                           <div className="flex flex-col items-center">
@@ -420,7 +421,7 @@ export default function FAQPage() {
                       Platform Fees
                     </p>
                     <p className="text-xs text-gray-500">
-                      No platform fee on rentals until June 1, 2027. After that, rentals have a 5% platform fee, taken from the owner's earnings; the renter pays the listed price. A deposit hold (a borrow of 3 days or less) has no processing fee of its own. A refundable deposit (a borrow of 4 days or more) and every rental show a processing fee before you pay.
+                      No platform fee on rentals until June 1, 2027. After that, rentals have a 5% platform fee, taken from the owner's earnings; the renter pays the listed price. {holdsEnabled() ? "A deposit hold (a borrow of 3 days or less) has no processing fee of its own. A refundable deposit (a borrow of 4 days or more) and every rental show a processing fee before you pay." : "In-app deposits are a refundable charge plus a non-refundable processing fee, shown before you pay. Deposits handled in person have no processing fee."}
                     </p>
                   </div>
                   <div>
@@ -1137,6 +1138,8 @@ export default function FAQPage() {
                   What is a trust deposit for borrowing?
                 </AccordionTrigger>
                 <AccordionContent className="text-gray-600 space-y-3">
+                  {holdsEnabled() ? (
+                    <>
                   <p>
                     A <span className="font-semibold">trust deposit</span> is a{" "}
                     <span className="font-semibold">hold on your card</span>{" "}
@@ -1167,6 +1170,38 @@ export default function FAQPage() {
                 <p className="text-sm mt-2" data-testid="text-faq-five-day-rule-borrow">
                     Borrows of 3 days or less use a deposit hold, not a charge. Borrows of 4 days or more, and every rental, use a refundable charge, taken in the same payment as the rental and its processing fee for a rental, and refunded after a safe return unless a claim is opened. You see which one applies, with the amounts, before you pay.
                   </p>
+                    </>
+                  ) : (
+                    <>
+                      <p>
+                        A <span className="font-semibold">trust deposit</span> is a{" "}
+                        <span className="font-semibold">refundable charge</span>{" "}
+                        taken when you borrow an item in the app. It's there to
+                        protect the lender. You also pay a{" "}
+                        <span className="font-semibold">processing fee</span>,
+                        which is not refundable.
+                      </p>
+                      <p data-testid="text-faq-charge-refund">
+                        After the item is returned normally, the deposit is
+                        refunded to your card (it can take 5–10 business days to
+                        show). If a claim is opened, the deposit may be used for
+                        the claim while it is reviewed, and refunded if you're
+                        not responsible.
+                      </p>
+                      <p className="text-sm" data-testid="text-faq-charge-timing">
+                        You can pay as soon as the request is accepted. Pay
+                        within 48 hours of acceptance, or the request expires.
+                        The owner's handoff code is not shown until you have
+                        paid.
+                      </p>
+                      <p className="text-sm" data-testid="text-faq-fee-rules">
+                        In-app deposits are a refundable charge plus a
+                        non-refundable processing fee. Deposits handled in
+                        person have no processing fee, but ShareSwap is not
+                        responsible for them and no platform protection applies.
+                      </p>
+                    </>
+                  )}
                   </AccordionContent>
               </AccordionItem>
               <AccordionItem value="deposit-2">
@@ -1239,6 +1274,8 @@ export default function FAQPage() {
                     (never more than the item is worth), but the final amount is
                     up to you.
                   </p>
+                  {holdsEnabled() ? (
+                    <>
                   <p className="text-sm italic text-gray-500">
                     A rental's deposit is always a refundable charge, whatever
                     the length. Only a borrow of 3 days or less uses a hold:
@@ -1248,6 +1285,14 @@ export default function FAQPage() {
                   <p className="text-sm" data-testid="text-faq-five-day-rule-rental">
                     Borrows of 3 days or less use a deposit hold, not a charge. Borrows of 4 days or more, and every rental, use a refundable charge, taken in the same payment as the rental and its processing fee for a rental, and refunded after a safe return unless a claim is opened. You see which one applies, with the amounts, before you pay.
                   </p>
+                    </>
+                  ) : (
+                    <p className="text-sm italic text-gray-500" data-testid="text-faq-fee-rules-rental">
+                      In-app deposits are a refundable charge plus a
+                      non-refundable processing fee. Deposits handled in person
+                      have no processing fee.
+                    </p>
+                  )}
                 </AccordionContent>
               </AccordionItem>
               <AccordionItem value="deposit-2b">
@@ -1270,8 +1315,9 @@ export default function FAQPage() {
                 <AccordionContent className="text-gray-600 space-y-3">
                   <p>The processing fee covers card processing and payment handling.</p>
                   <p>
-                    It applies to every rental, and to borrows of 4 days or more, where the deposit is charged to your card and refunded after the
-                    return. Borrows of 3 days or less use a hold, so they have no processing fee.
+                    {holdsEnabled()
+                      ? "It applies to every rental, and to borrows of 4 days or more, where the deposit is charged to your card and refunded after the return. Borrows of 3 days or less use a hold, so they have no processing fee."
+                      : "It applies to every in-app deposit (every borrow and every rental): the deposit is charged to your card and refunded after the return, and the processing fee is not refunded. Deposits handled in person have no processing fee."}
                   </p>
                   <p>It is based on the total charged, and you always see the exact amount before you pay.</p>
                   <p>
@@ -1424,7 +1470,7 @@ export default function FAQPage() {
                     </li>
                     <li className="flex items-start gap-2">
                       <CheckCircle className="h-4 w-4 text-[#0DCEA1] mt-0.5 flex-shrink-0" />
-                      <span>Your deposit hold is released — you were not charged</span>
+                      <span>{holdsEnabled() ? "Your deposit hold is released — you were not charged" : "Your deposit is refunded to your card"}</span>
                     </li>
                     <li className="flex items-start gap-2">
                       <CheckCircle className="h-4 w-4 text-[#0DCEA1] mt-0.5 flex-shrink-0" />
@@ -1485,8 +1531,9 @@ export default function FAQPage() {
                     <li className="flex items-start gap-2">
                       <CheckCircle className="h-4 w-4 text-[#0DCEA1] mt-0.5 flex-shrink-0" />
                       <span>
-                        A deposit hold is placed during each borrowing
-                        or renting transaction
+                        {holdsEnabled()
+                          ? "A deposit hold is placed during each borrowing or renting transaction"
+                          : "A refundable deposit is charged during each borrowing or renting transaction"}
                       </span>
                     </li>
                     <li className="flex items-start gap-2">
@@ -1823,7 +1870,7 @@ export default function FAQPage() {
                       <ul className="text-sm space-y-1">
                         <li>• Responsibility transfers at handoff</li>
                         <li>• Both parties confirm in-person</li>
-                        <li>• Deposit hold authorized immediately</li>
+                        <li>• {holdsEnabled() ? "Deposit hold authorized immediately" : "Deposit charged immediately"}</li>
                       </ul>
                     </div>
                     <div className="bg-white rounded-lg p-3">
@@ -1838,7 +1885,7 @@ export default function FAQPage() {
                         </li>
                         <li>• Sender handles courier issues</li>
                         <li>
-                          • Deposit hold authorized after delivery confirmation
+                          • {holdsEnabled() ? "Deposit hold authorized after delivery confirmation" : "Deposit charged after delivery confirmation"}
                         </li>
                         <li>
                           • ShareSwap does not cover courier-related loss or

@@ -8,6 +8,9 @@ import { sendDepositOpenNotifications } from "./deposit-open-reminders.js";
 import { depositOpensAt, DEPOSIT_NOT_OPEN_CODE, formatDepositOpensDay, handoffNotOpenMessage, handoffOpensAt, HANDOFF_NOT_OPEN_CODE } from "./deposit-timing.js";
 import { formatClaimDeadline } from "./hold-claim-deadline.js";
 import { addCalendarDays, calendarDayInZone, timezoneForRequest } from "./request-dates.js";
+// The hold mechanics are tested with holds ON; HOLDS_ENABLED is false for launch (deposit-bands.ts). The flag-off rules are tested in deposit-holds-off.test.ts.
+import { setHoldsEnabledForTests } from "./deposit-bands.js";
+setHoldsEnabledForTests(true);
 
 // Borrows of 3 days or less take their deposit as a HOLD, paid from 12:00 AM (platform zone) the day before the start. These tests drive the
 // routes and the sweep that depend on it. None of them reaches Stripe: every call here is refused or answered before a card is touched.

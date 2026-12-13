@@ -1,3 +1,5 @@
+import { holdsEnabled } from "./holdsFlag";
+
 /**
  * The numbers behind every price the app shows before the server charges anything: deposit bands, rental rates, discounts, trust
  * levels and ShareCoin tiers. They come from GET /api/pricing-bands (see pricing-bands.ts); the app keeps no copy of these tables, so it
@@ -56,6 +58,7 @@ export function borrowRuleDays(start: Date | string | null | undefined, end: Dat
 /** How a borrow's deposit is taken: held for 1 to maxHeldDays days, charged (and refunded) beyond that. Null until the numbers have loaded. */
 export function borrowDepositMode(bands: PricingBands | null, days: number): DepositMode | null {
   if (!bands) return null;
+  if (!holdsEnabled()) return "refundable_charge"; // holds are off (lib/holdsFlag.ts): every in-app deposit is a charge
   return days <= bands.borrowDeposit.maxHeldDays ? "authorization" : "refundable_charge";
 }
 

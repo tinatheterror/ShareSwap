@@ -11,6 +11,7 @@
 export type DepositPhase = "none" | "hold" | "charged" | "released" | "resolved";
 
 import { formatMoney } from "./money";
+import { holdsEnabled } from "@/lib/holds-flag";
 
 export { formatMoney };
 
@@ -169,10 +170,11 @@ export const REFUNDABLE_CHARGE_NOTE =
   "This is a real, refundable charge (not a deposit hold). It is refunded after the item is returned safely unless a claim is opened.";
 
 export function holdReleasedTitle(): string {
-  return "Deposit hold released";
+  return holdsEnabled() ? "Deposit hold released" : "Deposit refunded";
 }
 
 export function holdReleasedBody(amount: number | string | null | undefined, currency?: string | null): string {
+  if (!holdsEnabled()) return `${formatMoney(amount, currency)} deposit refunded to your card.`; // holds are off: it was a charge
   return `${formatMoney(amount, currency)} deposit hold released. You were not charged.`;
 }
 
@@ -227,7 +229,7 @@ export function depositPhaseCopy(deposit: DepositLike | null | undefined, opts?:
       };
     case "released":
       return {
-        label: "Hold released",
+        label: holdsEnabled() ? "Hold released" : "Deposit refunded",
         description: holdReleasedBody(amount),
         tone: "released",
       };

@@ -10,6 +10,10 @@ import { REPLAY_LABEL } from "@workspace/onboarding-content";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
 import { COURIER_AVAILABLE } from "@/lib/courier";
+import { holdsEnabled } from "@/lib/holdsFlag";
+
+// Deposit holds are off for launch (lib/holdsFlag.ts): the hold wording below shows only when they are on.
+const H = holdsEnabled();
 
 /** Same lucide icons the web Help page uses. */
 const ICONS = {
@@ -126,12 +130,12 @@ const BORROW_FLOW: Flow = {
   title: "Borrow",
   steps: [
     { icon: "search", label: "Find & Request Item" },
-    { icon: "lock", label: "Deposit hold authorized" },
+    { icon: "lock", label: H ? "Deposit hold authorized" : "Deposit paid" },
     { icon: "map-pin", label: "Item Pickup" },
     { icon: "coins", label: "ShareCoins charged upon pickup" },
     { icon: "package", label: "Use Item With Care" },
     { icon: "check-circle", label: "Return Item" },
-    { icon: "wallet", label: "Deposit hold released" },
+    { icon: "wallet", label: H ? "Deposit hold released" : "Deposit refunded" },
   ],
 };
 const LEND_FLOW: Flow = {
@@ -139,11 +143,11 @@ const LEND_FLOW: Flow = {
   steps: [
     { icon: "camera", label: "List Item" },
     { icon: "thumbs-up", label: "Approve Request" },
-    { icon: "lock", label: "Borrower deposit hold placed" },
+    { icon: "lock", label: H ? "Borrower deposit hold placed" : "Borrower deposit paid" },
     { icon: "map-pin", label: "Item Handoff" },
     { icon: "coins", label: "ShareCoins earned at handoff" },
     { icon: "rotate-ccw", label: "Item Returned" },
-    { icon: "wallet", label: "Deposit hold released" },
+    { icon: "wallet", label: H ? "Deposit hold released" : "Deposit refunded" },
   ],
 };
 
@@ -195,8 +199,8 @@ const EXCHANGE_IN_PERSON_ONLY: Block[] = [
 ];
 const COURIER_RESPONSIBILITY_FAQ: Faq = { q: "Who is responsible during delivery?", blocks: [
         { t: "p", text: "Responsibility depends on your delivery method and who books the courier:" },
-        { t: "box", tone: "mint", icon: "map-pin", iconColor: "#0BB88C", title: "Exchange Item In Person", items: ["Responsibility transfers at handoff", "Both parties confirm in-person", "Deposit hold authorized immediately"] },
-        { t: "box", tone: "blue", icon: "truck", iconColor: "#1D4ED8", title: "Uber Direct Courier", items: ["Any loss or damage during transit is the responsibility of the courier service", "Sender handles courier issues", "Deposit hold authorized after delivery confirmation", "ShareSwap does not cover courier-related loss or damage"] },
+        { t: "box", tone: "mint", icon: "map-pin", iconColor: "#0BB88C", title: "Exchange Item In Person", items: ["Responsibility transfers at handoff", "Both parties confirm in-person", H ? "Deposit hold authorized immediately" : "Deposit charged immediately"] },
+        { t: "box", tone: "blue", icon: "truck", iconColor: "#1D4ED8", title: "Uber Direct Courier", items: ["Any loss or damage during transit is the responsibility of the courier service", "Sender handles courier issues", H ? "Deposit hold authorized after delivery confirmation" : "Deposit charged after delivery confirmation", "ShareSwap does not cover courier-related loss or damage"] },
         { t: "box", tone: "amber", title: "What happens if the courier loses or damages the item?", text: "The party who booked the courier handles the claim with the delivery service. The trust-deposit is not charged for courier issues — only for issues after successful delivery." },
       ] };
 
@@ -231,11 +235,18 @@ const FAQS: { section: string; items: Faq[] }[] = [
     section: "Deposits & Protection",
     items: [
       { q: "What is a trust deposit for borrowing?", blocks: [
+        ...(H ? ([
         { t: "p", text: "A trust deposit is a hold on your card placed when you borrow an item. It's there to protect the lender. It's a hold, not a charge — your card may show the amount as pending or temporarily unavailable." },
         { t: "p", text: "The hold covers your scheduled return date plus two extra days (one for return processing, one for the owner to open a claim). After the item is returned normally, the hold is released. If a claim is opened, the deposit may be charged while the claim is reviewed, and refunded if you're not responsible." },
         { t: "p", text: "For a borrow of 3 days or less, you pay the deposit hold from 12:00 AM (Vancouver time) on the day before the borrow starts, not earlier, and the owner's handoff code is not shown until the hold is placed. The owner can open a claim until 24 hours before the hold expires; after that the hold is released and the owner is no longer covered by it." },
         { t: "i", text: "Your deposit is not a fee — it's not charged unless a claim is opened." },
         { t: "p", text: "Borrows of 3 days or less use a deposit hold, not a charge. Borrows of 4 days or more, and every rental, use a refundable charge, taken in the same payment as the rental and its processing fee for a rental, and refunded after a safe return unless a claim is opened. You see which one applies, with the amounts, before you pay." },
+        ] as Block[]) : ([
+          { t: "p", text: "A trust deposit is a refundable charge, taken when you borrow an item in the app. It's there to protect the lender. You also pay a processing fee, which is not refundable." },
+          { t: "p", text: "After the item is returned normally, the deposit is refunded to your card (it can take 5–10 business days to show). If a claim is opened, the deposit may be used for the claim while it is reviewed, and refunded if you're not responsible." },
+          { t: "p", text: "You can pay as soon as the request is accepted. Pay within 48 hours of acceptance, or the request expires. The owner's handoff code is not shown until you have paid." },
+          { t: "p", text: "In-app deposits are a refundable charge plus a non-refundable processing fee. Deposits handled in person have no processing fee, but ShareSwap is not responsible for them and no platform protection applies." },
+        ] as Block[])),
       ] },
       { q: "How are trust deposits calculated?", blocks: [
         { t: "bullets", items: ["Your trust score lowers the deposit", "Higher trust = smaller deposit", "Each deposit band (set by the item's replacement value) has a base deposit percentage", "Trust score discount is applied on top", "Minimum deposit is $5"] },
@@ -243,19 +254,23 @@ const FAQS: { section: string; items: Faq[] }[] = [
         { t: "h", text: "Trust Deposit Exchange Options" },
         { t: "p", text: "You can exchange trust deposits in two ways:" },
         { t: "box", tone: "mint", title: "In-App (Recommended)", items: ["Secure payment handling", "Automatic deposit tracking", "Small service fee applies"] },
-        { t: "box", tone: "gray", title: "In Person (Free)", items: ["Exchange items and deposits directly", "No platform fees", "You handle the handoff yourselves"] },
+        { t: "box", tone: "gray", title: "In Person (Free)", items: ["Exchange items and deposits directly", "No platform fees and no processing fee", "You handle the handoff yourselves"] },
         { t: "i", text: "Same protections. Different convenience levels." },
       ] },
       { q: "What is the security deposit for renting?", blocks: [
         { t: "p", text: "A security deposit is a refundable charge, taken in the same payment as your rental, to protect the owner. When the item is returned normally, it is refunded in full (the processing fee is not part of it)." },
         { t: "p", text: "We suggest a deposit based on the item's replacement value, but the final amount is up to you. It can never be more than the item is worth." },
+        ...(H ? ([
         { t: "i", text: "A rental's deposit is always a refundable charge, whatever the length. Only a borrow of 3 days or less uses a hold: your card may show the amount as pending, and it is not charged unless a claim is opened." },
         { t: "p", text: "Borrows of 3 days or less use a deposit hold, not a charge. Borrows of 4 days or more, and every rental, use a refundable charge, taken in the same payment as the rental and its processing fee for a rental, and refunded after a safe return unless a claim is opened. You see which one applies, with the amounts, before you pay." },
+        ] as Block[]) : ([
+          { t: "i", text: "In-app deposits are a refundable charge plus a non-refundable processing fee. Deposits handled in person have no processing fee." },
+        ] as Block[])),
       ] },
       { q: "Deposits don't increase for longer durations", blocks: [{ t: "p", text: "Deposits protect against loss or damage — risks that exist regardless of how long an item is borrowed or rented. For that reason, deposits are based on the item's value, not the borrow duration." }] },
       { q: FEE_FAQ_QUESTION, blocks: [
         { t: "p", text: "The processing fee covers card processing and payment handling." },
-        { t: "p", text: "It applies to every rental, and to borrows of 4 days or more, where the deposit is charged to your card and refunded after the return. Borrows of 3 days or less use a hold, so they have no processing fee." },
+        { t: "p", text: H ? "It applies to every rental, and to borrows of 4 days or more, where the deposit is charged to your card and refunded after the return. Borrows of 3 days or less use a hold, so they have no processing fee." : "It applies to every in-app deposit (every borrow and every rental): the deposit is charged to your card and refunded after the return, and the processing fee is not refunded. Deposits handled in person have no processing fee." },
         { t: "p", text: "It is based on the total charged, and you always see the exact amount before you pay." },
         { t: "p", text: "If you cancel, the processing fee isn't refunded (if the owner cancels, you get it back). After a normal return your deposit is still refunded in full; the fee is not part of it." },
       ] },
@@ -277,7 +292,7 @@ const FAQS: { section: string; items: Faq[] }[] = [
         // TODO(counsel review): the sentence below is draft wording and needs counsel's approval before launch.
         { t: "p", text: "Recovery is limited to the approved loss, up to the maximum charge shown at listing. ShareSwap doesn't cover losses beyond what's recovered from the borrower." },
       ] },
-      { q: "What happens when the item is returned?", blocks: [{ t: "checks", items: ["The lender confirms the item is returned safely", "Your deposit hold is released — you were not charged", "No extra charges. No hidden fees."] }] },
+      { q: "What happens when the item is returned?", blocks: [{ t: "checks", items: ["The lender confirms the item is returned safely", H ? "Your deposit hold is released — you were not charged" : "Your deposit is refunded to your card", "No extra charges. No hidden fees."] }] },
       { q: "What if the item isn't returned?", blocks: [
         { t: "p", text: "If an item isn't returned:" },
         { t: "bullets", items: ["If a claim is opened, the deposit is charged to your card while the claim is reviewed", "If the claim is approved, the deposit is applied first and any unused part is refunded", "Only if the approved amount is above your deposit, the rest is charged to the saved card you used, after the claim is approved", "The total charge will never exceed the maximum you acknowledged (the listed replacement value). It is a ceiling, not the amount charged by default"] },
@@ -285,7 +300,7 @@ const FAQS: { section: string; items: Faq[] }[] = [
       ] },
       { q: "What if someone damages my item?", blocks: [
         { t: "p", text: "Accidents happen. Here's how ShareSwap handles damage fairly:" },
-        { t: "checks", items: ["A deposit hold is placed during each borrowing or renting transaction", "Normal wear is expected and isn't considered damage", "If the owner opens a claim, the deposit is charged to your card while the claim is reviewed", "Both parties share details and photos", "Support reviews the case if needed", "If damage is confirmed, some or all of the charged deposit may be kept to cover repair or replacement costs", "If you're not responsible, the applicable amount is refunded to your card"] },
+        { t: "checks", items: [H ? "A deposit hold is placed during each borrowing or renting transaction" : "A refundable deposit is charged during each borrowing or renting transaction", "Normal wear is expected and isn't considered damage", "If the owner opens a claim, the deposit is charged to your card while the claim is reviewed", "Both parties share details and photos", "Support reviews the case if needed", "If damage is confirmed, some or all of the charged deposit may be kept to cover repair or replacement costs", "If you're not responsible, the applicable amount is refunded to your card"] },
         { t: "h", text: "You're never charged more than the item's replacement value." },
       ] },
       { q: "Why this system works", blocks: [{ t: "icons", items: [{ icon: "shield", text: "Protects lenders" }, { icon: "star", text: "Rewards trustworthy borrowers" }, { icon: "heart", text: "Keeps sharing fair, simple, and low-stress" }] }, { t: "h", text: "No insurance drama. No fine print games." }] },
@@ -609,7 +624,7 @@ export default function HelpScreen() {
             </Text>
             {[
               ["Suggested Pricing", "Rental rates and security deposits are suggested based on item category, but owners can adjust them."],
-              ["Platform Fees", "No platform fee on rentals until June 1, 2027. After that, rentals have a 5% platform fee, taken from the owner's earnings; the renter pays the listed price. A deposit hold (a borrow of 3 days or less) has no processing fee of its own. A refundable deposit (a borrow of 4 days or more) and every rental show a processing fee before you pay."],
+              ["Platform Fees", "No platform fee on rentals until June 1, 2027. After that, rentals have a 5% platform fee, taken from the owner's earnings; the renter pays the listed price. " + (H ? "A deposit hold (a borrow of 3 days or less) has no processing fee of its own. A refundable deposit (a borrow of 4 days or more) and every rental show a processing fee before you pay." : "In-app deposits are a refundable charge plus a non-refundable processing fee, shown before you pay. Deposits handled in person have no processing fee.") + ""],
               ["Security Deposits", "Rental deposits are cash-based and returned when the item is returned in good condition."],
             ].map(([t, d]) => (
               <View key={t} style={{ marginBottom: 10 }}>

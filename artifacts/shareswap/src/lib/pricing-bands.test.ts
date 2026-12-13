@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { borrowDepositFee, borrowDepositMode, borrowRuleDays, depositBandFor, processingFeeFor, shareCoinTierFor, shareCoinsForTierFromBands } from "./pricing-bands";
 import { TEST_BANDS as bands } from "./test-bands";
+// These tests are about the hold wording and rules, so holds are ON here; HOLDS_ENABLED is false for launch (lib/holds-flag.ts). The flag-off behaviour is in holds-off.test.tsx.
+vi.mock("@/lib/holds-flag", () => ({ HOLDS_ENABLED: true, holdsEnabled: () => true }));
 
 describe("ShareCoin tier from the owner's price range and condition (never from the AI value)", () => {
   it("Under $50 is tier 1, $50-$199 tier 2, $200-$499 tier 3, $500+ tier 4", () => {

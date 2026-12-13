@@ -1,5 +1,7 @@
 import { calculateRentalPrice, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, getDiscountLabel, getDiscountPct, processingFee, processingFeeIfDepositCharged } from "../rental-calculator";
 import { BANDS } from "../testing/pricingBandsFixture";
+// These tests are about the hold wording and rules, so holds are ON here; HOLDS_ENABLED is false for launch (lib/holdsFlag.ts). The flag-off behaviour is in holdsOff tests (lib/__tests__/holdsOff.test.ts and components/__tests__/holdsOff*.test.tsx).
+jest.mock("../holdsFlag", () => ({ HOLDS_ENABLED: true, holdsEnabled: () => true }));
 
 // The rental figures use the server's published numbers (api-server deposit-bands.ts); the app keeps no tables of its own.
 describe("rental rate and deposit prefills", () => {

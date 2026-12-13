@@ -13,6 +13,8 @@ jest.mock("@/context/OnboardingContext", () => ({ useOnboarding: () => ({ replay
 
 import { Alert } from "react-native";
 import HelpScreen from "../../app/help";
+// These tests are about the hold wording and rules, so holds are ON here; HOLDS_ENABLED is false for launch (lib/holdsFlag.ts). The flag-off behaviour is in holdsOff tests (lib/__tests__/holdsOff.test.ts and components/__tests__/holdsOff*.test.tsx).
+jest.mock("@/lib/holdsFlag", () => ({ HOLDS_ENABLED: true, holdsEnabled: () => true }));
 
 const find = (tree: renderer.ReactTestRenderer, testID: string) => tree.root.findByProps({ testID });
 const textOf = (node: renderer.ReactTestInstance): string => node.children.map((c) => (typeof c === "string" ? c : textOf(c))).join("");

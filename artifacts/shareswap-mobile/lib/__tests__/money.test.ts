@@ -1,5 +1,7 @@
 import { currencySymbol, formatMoney, formatMoneyExact } from "../money";
 import { claimResolvedOwnerLine, depositPhaseDescription, depositSummaryLine, holdReleasedMessage } from "../depositCopy";
+// These tests are about the hold wording and rules, so holds are ON here; HOLDS_ENABLED is false for launch (lib/holdsFlag.ts). The flag-off behaviour is in holdsOff tests (lib/__tests__/holdsOff.test.ts and components/__tests__/holdsOff*.test.tsx).
+jest.mock("../holdsFlag", () => ({ HOLDS_ENABLED: true, holdsEnabled: () => true }));
 
 describe("money", () => {
   it("writes whole dollars without cents and everything else with two decimals", () => {

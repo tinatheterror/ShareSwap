@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { holdsEnabled } from "@/lib/holds-flag";
 import { formatMoney } from "@/lib/money";
 import {
   Dialog,
@@ -205,17 +206,19 @@ export function ReturnConfirmationModal({
       } else if (isEarlyReturn && isRental) {
         toast({
           title: "Item returned early. Rental period is completed.",
-          description: `Deposit hold released — you were not charged for the deposit. Full rental fee was charged.`,
+          description: holdsEnabled() ? `Deposit hold released — you were not charged for the deposit. Full rental fee was charged.` : `Deposit refunded to your card. Full rental fee was charged.`,
         });
       } else if (isEarlyReturn) {
         toast({
-          title: "Item returned early. Deposit hold released.",
-          description: `The temporary deposit hold has been released. You were not charged.`,
+          title: holdsEnabled() ? "Item returned early. Deposit hold released." : "Item returned early. Deposit refunded.",
+          description: holdsEnabled() ? `The temporary deposit hold has been released. You were not charged.` : `Your deposit is being refunded to your card. The processing fee is not refunded.`,
         });
       } else {
         toast({
           title: "Return confirmed!",
-          description: isRental
+          description: !holdsEnabled()
+            ? (isRental ? `Deposit refunded to your card. Rental earnings added to your balance.` : `Your deposit is being refunded to your card. The processing fee is not refunded.`)
+            : isRental
             ? `Deposit hold released — you were not charged for the deposit. Rental earnings added to your balance.`
             : `The temporary deposit hold has been released. You were not charged.`,
         });
@@ -254,7 +257,9 @@ export function ReturnConfirmationModal({
               <p className="text-sm text-gray-600">
                 {isRental
                   ? "You're returning this item before your rental period ends. No refund will be issued for unused days."
-                  : "You're returning this item early. No penalty applies. The deposit hold will be released once the owner confirms its safe return — you will not be charged."}
+                  : holdsEnabled()
+                    ? "You're returning this item early. No penalty applies. The deposit hold will be released once the owner confirms its safe return — you will not be charged."
+                    : "You're returning this item early. No penalty applies. Your deposit is refunded once the owner confirms its safe return."}
               </p>
             )}
 
@@ -341,7 +346,9 @@ export function ReturnConfirmationModal({
               <p className="text-sm text-blue-600 mt-1">
                 {isRental
                   ? "You keep the full rental amount — no refund for unused days."
-                  : "No ShareCoins deducted for early return. Borrower's deposit hold will be released."}
+                  : holdsEnabled()
+                    ? "No ShareCoins deducted for early return. Borrower's deposit hold will be released."
+                    : "No ShareCoins deducted for early return. Borrower's deposit will be refunded."}
               </p>
             </div>
           )}
@@ -450,7 +457,7 @@ export function ReturnConfirmationModal({
                     <p className="text-xs text-red-600 mt-1">
                       Since you reported damage, the{" "}
                       {isRental ? "renter's" : "borrower's"} ${depositAmount}{" "}
-                      deposit hold will be converted into a charge while we review.
+                      {holdsEnabled() ? "deposit hold will be converted into a charge while we review." : "deposit stays charged while we review."}
                       It is refunded if the claim is resolved in the{" "}
                       {isRental ? "renter's" : "borrower's"} favor. Both parties will be contacted to
                       resolve this.

@@ -1334,7 +1334,7 @@ export default function FAQPage() {
                         <li><strong>In-app deposits:</strong> your deposit is charged, then refunded in full after a normal return. The processing fee isn't refunded.</li>
                         <li><strong>In-person deposits:</strong> no processing fee.</li>
                         <li><strong>If you cancel:</strong> your deposit is refunded, but the fee isn't.</li>
-                        <li><strong>If the owner cancels, or the request expires:</strong> you get the deposit and the fee back.</li>
+                        <li><strong>If the owner cancels:</strong> you get the deposit and the fee back.</li>
                       </ul>
                     </div>
                   )}

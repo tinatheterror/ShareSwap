@@ -280,7 +280,7 @@ const FAQS: { section: string; items: Faq[] }[] = [
             "In-app deposits: your deposit is charged, then refunded in full after a normal return. The processing fee isn't refunded.",
             "In-person deposits: no processing fee.",
             "If you cancel: your deposit is refunded, but the fee isn't.",
-            "If the owner cancels, or the request expires: you get the deposit and the fee back.",
+            "If the owner cancels: you get the deposit and the fee back.",
           ] },
         ] as Block[])),
       ] },

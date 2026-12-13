@@ -754,6 +754,12 @@ importers:
       '@react-native-community/datetimepicker':
         specifier: ^8.4.4
         version: 8.4.4(expo@54.0.37)(react-native@0.81.5(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+      '@revenuecat/purchases-js-hybrid-mappings':
+        specifier: 17.55.2
+        version: 17.55.2
+      '@revenuecat/purchases-typescript-internal':
+        specifier: 17.55.2
+        version: 17.55.2
       expo-apple-authentication:
         specifier: ~8.0.8
         version: 8.0.8(expo@54.0.37)(react-native@0.81.5(@babel/core@7.29.7)(@types/react@19.1.17)(react@19.1.0))

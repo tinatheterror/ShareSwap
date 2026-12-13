@@ -36,6 +36,8 @@ interface SubStatus {
   proAvailable?: boolean;
   /** The Free card's line about rental fees, worked out on the server from the real fee dates. */
   rentalFeeNote?: string;
+  /** Where the plan is paid for: the web (Stripe), the App Store or Google Play. Null on Free. */
+  source?: "stripe" | "apple" | "google" | null;
 }
 
 type Tier = "free" | "member" | "pro";
@@ -101,8 +103,10 @@ export default function SubscriptionPage() {
   });
 
   const currentTier: Tier = (subStatus?.subscriptionTier ?? "free") as Tier;
+  // A plan bought in the iOS or Android app is billed and managed by Apple or Google; there is nothing for Stripe to open or sell here.
+  const storeName = subStatus?.source === "apple" ? "the App Store" : subStatus?.source === "google" ? "Google Play" : null;
   const hasActivePaidSub =
-    currentTier !== "free" && subStatus?.stripeSubscriptionStatus === "active";
+    currentTier !== "free" && (!!storeName || subStatus?.stripeSubscriptionStatus === "active");
   const plan = PLANS[currentTier] ?? PLANS.free;
   const { Icon: PlanIcon } = plan;
 
@@ -261,17 +265,23 @@ export default function SubscriptionPage() {
                     Your Current Plan
                   </Button>
                 )}
-                <Button
-                  variant="outline"
-                  className="w-full gap-2"
-                  onClick={() => portalMutation.mutate()}
-                  disabled={portalMutation.isPending}
-                >
-                  {portalMutation.isPending
-                    ? <Loader2 className="h-4 w-4 animate-spin" />
-                    : <CreditCard className="h-4 w-4" />}
-                  Manage billing
-                </Button>
+                {storeName ? (
+                  <p className="text-sm text-slate-500 text-center" data-testid="store-plan-note">
+                    You subscribed in the mobile app. Billing is handled by {storeName}: manage or cancel your plan in your {storeName === "the App Store" ? "App Store" : "Google Play"} subscription settings.
+                  </p>
+                ) : (
+                  <Button
+                    variant="outline"
+                    className="w-full gap-2"
+                    onClick={() => portalMutation.mutate()}
+                    disabled={portalMutation.isPending}
+                  >
+                    {portalMutation.isPending
+                      ? <Loader2 className="h-4 w-4 animate-spin" />
+                      : <CreditCard className="h-4 w-4" />}
+                    Manage billing
+                  </Button>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -390,16 +400,20 @@ export default function SubscriptionPage() {
                           >
                             ✓ Current Plan
                           </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => portalMutation.mutate()}
-                            disabled={portalMutation.isPending}
-                            className="w-full gap-1.5 text-slate-500 text-xs h-8"
-                          >
-                            {portalMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : <Settings className="w-3 h-3" />}
-                            Manage Subscription
-                          </Button>
+                          {storeName ? (
+                            <p className="text-center text-xs text-slate-500">Billed through {storeName}. Manage it there.</p>
+                          ) : (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => portalMutation.mutate()}
+                              disabled={portalMutation.isPending}
+                              className="w-full gap-1.5 text-slate-500 text-xs h-8"
+                            >
+                              {portalMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : <Settings className="w-3 h-3" />}
+                              Manage Subscription
+                            </Button>
+                          )}
                         </div>
                       ) : (
                         <Button

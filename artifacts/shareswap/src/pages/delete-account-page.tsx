@@ -255,6 +255,12 @@ export default function DeleteAccountPage() {
                 extra={
                   <>
                     {eligibility.willEnd.subscription ? <li>Your subscription ends.</li> : null}
+                    {eligibility.willEnd.storeSubscription ? (
+                      <li>
+                        Your Member plan is billed by {eligibility.willEnd.storeSubscription === "apple" ? "Apple" : "Google Play"}. Deleting your account does not cancel it: cancel it in your{" "}
+                        {eligibility.willEnd.storeSubscription === "apple" ? "App Store" : "Google Play"} subscription settings, or you will keep being charged.
+                      </li>
+                    ) : null}
                     {eligibility.autoResolve.requests > 0 ? (
                       <li>{eligibility.autoResolve.requests} open {eligibility.autoResolve.requests === 1 ? "request" : "requests"} with nothing paid are cancelled.</li>
                     ) : null}

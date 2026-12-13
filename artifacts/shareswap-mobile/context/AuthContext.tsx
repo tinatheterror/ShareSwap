@@ -11,6 +11,7 @@ import { AppState, AppStateStatus, Platform } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiPost, onSessionExpired, onTermsAcceptanceRequired, setApiSession } from "@/lib/api";
 import { getPushTokenForLogout, registerPushToken } from "@/hooks/usePushNotifications";
+import { signInPurchases, signOutPurchases } from "@/lib/purchases";
 
 const HAS_SESSION_KEY = "has_session";
 export const LAST_AUTH_METHOD_KEY = "lastAuthMethod";
@@ -295,6 +296,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [logout]);
 
   const signedInUserId = user?.id ?? null;
+  // The store (App Store / Google Play) purchase record follows the signed-in member: purchases made now belong to them, and the next
+  // person on this device starts clean.
+  useEffect(() => {
+    if (signedInUserId !== null) void signInPurchases(signedInUserId);
+    else void signOutPurchases();
+  }, [signedInUserId]);
   useEffect(() => {
     if (signedInUserId !== null) void checkAppleCredential();
   }, [signedInUserId, checkAppleCredential]);

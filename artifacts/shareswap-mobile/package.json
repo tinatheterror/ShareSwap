@@ -101,6 +101,7 @@
     "expo-crypto": "~15.0.9",
     "expo-image-manipulator": "~14.0.8",
     "expo-notifications": "^0.32.17",
-    "lucide-react-native": "^1.23.0"
+    "lucide-react-native": "^1.23.0",
+    "react-native-purchases": "^9.15.3"
   }
 }

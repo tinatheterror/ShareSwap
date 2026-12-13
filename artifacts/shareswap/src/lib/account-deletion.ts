@@ -32,7 +32,7 @@ export type DeletionEligibility = {
     requiresForfeitAcknowledgement: boolean;
     withdrawalOffer: { amount: string; minimumWaived: true; canWithdraw: boolean } | null;
   };
-  willEnd: { subscription: boolean };
+  willEnd: { subscription: boolean; /** A live App Store / Google Play plan: deleting the account does not cancel it. */ storeSubscription?: "apple" | "google" | null };
 };
 
 export type AccountStatus = {

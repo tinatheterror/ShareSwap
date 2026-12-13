@@ -104,6 +104,12 @@ export function AccountDeletionSheet({ visible, onClose }: { visible: boolean; o
                 <Text style={[styles.boxItem, styles.boxHeading]}>{DELETED_HEADING}</Text>
                 {WHAT_IS_DELETED.map((item) => <Text key={item} style={styles.boxItem}>• {item}</Text>)}
                 {eligibility.willEnd.subscription ? <Text style={styles.boxItem}>• Your subscription ends.</Text> : null}
+                {eligibility.willEnd.storeSubscription ? (
+                  <Text style={styles.boxItem}>
+                    • Your Member plan is billed by {eligibility.willEnd.storeSubscription === "apple" ? "Apple" : "Google Play"}. Deleting your account does not cancel it: cancel it in your{" "}
+                    {eligibility.willEnd.storeSubscription === "apple" ? "App Store" : "Google Play"} subscription settings, or you will keep being charged.
+                  </Text>
+                ) : null}
                 {eligibility.autoResolve.requests > 0 ? (
                   <Text style={styles.boxItem}>• {eligibility.autoResolve.requests} open {eligibility.autoResolve.requests === 1 ? "request" : "requests"} with nothing paid are cancelled.</Text>
                 ) : null}

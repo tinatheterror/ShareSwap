@@ -22,6 +22,9 @@ import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/context/AuthContext";
 import { apiGet, apiPost } from "@/lib/api";
 import { PendingPlanBanner } from "@/components/PendingPlanBanner";
+import { getMemberOffering, purchaseMember, purchasesAvailable, restoreMemberPurchases } from "@/lib/purchases";
+import { buysThroughStore, isStoreSource, manageAction, purchaseDisclosure, storeBillingRow, storeNotice, type PlanSource } from "@/lib/subscriptionSource";
+import { PRIVACY_URL, TERMS_URL, openLegalLink } from "@/lib/legalLinks";
 import { proPlanFeatures, freePlanFeatures, paidTierCards, showMostPopular, SUBSCRIPTION_FOOTER, billingRow, planButtonAction, sheetCopy, cardLabel, pendingChangeLabel, type PendingPlanChange, type PlanPreview } from "@/lib/subscriptionPlan";
 
 interface SubStatus {
@@ -36,6 +39,11 @@ interface SubStatus {
   proAvailable?: boolean;
   /** The Free card's line about rental fees, worked out on the server from the real fee dates. */
   rentalFeeNote?: string;
+  /** Where the plan is paid for: the web (Stripe), the App Store or Google Play. Null on Free. */
+  source?: PlanSource;
+  storeExpiresAt?: string | null;
+  storeWillRenew?: boolean | null;
+  storeBillingIssue?: boolean | null;
 }
 
 type Tier = "free" | "member" | "pro";
@@ -137,8 +145,9 @@ export default function SubscriptionScreen() {
   });
 
   const currentTier: Tier = (subStatus?.subscriptionTier ?? "free") as Tier;
+  const onStore = isStoreSource(subStatus?.source);
   const hasActivePaidSub =
-    currentTier !== "free" && subStatus?.stripeSubscriptionStatus === "active";
+    currentTier !== "free" && (onStore || subStatus?.stripeSubscriptionStatus === "active");
   const plan = PLAN_META[currentTier] ?? PLAN_META.free;
 
   // Upgrades use the saved card (no Checkout redirect). Stripe Checkout stays for web.
@@ -238,10 +247,95 @@ export default function SubscriptionScreen() {
     onError: () => Alert.alert("Error", "Could not open subscription portal."),
   });
 
-  const anyMutating = subscribeMutation.isPending || portalMutation.isPending;
+  // Member is sold through the App Store / Google Play in the iOS and Android apps (never Stripe there); the web build keeps Stripe.
+  // (When Pro comes back it needs its own store product before the app can sell it: the saved-card sheet below is the web path.)
+  const isNative = Platform.OS === "ios" || Platform.OS === "android";
+  const storeReady = buysThroughStore(Platform.OS, purchasesAvailable());
+  const { data: offering, isError: offeringFailed } = useQuery({
+    queryKey: ["store-offering"],
+    queryFn: getMemberOffering,
+    enabled: !!user && storeReady,
+    staleTime: 5 * 60_000,
+  });
+
+  const afterStoreChange = () => qc.invalidateQueries({ queryKey: ["/api/subscription/status"] });
+  const purchaseMutation = useMutation({
+    mutationFn: async () => {
+      const outcome = await purchaseMember();
+      let synced = true;
+      if (outcome.status === "purchased" || outcome.status === "already_owned") {
+        // Ask the server to read the purchase from RevenueCat now, so the plan shows at once instead of when its webhook arrives.
+        synced = await apiPost("/api/subscription/iap/sync", {}).then(() => true, () => false);
+      }
+      return { outcome, synced };
+    },
+    onSuccess: ({ outcome, synced }) => {
+      afterStoreChange();
+      if (outcome.status === "purchased" || outcome.status === "already_owned") {
+        Alert.alert(
+          "Subscription activated!",
+          synced ? "You're now on the Member plan." : "Your purchase went through. It can take a moment to show here; if it doesn't, tap Restore purchases.",
+        );
+      } else if (outcome.status === "pending") {
+        Alert.alert("Waiting for approval", "Your purchase is waiting for approval. Member turns on as soon as it is approved.");
+      } else if (outcome.status === "error") {
+        Alert.alert("Purchase not completed", outcome.message);
+      }
+    },
+    onError: () => Alert.alert("Purchase not completed", "We couldn't complete the purchase. You have not been charged. Please try again."),
+  });
+  const restoreMutation = useMutation({
+    mutationFn: async () => {
+      const found = await restoreMemberPurchases();
+      if (found) await apiPost("/api/subscription/iap/sync", {}).catch(() => undefined);
+      return found;
+    },
+    onSuccess: (found) => {
+      afterStoreChange();
+      Alert.alert(found ? "Purchases restored" : "Nothing to restore", found ? "Your Member plan is back." : "We couldn't find a Member subscription on this store account.");
+    },
+    onError: () => Alert.alert("Couldn't restore", "We couldn't reach the store. Please try again."),
+  });
+
+  const manage = manageAction(subStatus?.source, Platform.OS);
+  const openStoreManagement = (url: string) => Linking.openURL(url).catch(() => Alert.alert("Couldn't open the store", "Open your App Store or Google Play subscriptions from the store app."));
+
+  const anyMutating = subscribeMutation.isPending || portalMutation.isPending || purchaseMutation.isPending || restoreMutation.isPending;
+
+  /** The "manage" control for where the plan is paid: the store's own page, Stripe's portal, or (iOS, web plan) words only. */
+  const renderManage = (compact: boolean) => {
+    if (manage.kind === "none") return null;
+    if (manage.kind === "text") {
+      return <Text style={{ color: colors.mutedForeground, fontSize: 13, textAlign: compact ? "center" : "left" }}>{manage.text}</Text>;
+    }
+    const busy = manage.kind === "portal" && portalMutation.isPending;
+    const label = busy ? "Opening…" : manage.label;
+    const onPress = () => (manage.kind === "store" ? openStoreManagement(manage.url) : portalMutation.mutate());
+    if (compact) {
+      return (
+        <Pressable style={({ pressed }) => [s.manageRow, { opacity: pressed ? 0.7 : 1 }]} onPress={onPress} disabled={anyMutating}>
+          <Feather name="settings" size={13} color="#64748b" />
+          <Text style={s.manageRowText}>{label}</Text>
+        </Pressable>
+      );
+    }
+    return (
+      <Pressable
+        style={({ pressed }) => [s.manageBillingBtn, { borderColor: colors.border, opacity: pressed || anyMutating ? 0.7 : 1 }]}
+        onPress={onPress}
+        disabled={anyMutating}
+      >
+        {busy ? <ActivityIndicator size="small" color={colors.mutedForeground} /> : <Feather name={manage.kind === "store" ? "external-link" : "credit-card"} size={16} color={colors.mutedForeground} />}
+        <Text style={[s.manageBillingBtnText, { color: colors.foreground }]}>{label}</Text>
+      </Pressable>
+    );
+  };
 
   // A paid plan's "Next billing" is Stripe's period end, not the borrow-count reset date.
-  const billing = billingRow({ hasActivePaidSub, currentPeriodEnd: subStatus?.currentPeriodEnd, monthlyBorrowResetAt: subStatus?.monthlyBorrowResetAt });
+  const billing = onStore
+    ? storeBillingRow({ expiresAt: subStatus?.storeExpiresAt, willRenew: subStatus?.storeWillRenew })
+    : billingRow({ hasActivePaidSub, currentPeriodEnd: subStatus?.currentPeriodEnd, monthlyBorrowResetAt: subStatus?.monthlyBorrowResetAt });
+  const notice = storeNotice({ source: subStatus?.source, willRenew: subStatus?.storeWillRenew, billingIssue: subStatus?.storeBillingIssue, expiresAt: subStatus?.storeExpiresAt });
 
   const borrowUsed = subStatus?.monthlyBorrowCount ?? 0;
   const borrowPct = Math.min((borrowUsed / 3) * 100, 100);
@@ -297,6 +391,7 @@ export default function SubscriptionScreen() {
             {/* Billing + usage */}
             <View style={s.infoSection}>
               <PendingPlanBanner pending={subStatus?.pendingPlanChange} currentTier={currentTier} />
+              {notice && <Text style={{ color: subStatus?.storeBillingIssue ? "#b45309" : colors.mutedForeground, fontSize: 13 }}>{notice}</Text>}
               {billing && (
                 <View style={s.infoRow}>
                   <Text style={[s.infoLabel, { color: colors.mutedForeground }]}>{billing.label}</Text>
@@ -306,7 +401,7 @@ export default function SubscriptionScreen() {
               {hasActivePaidSub && (
                 <View style={s.infoRow}>
                   <Text style={[s.infoLabel, { color: colors.mutedForeground }]}>Amount</Text>
-                  <Text style={[s.infoValue, { color: colors.foreground }]}>{plan.price}</Text>
+                  <Text style={[s.infoValue, { color: colors.foreground }]}>{onStore && offering ? `${offering.priceString}/mo` : plan.price}</Text>
                 </View>
               )}
               {currentTier === "free" ? (
@@ -351,21 +446,7 @@ export default function SubscriptionScreen() {
                   <Text style={[s.manageBillingBtnText, { color: "#94a3b8" }]}>Your Current Plan</Text>
                 </View>
               )}
-              <Pressable
-                style={({ pressed }) => [
-                  s.manageBillingBtn,
-                  { borderColor: colors.border, opacity: pressed || anyMutating ? 0.7 : 1 },
-                ]}
-                onPress={() => portalMutation.mutate()}
-                disabled={anyMutating}
-              >
-                {portalMutation.isPending
-                  ? <ActivityIndicator size="small" color={colors.mutedForeground} />
-                  : <Feather name="credit-card" size={16} color={colors.mutedForeground} />}
-                <Text style={[s.manageBillingBtnText, { color: colors.foreground }]}>
-                  {portalMutation.isPending ? "Opening…" : "Manage billing"}
-                </Text>
-              </Pressable>
+              {renderManage(false)}
             </View>
           </View>
         )}
@@ -482,21 +563,37 @@ export default function SubscriptionScreen() {
                             color: tier === "member" ? "#0d9488" : "#d97706",
                           }]}>✓ Current Plan</Text>
                         </View>
-                        <Pressable
-                          style={({ pressed }) => [s.manageRow, { opacity: pressed ? 0.7 : 1 }]}
-                          onPress={() => portalMutation.mutate()}
-                          disabled={anyMutating}
-                        >
-                          <Feather name="settings" size={13} color="#64748b" />
-                          <Text style={s.manageRowText}>
-                            {portalMutation.isPending ? "Opening…" : "Manage billing"}
-                          </Text>
-                        </Pressable>
+                        {renderManage(true)}
                       </View>
                     ) : subStatus?.pendingPlanChange?.tier === tier ? (
                       <View style={[s.ghostBtn, { borderColor: "#fde68a" }]}>
                         <Text style={[s.ghostBtnText, { color: "#92400e" }]}>{pendingLabel}</Text>
                       </View>
+                    ) : isNative && tier === "member" && currentTier === "free" ? (
+                      // The iOS and Android apps sell Member through the store, never through Stripe.
+                      <Pressable
+                        style={({ pressed }) => [
+                          s.solidBtn,
+                          { backgroundColor: pressed ? btnBgPressed : btnBg, opacity: anyMutating || !offering ? 0.7 : 1 },
+                        ]}
+                        onPress={() => {
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                          purchaseMutation.mutate();
+                        }}
+                        disabled={anyMutating || !offering}
+                      >
+                        {purchaseMutation.isPending ? (
+                          <ActivityIndicator size="small" color="#fff" />
+                        ) : (
+                          <Text style={s.solidBtnText}>
+                            {offering
+                              ? `Subscribe — ${offering.priceString}/mo`
+                              : storeReady && !offeringFailed
+                              ? "Loading price…"
+                              : "Not available right now"}
+                          </Text>
+                        )}
+                      </Pressable>
                     ) : (
                       <Pressable
                         style={({ pressed }) => [
@@ -528,9 +625,34 @@ export default function SubscriptionScreen() {
               );
             })}
 
-            <Text style={[s.pricingFooter, { color: colors.mutedForeground }]}>
-              {SUBSCRIPTION_FOOTER}
-            </Text>
+            {isNative ? (
+              <View style={{ gap: 10, marginTop: 8 }}>
+                {currentTier === "free" && (
+                  <Text style={[s.pricingFooter, { color: colors.mutedForeground, marginTop: 0 }]}>
+                    {purchaseDisclosure(Platform.OS, offering?.priceString ?? null)}
+                  </Text>
+                )}
+                {storeReady && (
+                  <Pressable onPress={() => restoreMutation.mutate()} disabled={anyMutating} style={{ alignItems: "center", padding: 8, opacity: anyMutating ? 0.6 : 1 }}>
+                    <Text style={{ color: "#0d9488", fontSize: 14, fontFamily: "Inter_500Medium" }}>
+                      {restoreMutation.isPending ? "Restoring…" : "Restore purchases"}
+                    </Text>
+                  </Pressable>
+                )}
+                <View style={{ flexDirection: "row", justifyContent: "center", gap: 18 }}>
+                  <Text accessibilityRole="link" style={{ color: colors.mutedForeground, fontSize: 12, textDecorationLine: "underline" }} onPress={() => openLegalLink(TERMS_URL)}>
+                    Terms of Use
+                  </Text>
+                  <Text accessibilityRole="link" style={{ color: colors.mutedForeground, fontSize: 12, textDecorationLine: "underline" }} onPress={() => openLegalLink(PRIVACY_URL)}>
+                    Privacy Policy
+                  </Text>
+                </View>
+              </View>
+            ) : (
+              <Text style={[s.pricingFooter, { color: colors.mutedForeground }]}>
+                {SUBSCRIPTION_FOOTER}
+              </Text>
+            )}
           </View>
         )}
 

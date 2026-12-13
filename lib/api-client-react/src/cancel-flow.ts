@@ -75,7 +75,7 @@ export function cancelDialog(target: CancelTarget, platform: CancelPlatform): Ca
   if (isServerDecidedCancel(requestType)) {
     const owner = role === "owner";
     const message = owner
-      ? "The borrower is refunded everything they paid, including any processing fee."
+      ? "The borrower will get a full refund."
       : status === "PENDING"
         ? "Nothing has been charged."
         : "Any deposit hold is released and everything you paid is refunded, except the processing fee if one was charged.";

@@ -83,7 +83,7 @@ describe("cancel flow: dialogs", () => {
 
         const owner = cancelDialog({ requestType, status: "ACCEPTED", role: "owner" }, platform)!;
         expect(owner.title).toBe("Cancel this request?");
-        expect(owner.message).toBe("The borrower is refunded everything they paid, including any processing fee.");
+        expect(owner.message).toBe("The borrower will get a full refund.");
 
         const pending = cancelDialog({ requestType, status: "PENDING", role: "requester" }, platform)!;
         expect(pending.message).toBe("Nothing has been charged.");

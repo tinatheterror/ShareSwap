@@ -37,7 +37,7 @@ export default function ShareCoinWalletScreen() {
   });
 
   const balance = Math.round(Number((freshUser ?? user)?.shareCoins ?? 0));
-  // Play Games is hidden while no sponsored game is active, and comes back by itself when one is.
+  // Play Games is hidden while the games switch is off (lib/gamesFlags.ts) or no sponsored game is active.
   const { available: gamesAvailable } = useGamesAvailable(!!user);
 
   function Row({

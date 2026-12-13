@@ -1,7 +1,6 @@
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Coins, X, Gamepad2, Users } from "lucide-react";
 import { useGamesAvailable } from "@/hooks/use-games-available";
-import { gamesInEarnModal } from "@/lib/games-flags";
 import { HeartPeopleIcon } from "@/components/ui/heart-people-icon";
 import { useLocation } from "wouter";
 
@@ -26,9 +25,8 @@ export function InsufficientShareCoinsModal({
 }: Props) {
   const [, navigate] = useLocation();
   const shortfall = Math.max(0, required - currentBalance);
-  // Play games is hidden for launch (lib/games-flags.ts); once it is back, it is offered only while a sponsored game is active.
-  const showGames = gamesInEarnModal();
-  const { available: gamesAvailable } = useGamesAvailable(isOpen && showGames);
+  // Play games is offered only while the games switch is on (lib/games-flags.ts) and a sponsored game is active.
+  const { available: gamesAvailable } = useGamesAvailable(isOpen);
 
   const earnRoutes = [
     {
@@ -37,7 +35,7 @@ export function InsufficientShareCoinsModal({
       sub: "Get coins instantly when they join",
       action: () => { onClose(); navigate("/referrals"); },
     },
-    ...(showGames && gamesAvailable
+    ...(gamesAvailable
       ? [{
           icon: Gamepad2,
           label: "Play games",

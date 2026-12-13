@@ -34,8 +34,9 @@ import { InsufficientShareCoinsModal } from "../InsufficientShareCoinsModal";
 const textOf = (node: renderer.ReactTestInstance): string => node.children.map((c) => (typeof c === "string" ? c : textOf(c))).join("");
 const allText = (tree: renderer.ReactTestRenderer) => textOf(tree.root);
 
-const mockFlag = { on: false };
-jest.mock("@/lib/gamesFlags", () => ({ gamesInEarnModal: () => mockFlag.on }));
+// The one launch switch for every games entry point (lib/gamesFlags.ts). On here so the rules below are tested; the block at the end turns it off.
+const mockFlag = { on: true };
+jest.mock("@/lib/gamesFlags", () => ({ gamesEnabled: () => mockFlag.on }));
 
 const mounted: renderer.ReactTestRenderer[] = [];
 
@@ -96,21 +97,37 @@ describe("once a sponsored game is active, the normal entries come back by thems
     expect(mockPush).toHaveBeenCalledWith("/games");
   });
 
-  test("the 'Not enough ShareCoins' sheet still hides Play games for launch, even with a game active", async () => {
+  test("the 'Not enough ShareCoins' sheet offers Play games", async () => {
     const tree = await mount(modal);
-    expect(allText(tree)).not.toMatch(/games/i);
-    expect(allText(tree)).toContain("Invite friends");
-    expect(allText(tree)).toContain("Help neighbours");
+    expect(allText(tree)).toContain("Play games");
+  });
+});
+
+describe("with the launch switch off, every games entry point is hidden even while a game is active", () => {
+  beforeEach(() => {
+    mockFlag.on = false;
+    mockApiGet.mockImplementation(async (path: string) => (path === "/api/games" ? [{ id: 1, title: "Memory Match" }] : { shareCoins: 4 }));
+  });
+  afterEach(() => { mockFlag.on = true; });
+
+  test("the ShareCoin wallet has no Play Games row, and keeps the others", async () => {
+    const text = allText(await mount(wallet));
+    expect(text).not.toMatch(/games/i);
+    expect(text).toContain("Invite Friends");
+    expect(text).toContain("Help Neighbours");
   });
 
-  test("once the launch flag is turned on, the sheet offers Play games again while a game is active", async () => {
-    mockFlag.on = true;
-    try {
-      const tree = await mount(modal);
-      expect(allText(tree)).toContain("Play games");
-    } finally {
-      mockFlag.on = false;
-    }
+  test("the 'Not enough ShareCoins' sheet has no Play games route, and keeps the others", async () => {
+    const text = allText(await mount(modal));
+    expect(text).not.toMatch(/games/i);
+    expect(text).toContain("Invite friends");
+    expect(text).toContain("Help neighbours");
+  });
+
+  test("the games list is not even requested", async () => {
+    await mount(wallet);
+    await mount(modal);
+    expect(mockApiGet.mock.calls.map((c) => c[0])).not.toContain("/api/games");
   });
 });
 

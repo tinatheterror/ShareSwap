@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useGamesAvailable } from "@/hooks/use-games-available";
 
-// Both entries are hidden while no sponsored game is active, and appear by themselves as soon as one is (see use-games-available.ts).
+// Both entries are hidden while the games switch is off (lib/games-flags.ts) or no sponsored game is active, and appear by themselves as soon as both hold (see use-games-available.ts).
 
 /** Play Games in the desktop wallet menu. */
 export function GamesDropdownItem() {

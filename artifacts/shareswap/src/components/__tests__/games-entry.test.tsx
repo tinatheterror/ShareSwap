@@ -13,8 +13,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/compon
 import { GamesDropdownItem, GamesMobileMenuItem } from "../games-entry";
 import { InsufficientShareCoinsModal } from "../borrow/insufficient-sharecoins-modal";
 
-const flag = vi.hoisted(() => ({ on: false }));
-vi.mock("@/lib/games-flags", () => ({ gamesInEarnModal: () => flag.on }));
+// The one launch switch for every games entry point (lib/games-flags.ts). On here so the rules below are tested; the block after them turns it off.
+const flag = vi.hoisted(() => ({ on: true }));
+vi.mock("@/lib/games-flags", () => ({ gamesEnabled: () => flag.on }));
 
 let games: unknown[] | Error = [];
 
@@ -106,22 +107,44 @@ describe("Games entry points once a sponsored game is active", () => {
     expect(await screen.findByRole("menuitem", { name: /Play Games/ })).toBeTruthy();
   });
 
-  it("the 'Not enough ShareCoins' sheet still hides Play games for launch, even with a game active", async () => {
+  it("the 'Not enough ShareCoins' sheet offers Play games, which goes to /games", async () => {
     wrap(modal);
-    expect(await screen.findByRole("button", { name: /Invite friends/i })).toBeTruthy();
-    await waitFor(() => expect(client.isFetching()).toBe(0));
+    fireEvent.click(await screen.findByRole("button", { name: /Play games/i }));
+    expect(navigate).toHaveBeenCalledWith("/games");
+  });
+});
+
+describe("with the launch switch off, every games entry point is hidden even while a game is active", () => {
+  beforeEach(() => {
+    flag.on = false;
+    games = [{ id: 1, title: "Memory Match" }];
+  });
+  afterEach(() => { flag.on = true; });
+
+  it("the phone-width menu, the desktop menu and the sheet show nothing for games, and keep the sheet's other routes", async () => {
+    const first = wrap(<GamesMobileMenuItem onNavigate={() => {}} />);
+    expect(first.container.textContent).toBe("");
+    first.unmount();
+    cleanup();
+
+    wrap(dropdown);
+    expect(screen.getByRole("menu")).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: /games/i })).toBeNull();
+    cleanup();
+
+    wrap(modal);
+    expect(screen.getByRole("button", { name: /Invite friends/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Help neighbours/i })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Play games/i })).toBeNull();
+    expect(screen.queryByText(/Play Games/i)).toBeNull();
   });
 
-  it("once the launch flag is turned on, the sheet offers Play games again, which goes to /games", async () => {
-    flag.on = true;
-    try {
-      wrap(modal);
-      fireEvent.click(await screen.findByRole("button", { name: /Play games/i }));
-      expect(navigate).toHaveBeenCalledWith("/games");
-    } finally {
-      flag.on = false;
-    }
+  it("the games list is not even requested", async () => {
+    wrap(<GamesMobileMenuItem onNavigate={() => {}} />);
+    expect(client.isFetching()).toBe(0);
+    const query = client.getQueryCache().find({ queryKey: ["/api/games"] });
+    expect(query?.state.fetchStatus ?? "idle").toBe("idle");
+    expect(query?.state.dataUpdateCount ?? 0).toBe(0);
   });
 });
 

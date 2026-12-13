@@ -199,3 +199,21 @@ test("an extension request waits on the owner, and tells the borrower it was sen
   assert.equal(laneOf(await listInbox(owner), id)?.actionLabel, "Respond to extension request");
   assert.match(laneOf(await listInbox(borrower), id)!.statusLine, /extension request sent/);
 });
+
+test("GET /api/inbox says when the last message is a request event, so the app can word it ('X cancelled the request')", async () => {
+  const cancelled = await newRequest({ status: "CANCELLED" });
+  const typed = await newRequest({ status: "ACCEPTED" });
+  await db.insert(messages).values([
+    { senderId: ownerId, receiverId: borrowerId, requestId: cancelled, content: "request_cancelled", messageType: "event", metadata: { eventType: "request_cancelled", cancelledByRole: "owner" } } as never,
+    // A person who types the same words is not an event.
+    { senderId: ownerId, receiverId: borrowerId, requestId: typed, content: "request_cancelled", messageType: "text" } as never,
+  ]);
+  const archived = (await listInbox(borrower, true)) as (Thread & { previewEventType: string | null; previewSentByMe: boolean | null })[];
+  const row = archived.find((r) => r.requestId === cancelled)!;
+  assert.equal(row.previewEventType, "request_cancelled");
+  assert.equal(row.previewSentByMe, false);
+  const ownerRow = ((await listInbox(owner, true)) as typeof archived).find((r) => r.requestId === cancelled)!;
+  assert.equal(ownerRow.previewSentByMe, true);
+  const live = ((await listInbox(borrower)) as typeof archived).find((r) => r.requestId === typed)!;
+  assert.equal(live.previewEventType, null);
+});

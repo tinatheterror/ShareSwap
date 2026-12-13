@@ -54,6 +54,7 @@ import { formatMoney } from "@/lib/money";
 import { sumTierShareCoins, calculateMultiSwap } from "@/lib/swap-calculator";
 import { TrustDepositModal } from "@/components/borrow/trust-deposit-modal";
 import { peekDepositSheet, forgetDepositSheet } from "@/lib/charge-card";
+import { inboxEventPreview } from "@/lib/inbox-preview";
 import { RentalDepositModal } from "@/components/rental/rental-deposit-modal";
 import { HandoffConfirmationModal } from "@/components/borrow/handoff-confirmation-modal";
 import { ReturnConfirmationModal } from "@/components/borrow/return-confirmation-modal";
@@ -105,6 +106,7 @@ type InboxItem = {
   preview: string;
   previewType: "message" | "request";
   previewSentByMe: boolean | null;
+  previewEventType?: string | null;
   unreadCount: number;
   requestType: string;
   requestStatus: string;
@@ -1867,7 +1869,9 @@ export function ChatWidget() {
 
                               {/* Row 3: preview */}
                               <p className={`text-xs truncate ${item.unreadCount > 0 ? "text-gray-800 font-medium" : "text-muted-foreground"}`}>
-                                {item.previewType === "request" && item.requestStatus ? (
+                                {inboxEventPreview(item, partnerName) ? (
+                                  <span data-testid="text-inbox-event-preview">{inboxEventPreview(item, partnerName)}</span>
+                                ) : item.previewType === "request" && item.requestStatus ? (
                                   <span className={`${needsAction ? "text-amber-700" : ""}`}>
                                     {getRequestStatusLabel(item.requestStatus, item.requestNegotiationStatus, item.iAmRequester, item)}
                                   </span>

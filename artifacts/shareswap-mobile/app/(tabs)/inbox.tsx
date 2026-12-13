@@ -21,6 +21,7 @@ import { apiGet, apiRequest } from "@/lib/api";
 import { formatTime } from "@/lib/dateUtils";
 import { useAuth } from "@/context/AuthContext";
 import { NotificationBell } from "@/components/NotificationBell";
+import { inboxEventPreview } from "@/lib/inboxPreview";
 
 export interface InboxItem {
   requestId: number;
@@ -35,6 +36,7 @@ export interface InboxItem {
   preview: string;
   previewType: "message" | "request";
   previewSentByMe: boolean | null;
+  previewEventType?: string | null;
   unreadCount: number;
   requestType: string;
   requestStatus: string;
@@ -69,9 +71,10 @@ export function InboxRow({ item, onPress }: { item: InboxItem; onPress: () => vo
       item.requestNegotiationStatus === "counter_proposed");
 
   const previewText =
-    item.previewType === "message"
+    inboxEventPreview(item, partnerName) ??
+    (item.previewType === "message"
       ? (item.previewSentByMe ? "You: " : "") + item.preview
-      : item.preview;
+      : item.preview);
 
   return (
     <Pressable

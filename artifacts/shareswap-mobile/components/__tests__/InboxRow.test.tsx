@@ -243,3 +243,16 @@ describe("InboxRow — unread / needs-action state", () => {
     expect(JSON.stringify(tree)).toContain("You: Sure!");
   });
 });
+
+describe("InboxRow — a cancelled request", () => {
+  const text = (tree: renderer.ReactTestRenderer) => JSON.stringify(tree.toJSON());
+  it("shows '🚫 Tina L. cancelled the request', not the event code", () => {
+    const out = text(renderRow({ ...BASE_ITEM, partnerDisplayName: "Tina L.", preview: "request_cancelled", previewEventType: "request_cancelled", previewSentByMe: false }));
+    expect(out).toContain("🚫 Tina L. cancelled the request");
+    expect(out).not.toContain("request_cancelled");
+    expect(out).not.toContain("You: ");
+  });
+  it("says You when the viewer cancelled", () => {
+    expect(text(renderRow({ ...BASE_ITEM, preview: "request_cancelled", previewEventType: "request_cancelled", previewSentByMe: true }))).toContain("🚫 You cancelled the request");
+  });
+});

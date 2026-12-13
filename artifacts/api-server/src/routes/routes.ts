@@ -5819,7 +5819,7 @@ Respond with ONLY the category name, nothing else.`
       : [];
 
     // Build per-request message map (covers all requests so we can use unread for archive decisions)
-    const reqMsgMap = new Map<number, { lastMsg: string; lastTime: Date; unread: number; lastSenderId: number }>();
+    const reqMsgMap = new Map<number, { lastMsg: string; lastTime: Date; unread: number; lastSenderId: number; lastType: string | null }>();
     for (const msg of allThreadMessages) {
       const rid = msg.requestId!;
       if (!reqMsgMap.has(rid)) {
@@ -5831,6 +5831,7 @@ Respond with ONLY the category name, nothing else.`
           lastTime: msg.createdAt!,
           unread,
           lastSenderId: msg.senderId,
+          lastType: msg.messageType ?? null,
         });
       }
     }
@@ -5947,6 +5948,8 @@ Respond with ONLY the category name, nothing else.`
       let preview: string;
       let previewType: "message" | "request";
       let previewSentByMe: boolean | null;
+      // The last message is a request event ("request_cancelled"): its text is a code the app words itself, so it says which event.
+      let previewEventType: string | null = null;
 
       // The preview line always shows the most recent message inside the chat.
       if (msgTime && msgTime >= reqTime) {
@@ -5955,6 +5958,7 @@ Respond with ONLY the category name, nothing else.`
         previewType = "message";
         preview = msgData!.lastMsg;
         previewSentByMe = msgData!.lastSenderId === userId;
+        previewEventType = msgData!.lastType === "event" ? msgData!.lastMsg : null;
       } else {
         // Notifications never appear inside the chat, so they never become the preview.
         lastActivityTime =
@@ -5979,6 +5983,7 @@ Respond with ONLY the category name, nothing else.`
         preview,
         previewType,
         previewSentByMe,
+        previewEventType,
         unreadCount: threadUnreadCount(reqData.id),
         requestType: reqData.requestType,
         requestStatus: reqData.status,

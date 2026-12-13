@@ -66,6 +66,21 @@ describe("with holds off, every in-app deposit is a refundable charge with the f
     expect(document.body.textContent ?? "").not.toMatch(HOLD_ONLY);
   });
 
+  it("the FAQ's processing fee answer is the short answer with four bullets", () => {
+    render(<QueryClientProvider client={new QueryClient()}><FAQPage /></QueryClientProvider>);
+    fireEvent.click(screen.getByText("What is the processing fee?"));
+    const answer = screen.getByTestId("text-faq-fee-answer");
+    expect(answer).toHaveTextContent("It covers card processing for in-app deposits and rentals. You see the exact amount before you pay.");
+    const bullets = Array.from(answer.querySelectorAll("li")).map((li) => li.textContent);
+    expect(bullets).toEqual([
+      "In-app deposits: your deposit is charged, then refunded in full after a normal return. The processing fee isn't refunded.",
+      "In-person deposits: no processing fee.",
+      "If you cancel: your deposit is refunded, but the fee isn't.",
+      "If the owner cancels, or the request expires: you get the deposit and the fee back.",
+    ]);
+    expect(answer.textContent).not.toMatch(/\bhold\b|payment handling/i);
+  });
+
   it("the FAQ says in-app deposits are a refundable charge plus a non-refundable fee, and in-person deposits have no fee", () => {
     render(<QueryClientProvider client={new QueryClient()}><FAQPage /></QueryClientProvider>);
     fireEvent.click(screen.getByText("What is a trust deposit for borrowing?"));

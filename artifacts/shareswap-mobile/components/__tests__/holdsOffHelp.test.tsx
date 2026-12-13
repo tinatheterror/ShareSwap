@@ -32,7 +32,12 @@ test("the borrowing deposit answer is a refundable charge plus a non-refundable 
 
 test("the processing fee answer covers every in-app deposit, and does not mention a hold", async () => {
   const text = textOf((await mount("fee")).root);
-  expect(text).toContain("It applies to every in-app deposit (every borrow and every rental)");
+  expect(text).toContain("It covers card processing for in-app deposits and rentals. You see the exact amount before you pay.");
+  expect(text).toContain("In-app deposits: your deposit is charged, then refunded in full after a normal return. The processing fee isn't refunded.");
+  expect(text).toContain("In-person deposits: no processing fee.");
+  expect(text).toContain("If you cancel: your deposit is refunded, but the fee isn't.");
+  expect(text).toContain("If the owner cancels, or the request expires: you get the deposit and the fee back.");
+  expect(text).not.toContain("covers card processing and payment handling");
   expect(text).not.toMatch(/Borrows of 3 days or less use a hold/);
 });
 

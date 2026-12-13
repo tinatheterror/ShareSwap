@@ -1313,17 +1313,31 @@ export default function FAQPage() {
                   What is the processing fee?
                 </AccordionTrigger>
                 <AccordionContent className="text-gray-600 space-y-3">
-                  <p>The processing fee covers card processing and payment handling.</p>
-                  <p>
-                    {holdsEnabled()
-                      ? "It applies to every rental, and to borrows of 4 days or more, where the deposit is charged to your card and refunded after the return. Borrows of 3 days or less use a hold, so they have no processing fee."
-                      : "It applies to every in-app deposit (every borrow and every rental): the deposit is charged to your card and refunded after the return, and the processing fee is not refunded. Deposits handled in person have no processing fee."}
-                  </p>
-                  <p>It is based on the total charged, and you always see the exact amount before you pay.</p>
-                  <p>
-                    If you cancel, the processing fee isn't refunded (if the owner cancels, you get it back). After a normal return your deposit
-                    is still refunded in full; the fee is not part of it.
-                  </p>
+                  {holdsEnabled() ? (
+                    <>
+                    <p>The processing fee covers card processing and payment handling.</p>
+                    <p>
+                      {holdsEnabled()
+                        ? "It applies to every rental, and to borrows of 4 days or more, where the deposit is charged to your card and refunded after the return. Borrows of 3 days or less use a hold, so they have no processing fee."
+                        : "It applies to every in-app deposit (every borrow and every rental): the deposit is charged to your card and refunded after the return, and the processing fee is not refunded. Deposits handled in person have no processing fee."}
+                    </p>
+                    <p>It is based on the total charged, and you always see the exact amount before you pay.</p>
+                    <p>
+                      If you cancel, the processing fee isn't refunded (if the owner cancels, you get it back). After a normal return your deposit
+                      is still refunded in full; the fee is not part of it.
+                    </p>
+                    </>
+                  ) : (
+                    <div data-testid="text-faq-fee-answer" className="space-y-3">
+                      <p>It covers card processing for in-app deposits and rentals. You see the exact amount before you pay.</p>
+                      <ul className="list-disc pl-5 space-y-1">
+                        <li><strong>In-app deposits:</strong> your deposit is charged, then refunded in full after a normal return. The processing fee isn't refunded.</li>
+                        <li><strong>In-person deposits:</strong> no processing fee.</li>
+                        <li><strong>If you cancel:</strong> your deposit is refunded, but the fee isn't.</li>
+                        <li><strong>If the owner cancels, or the request expires:</strong> you get the deposit and the fee back.</li>
+                      </ul>
+                    </div>
+                  )}
                 </AccordionContent>
               </AccordionItem>
               <AccordionItem value="deposit-4">

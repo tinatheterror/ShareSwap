@@ -887,6 +887,8 @@ import { getWalletSummary, parseCursor, parsePageLimit } from "../wallet-summary
 import { handoffSweepLimiter } from "../handoff-sweep-limit";
 import { stripeErrorDetails } from "../stripe-period";
 import { subscribeWithSavedCard, confirmSubscriptionPayment, previewPlanChange, syncSubscriptionWithStripe, keepCurrentPlan, dbUpgradeStore } from "../subscription-upgrade";
+import { reconcileMember } from "../member-reconcile.js";
+import { stripeBlockedByStore } from "../member-entitlements.js";
 import { subscriptionReturnHandler, stripeReturnUrl, confirmCheckoutSession, dbConfirmStore } from "../subscription-return";
 
 // Helper to get stripe client (lazy loaded from connector)
@@ -15253,15 +15255,26 @@ Respond with ONLY the category name, nothing else.`
       } catch {
         synced = null;
       }
+      // The plan is the best of Stripe and the member's store subscription; a Stripe plan and a store plan together are
+      // reconciled here too (the web one is set to end at its period end).
+      const plan = await reconcileMember(req.user.id);
+      const iap = plan?.record.iap ?? null;
+      const onStore = plan?.source === "apple" || plan?.source === "google";
       return res.json({
         ...user,
         ...(synced && {
-          subscriptionTier: synced.subscriptionTier,
           stripeSubscriptionId: synced.stripeSubscriptionId,
           stripeSubscriptionStatus: synced.stripeSubscriptionStatus,
         }),
-        currentPeriodEnd: synced?.currentPeriodEnd ?? null,
-        pendingPlanChange: synced?.pendingPlanChange ?? null,
+        ...(plan && { subscriptionTier: plan.tier }),
+        // Where the plan is paid for: "stripe" (web), "apple", "google", or null on Free. The app shows the matching manage button.
+        source: plan?.source ?? null,
+        store: onStore && iap ? iap.store : null,
+        storeExpiresAt: onStore && iap?.entitlementExpiresAt ? iap.entitlementExpiresAt.toISOString() : null,
+        storeWillRenew: onStore && iap ? iap.willRenew : null,
+        storeBillingIssue: onStore && iap ? iap.billingIssue : null,
+        currentPeriodEnd: onStore && iap?.entitlementExpiresAt ? iap.entitlementExpiresAt.toISOString() : synced?.currentPeriodEnd ?? null,
+        pendingPlanChange: onStore ? null : synced?.pendingPlanChange ?? null,
         // What the plan screens show: whether Pro can be bought, and the Free card's rental fee line.
         proAvailable: PRO_PLAN_AVAILABLE,
         rentalFeeNote: freePlanRentalFeeNote(),
@@ -15282,6 +15295,8 @@ Respond with ONLY the category name, nothing else.`
     const proBlocked = proPlanBlocked(tier);
     if (proBlocked) return res.status(proBlocked.status).json(proBlocked.body);
     try {
+      const byStore = await stripeBlockedByStore(req.user.id);
+      if (byStore) return res.status(byStore.status).json(byStore.body);
       const stripe = await getUncachableStripeClient();
 
       const [userRecord] = await db
@@ -15404,6 +15419,8 @@ Respond with ONLY the category name, nothing else.`
     const proBlocked = proPlanBlocked(req.body?.tier);
     if (proBlocked) return res.status(proBlocked.status).json(proBlocked.body);
     try {
+      const byStore = await stripeBlockedByStore(req.user.id);
+      if (byStore) return res.status(byStore.status).json(byStore.body);
       const stripe = await getUncachableStripeClient();
       const outcome = await subscribeWithSavedCard({ stripe, store: dbUpgradeStore, cards: dbCardStore }, req.user.id, req.body?.tier);
       return res.status(outcome.status).json(outcome.body);

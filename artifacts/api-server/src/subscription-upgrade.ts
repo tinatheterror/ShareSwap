@@ -5,7 +5,17 @@ import { PLATFORM_CURRENCY } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { ensureUsableCustomer } from "./stripe-customer.js";
 import { attachedCard, type CardStore } from "./card-sync";
+import { reconcileMember } from "./member-reconcile.js";
 import { periodEndIso, stripeErrorDetails, subscriptionPeriod } from "./stripe-period";
+
+/**
+ * The Stripe side of a store write. `subscriptionTier` in these fields is the tier of the Stripe subscription: it is stored as
+ * users.stripe_tier, and users.subscription_tier (the plan the app reads) is then worked out from Stripe and the store together.
+ */
+export function stripeColumns(fields: { subscriptionTier?: string; stripeSubscriptionId: string | null; stripeSubscriptionStatus: string }) {
+  const { subscriptionTier, ...rest } = fields;
+  return { ...rest, ...(subscriptionTier !== undefined ? { stripeTier: subscriptionTier } : {}) };
+}
 
 export type PaidTier = "member" | "pro";
 export const isPaidTier = (tier: unknown): tier is PaidTier => tier === "member" || tier === "pro";
@@ -42,19 +52,21 @@ export const dbUpgradeStore: UpgradeStore = {
         email: users.email,
         fullName: users.fullName,
         stripeSubscriptionId: users.stripeSubscriptionId,
-        subscriptionTier: users.subscriptionTier,
+        stripeTier: users.stripeTier,
         stripeSubscriptionStatus: users.stripeSubscriptionStatus,
       })
       .from(users)
       .where(eq(users.id, userId))
       .limit(1);
-    return row ?? null;
+    // `subscriptionTier` here is the tier of the Stripe subscription alone: users.subscription_tier is the best of Stripe and the store.
+    return row ? { ...row, subscriptionTier: row.stripeTier ?? "free" } : null;
   },
   async setCustomer(userId, customerId) {
     await db.update(users).set({ stripeCustomerId: customerId }).where(eq(users.id, userId));
   },
   async setSubscription(userId, fields) {
-    await db.update(users).set(fields as any).where(eq(users.id, userId));
+    await db.update(users).set(stripeColumns(fields)).where(eq(users.id, userId));
+    await reconcileMember(userId);
   },
 };
 

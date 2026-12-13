@@ -3,7 +3,8 @@ import type Stripe from "stripe";
 import { db } from "@workspace/db";
 import { users } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { tierOfSubscription } from "./subscription-upgrade";
+import { stripeColumns, tierOfSubscription } from "./subscription-upgrade";
+import { reconcileMember } from "./member-reconcile.js";
 
 export const APP_SCHEME = "shareswap";
 export const RETURN_PATH = "/api/subscription/return";
@@ -120,7 +121,8 @@ export const dbConfirmStore: ConfirmStore = {
     return row?.id ?? null;
   },
   async setSubscription(userId, fields) {
-    await db.update(users).set(fields as any).where(eq(users.id, userId));
+    await db.update(users).set(stripeColumns(fields)).where(eq(users.id, userId));
+    await reconcileMember(userId);
   },
 };
 

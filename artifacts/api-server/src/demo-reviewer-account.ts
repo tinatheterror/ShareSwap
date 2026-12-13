@@ -106,7 +106,7 @@ export async function applyDemoAccount(input: { email: string; password?: string
       termsAcceptedAt: now, termsVersion: TERMS_VERSION, ageConfirmedAt: now, ageRegion: DEMO_REGION,
       isVerified: true, verifiedAt: now, hasSeenVerificationNudge: true, hasCompletedFirstBorrow: true,
       defaultCity: "Downtown Toronto", defaultPostalCode: "M5V", defaultLatitude: "43.640400", defaultLongitude: "-79.399500", hasCompletedLocationSetup: true,
-      subscriptionTier: "member", stripeCustomerId: links.customerId, stripeSubscriptionId: links.subscriptionId, stripeSubscriptionStatus: stripe.subscriptionStatus,
+      subscriptionTier: "member", stripeTier: "member", stripeCustomerId: links.customerId, stripeSubscriptionId: links.subscriptionId, stripeSubscriptionStatus: stripe.subscriptionStatus,
       stripePaymentMethodId: stripe.card.stripePaymentMethodId, paymentMethodLast4: stripe.card.paymentMethodLast4, paymentMethodBrand: stripe.card.paymentMethodBrand,
       paymentMethodExpMonth: stripe.card.paymentMethodExpMonth, paymentMethodExpYear: stripe.card.paymentMethodExpYear, paymentMethodAddedAt: now,
     };

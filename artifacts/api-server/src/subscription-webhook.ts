@@ -4,7 +4,8 @@ import { db } from "@workspace/db";
 import { users } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { getUncachableStripeClient } from "./stripe.server";
-import { grantsTier } from "./subscription-upgrade";
+import { grantsTier, stripeColumns } from "./subscription-upgrade";
+import { reconcileMember } from "./member-reconcile.js";
 
 export type SubscriptionWebhookStripe = Pick<Stripe, "webhooks" | "prices">;
 
@@ -14,7 +15,8 @@ export interface SubscriptionWebhookStore {
 
 const dbStore: SubscriptionWebhookStore = {
   async setSubscription(customerId, fields) {
-    await db.update(users).set(fields as any).where(eq(users.stripeCustomerId, customerId));
+    const changed = await db.update(users).set(stripeColumns(fields)).where(eq(users.stripeCustomerId, customerId)).returning({ id: users.id });
+    for (const { id } of changed) await reconcileMember(id);
   },
 };
 

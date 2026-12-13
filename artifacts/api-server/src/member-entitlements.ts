@@ -128,3 +128,24 @@ export async function applyEntitlements(
   }
   return { ...result, changed, record };
 }
+
+export const ALREADY_SUBSCRIBED_CODE = "ALREADY_SUBSCRIBED";
+
+/** The answer to a request to start a web (Stripe) subscription while a store subscription is live, or null when it may go ahead. */
+export async function stripeBlockedByStore(
+  userId: number,
+  store: EntitlementStore = dbEntitlementStore,
+  now: Date = new Date(),
+): Promise<{ status: 409; body: { code: typeof ALREADY_SUBSCRIBED_CODE; source: PlanSource; message: string } } | null> {
+  const record = await store.load(userId);
+  if (!record?.iap || !iapIsLive(record.iap, now)) return null;
+  const source = sourceOfStore(record.iap.store);
+  return {
+    status: 409,
+    body: {
+      code: ALREADY_SUBSCRIBED_CODE,
+      source,
+      message: `You already have the Member plan through ${source === "apple" ? "the App Store" : "Google Play"}. Manage it there; there is nothing to buy here.`,
+    },
+  };
+}

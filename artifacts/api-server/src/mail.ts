@@ -377,6 +377,26 @@ export async function sendAccountDeletionRequestedEmail(toEmail: string, deleteO
   }
 }
 
+// Tells a member who ended up with a web and a store subscription that the web one will end with its current month.
+export async function sendDuplicateSubscriptionEmail(toEmail: string, message: string, displayName?: string) {
+  try {
+    const { client, fromEmail } = await getMailClient();
+    const greeting = `Hi ${displayName || 'there'},`;
+    await client.send({
+      to: toEmail,
+      from: fromEmail,
+      subject: 'ShareSwap: you were subscribed twice',
+      text: `${greeting}\n\n${message}\n\nBest,\nThe ShareSwap Team`,
+      html: emailShell(greeting, [message]),
+    });
+    console.log('[Mail] Duplicate subscription email sent');
+    return true;
+  } catch (error) {
+    console.error('[Mail] Error sending duplicate subscription email:', error);
+    return false;
+  }
+}
+
 // Confirms the deletion is done. The address is the one the account was opened with, read before it was erased.
 export async function sendAccountDeletedEmail(toEmail: string, displayName?: string) {
   try {

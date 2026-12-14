@@ -22,7 +22,7 @@ export function CancelDialog({
       <DialogContent className="sm:max-w-sm" data-testid="cancel-dialog">
         <DialogHeader>
           <DialogTitle>{spec?.title}</DialogTitle>
-          <DialogDescription>{spec?.message}</DialogDescription>
+          <DialogDescription className={spec?.message ? undefined : "sr-only"}>{spec?.message}</DialogDescription>
           {spec?.hint ? <p className="text-xs text-muted-foreground" data-testid="cancel-dialog-hint">{spec.hint}</p> : null}
         </DialogHeader>
         <DialogFooter className="flex-col gap-2 sm:flex-col sm:items-stretch">

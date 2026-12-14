@@ -24,7 +24,7 @@ describe("mobile CancelDialog", () => {
   it("shows what a borrow refunds with both buttons, and no penalty", () => {
     const onConfirm = jest.fn();
     const onKeep = jest.fn();
-    tree = render(<CancelDialog spec={cancelDialog({ requestType: "BORROW", status: "DEPOSIT_CONFIRMED", role: "requester" }, "mobile")} pending={false} onConfirm={onConfirm} onKeep={onKeep} />);
+    tree = render(<CancelDialog spec={cancelDialog({ requestType: "BORROW", status: "DEPOSIT_CONFIRMED", role: "requester", depositPlaced: true }, "mobile")} pending={false} onConfirm={onConfirm} onKeep={onKeep} />);
 
     expect(tree.root.findByType(Modal).props.visible).toBe(true);
     expect(texts(tree)).toEqual([
@@ -43,6 +43,33 @@ describe("mobile CancelDialog", () => {
     expect(onKeep).toHaveBeenCalledTimes(1);
   });
 
+  it("with no in-app deposit paid it shows only the title, Keep booking and Cancel, for the owner and the renter", () => {
+    const shown: string[][] = [];
+    for (const [requestType, role, status] of [["RENT", "requester", "ACCEPTED"], ["RENT", "owner", "ACCEPTED"], ["BORROW", "requester", "PENDING"], ["BORROW", "owner", "ACCEPTED"]] as const) {
+      tree = render(<CancelDialog spec={cancelDialog({ requestType, status, role, depositPlaced: false }, "mobile")} pending={false} onConfirm={jest.fn()} onKeep={jest.fn()} />);
+      shown.push([`${requestType}/${role}/${status}`, ...texts(tree)]);
+      act(() => { tree!.unmount(); });
+      tree = undefined;
+    }
+    expect(shown).toEqual([
+      ["RENT/requester/ACCEPTED", "Cancel this booking?", "Keep booking", "Cancel"],
+      ["RENT/owner/ACCEPTED", "Cancel this booking?", "Keep booking", "Cancel"],
+      ["BORROW/requester/PENDING", "Cancel this booking?", "Keep booking", "Cancel"],
+      ["BORROW/owner/ACCEPTED", "Cancel this booking?", "Keep booking", "Cancel"],
+    ]);
+  });
+
+  it("keeps its text once the deposit is paid: the owner's refund line and trust-point hint", () => {
+    tree = render(<CancelDialog spec={cancelDialog({ requestType: "RENT", status: "DEPOSIT_CONFIRMED", role: "owner", depositPlaced: true }, "mobile")} pending={false} onConfirm={jest.fn()} onKeep={jest.fn()} />);
+    expect(texts(tree)).toEqual([
+      "Cancel this request?",
+      "The borrower will get a full refund.",
+      "Cancelling after the deposit is paid lowers your trust score by 5.",
+      "Keep booking",
+      "Cancel",
+    ]);
+  });
+
   it("is hidden without a spec, and both buttons are disabled while a cancel is in flight", () => {
     tree = render(<CancelDialog spec={null} pending={false} onConfirm={jest.fn()} onKeep={jest.fn()} />);
     expect(tree.root.findByType(Modal).props.visible).toBe(false);
@@ -50,7 +77,7 @@ describe("mobile CancelDialog", () => {
     act(() => { tree!.update(<CancelDialog spec={cancelDialog({ requestType: "RENT", status: "ACCEPTED", role: "owner" }, "mobile")} pending onConfirm={jest.fn()} onKeep={jest.fn()} />); });
     expect(byTestId(tree, "cancel-dialog-keep").props.disabled).toBe(true);
     expect(byTestId(tree, "cancel-dialog-confirm").props.disabled).toBe(true);
-    expect(texts(tree)[0]).toBe("Cancel this request?");
+    expect(texts(tree)[0]).toBe("Cancel this booking?");
   });
 
   it("the system back button on Android does not dismiss it mid-cancel", () => {

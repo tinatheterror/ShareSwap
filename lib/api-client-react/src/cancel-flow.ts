@@ -73,9 +73,10 @@ export interface CancelDialogSpec {
 }
 
 /**
- * The confirmation shown before every cancel. SWAP and GIFT keep the wording each app already had; a BORROW or RENT says what is refunded:
- * the requester gets everything back except the processing fee (when one was charged with the deposit or rental), the owner cancelling
- * refunds the borrower in full, and a PENDING request has had nothing charged.
+ * The confirmation shown before every cancel. SWAP and GIFT keep the wording each app already had. A BORROW or RENT whose in-app deposit has not been
+ * paid asks only "Cancel this booking?" (Keep booking / Cancel), with no body text, for the owner and the requester alike. Once it has been paid, it
+ * says what is refunded: the requester gets everything back except the processing fee (when one was charged with the deposit or rental), and the
+ * owner cancelling refunds the borrower in full.
  * Null when there is nothing to confirm (no Cancel button, or a pending swap or gift withdrawn directly).
  */
 export function cancelDialog(target: CancelTarget, platform: CancelPlatform): CancelDialogSpec | null {
@@ -86,11 +87,13 @@ export function cancelDialog(target: CancelTarget, platform: CancelPlatform): Ca
 
   if (isServerDecidedCancel(requestType)) {
     const owner = role === "owner";
+    // No in-app deposit paid (a pending request, an accepted one not yet paid for, or an in-person deposit): there is nothing to say about refunds,
+    // so the same short question is asked of the owner and of the borrower or renter, with no body text.
+    const deposit = target.depositPlaced ?? status === "DEPOSIT_CONFIRMED";
+    if (!deposit) return { title: "Cancel this booking?", message: "", ...keepBooking };
     const message = owner
       ? "The borrower will get a full refund."
-      : status === "PENDING"
-        ? "Nothing has been charged."
-        : "Any deposit hold is released and everything you paid is refunded, except the processing fee if one was charged.";
+      : "Any deposit hold is released and everything you paid is refunded, except the processing fee if one was charged.";
     // Only an owner, and only once the deposit was paid, loses trust points: the line appears exactly then.
     const penaltyHint = owner && target.depositPlaced === true ? { hint: OWNER_CANCEL_PENALTY_HINT } : {};
     return { title: owner ? "Cancel this request?" : "Cancel this booking?", message, ...penaltyHint, ...keepBooking };

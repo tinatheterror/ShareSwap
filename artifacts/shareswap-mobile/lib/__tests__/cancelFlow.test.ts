@@ -67,30 +67,53 @@ describe("cancel flow: who sees a Cancel button, and what it does", () => {
 });
 
 describe("cancel flow: dialogs", () => {
-  it("BORROW and RENT get a confirmation that says what is refunded, never a penalty", () => {
+  it("a paid BORROW or RENT says what is refunded, never a penalty for the requester", () => {
     for (const requestType of ["BORROW", "RENT"]) {
       for (const platform of ["web", "mobile"] as const) {
-        const requester = cancelDialog({ requestType, status: "DEPOSIT_CONFIRMED", role: "requester" }, platform)!;
+        const requester = cancelDialog({ requestType, status: "DEPOSIT_CONFIRMED", role: "requester", depositPlaced: true }, platform)!;
         expect(requester.title).toBe("Cancel this booking?");
-        expect(requester.message).toContain("Any deposit hold is released and everything you paid is refunded, except the processing fee");
-        expect(requester.message).toContain("except the processing fee if one was charged.");
-    expect(requester.message).not.toContain("isn't refundable if you cancel");
+        expect(requester.message).toBe("Any deposit hold is released and everything you paid is refunded, except the processing fee if one was charged.");
         expect(requester.keepLabel).toBe(KEEP_BOOKING);
         expect(requester.confirmLabel).toBe("Cancel");
         expect(requester.primary).toBe("confirm");
         expect(JSON.stringify(requester)).not.toMatch(/penalt|Trust Score/i);
 
-        const owner = cancelDialog({ requestType, status: "ACCEPTED", role: "owner" }, platform)!;
+        const owner = cancelDialog({ requestType, status: "DEPOSIT_CONFIRMED", role: "owner", depositPlaced: true }, platform)!;
         expect(owner.title).toBe("Cancel this request?");
         expect(owner.message).toBe("The borrower will get a full refund.");
-
-        const pending = cancelDialog({ requestType, status: "PENDING", role: "requester" }, platform)!;
-        expect(pending.message).toBe("Nothing has been charged.");
       }
       // Nothing to confirm when there is no Cancel button.
       for (const status of ["IN_PROGRESS", "COMPLETED", "CANCELLED", "EXPIRED"]) {
         expect(cancelDialog({ requestType, status, role: "requester" }, "web")).toBeNull();
       }
+    }
+  });
+
+  it("with no in-app deposit paid, a BORROW or RENT asks only \"Cancel this booking?\" with Keep booking and Cancel, and no body text", () => {
+    const only = { title: "Cancel this booking?", message: "", keepLabel: "Keep booking", confirmLabel: "Cancel", primary: "confirm" };
+    const mismatches: string[] = [];
+    for (const requestType of ["BORROW", "RENT"]) {
+      for (const platform of ["web", "mobile"] as const) {
+        for (const role of ["requester", "owner"] as CancelRole[]) {
+          for (const status of ["PENDING", "ACCEPTED", "DEPOSIT_CONFIRMED"]) {
+            if (role === "owner" && status === "PENDING") continue; // an owner declines a pending request, there is no cancel
+            for (const placed of [undefined, false]) {
+              // DEPOSIT_CONFIRMED with nothing said about the deposit counts as paid; an in-person one says so with depositPlaced: false.
+              if (placed === undefined && status === "DEPOSIT_CONFIRMED") continue;
+              const spec = cancelDialog({ requestType, status, role, depositPlaced: placed }, platform);
+              if (JSON.stringify(spec) !== JSON.stringify(only)) mismatches.push(`${requestType}/${status}/${role}/${platform}/${placed}`);
+            }
+          }
+        }
+      }
+    }
+    expect(mismatches).toEqual([]);
+  });
+
+  it("the owner's trust-point line only appears once the in-app deposit is paid", () => {
+    for (const requestType of ["BORROW", "RENT"]) {
+      expect(cancelDialog({ requestType, status: "ACCEPTED", role: "owner", depositPlaced: false }, "web")).not.toHaveProperty("hint");
+      expect(cancelDialog({ requestType, status: "DEPOSIT_CONFIRMED", role: "owner", depositPlaced: true }, "web")).toHaveProperty("hint");
     }
   });
 

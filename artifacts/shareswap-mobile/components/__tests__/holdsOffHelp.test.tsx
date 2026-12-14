@@ -15,10 +15,16 @@ import HelpScreen from "../../app/help";
 const textOf = (node: renderer.ReactTestInstance): string => node.children.map((c) => (typeof c === "string" ? c : textOf(c))).join("");
 const HOLD_ONLY = /Authorized hold, not charged|Not a charge\. Released after return|deposit hold|hold on your card|It's a hold|uses a hold|use a deposit hold/i;
 
+// A focused FAQ answer schedules scroll timers (150, 500 and 1200 ms); they are cleared on unmount, so every tree is unmounted when its test ends.
+// Left mounted, they fire during a later test file in the same worker and fail it.
+const trees: renderer.ReactTestRenderer[] = [];
+afterEach(() => { act(() => { for (const t of trees.splice(0)) t.unmount(); }); });
+
 async function mount(open: string) {
   mockParams = { open };
   let tree!: renderer.ReactTestRenderer;
   await act(async () => { tree = renderer.create(<HelpScreen />); });
+  trees.push(tree);
   return tree;
 }
 

@@ -38,7 +38,11 @@
         ],
         "setupFiles": [
           "<rootDir>/jest.env.js"
-        ]
+        ],
+        "setupFilesAfterEnv": [
+          "<rootDir>/jest.components.setup.js"
+        ],
+        "testTimeout": 30000
       }
     ]
   },

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TEST_BANDS } from "@/lib/test-bands";
 import { processingFeeFor } from "@/lib/pricing-bands";
+import { calculateRentalPrice } from "@/lib/rental-calculator";
 
 const mocks = vi.hoisted(() => ({ apiRequest: vi.fn(), toast: vi.fn() }));
 vi.mock("@/lib/queryClient", () => ({ apiRequest: mocks.apiRequest }));
@@ -47,7 +48,7 @@ describe("RentalDepositModal: the processing fee is on what is actually charged"
     renderModal(); // 3 days
     expect(await screen.findByTestId("form-rental-charge-confirm")).toBeInTheDocument();
     expect(mocks.apiRequest).not.toHaveBeenCalled();
-    expect(screen.getByTestId("text-rental-deposit-charge-note")).toHaveTextContent("Refundable charge");
+    expect(screen.getByTestId("text-rental-deposit-note")).toHaveTextContent("Refunded after a normal return");
     expect(screen.queryByText("Authorized hold, not charged")).toBeNull();
     const pay = screen.getByTestId("button-pay-rental-charge");
     expect(pay).toHaveTextContent(`Pay $${(RENTAL + chargedFee + DEPOSIT).toFixed(2)}`);
@@ -74,12 +75,14 @@ describe("RentalDepositModal: the processing fee is on what is actually charged"
     renderModal({ startDate: "2026-12-01", endDate: "2026-12-06" }); // 5 days: return minus start
     expect(await screen.findByText("Security deposit")).toBeInTheDocument();
     expect(screen.getByTestId("text-rental-deposit-amount")).toHaveTextContent(`$${DEPOSIT.toFixed(2)}`);
-    expect(screen.getByTestId("text-rental-deposit-charge-note")).toHaveTextContent("Refundable charge");
-    expect(screen.getByTestId("text-rental-refundable-consent")).toHaveTextContent("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable. Learn more");
+    expect(screen.getByTestId("text-rental-deposit-note")).toHaveTextContent("Refunded after a normal return");
+    expect(screen.getByTestId("text-rental-charged-now-note")).toHaveTextContent("Charged now. Only the security deposit is refunded after a normal return.");
     expect(screen.getByTestId("text-rental-processing-fee")).toHaveTextContent(`$${chargedFee.toFixed(2)}`);
-    expect(screen.getByTestId("text-processing-fee-not-refundable")).toHaveTextContent("isn't refundable if you cancel");
-    expect(screen.getByTestId("link-charge-learn-more")).toHaveAttribute("href", "/faq#processing-fee");
-    expect(screen.getByTestId("text-rental-refundable-consent")).not.toHaveTextContent("in the same payment as your rental");
+    expect(screen.getByTestId("text-rental-fee-note").textContent).toBe("Not refundable");
+    // The duplicate notes and the blue info box are gone.
+    for (const gone of ["Learn more", "Refundable charge", "isn't refundable if you cancel", "Deposit refunded after return unless there's a claim", "Charged today"]) expect(document.body.textContent).not.toContain(gone);
+    expect(screen.queryByTestId("text-rental-refundable-consent")).toBeNull();
+    expect(screen.queryByTestId("link-charge-learn-more")).toBeNull();
     expect(screen.queryByText("Authorized hold, not charged")).toBeNull();
     const pay = screen.getByTestId("button-pay-rental-charge");
     expect(pay).toHaveTextContent(`Pay $${(RENTAL_5 + chargedFee + DEPOSIT).toFixed(2)}`);
@@ -91,11 +94,37 @@ describe("RentalDepositModal: the processing fee is on what is actually charged"
 
   it("a short rental shows the charge wording, never the hold's", async () => {
     renderModal();
-    expect(await screen.findByTestId("text-rental-refundable-consent")).toHaveTextContent("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable. Learn more");
+    expect(await screen.findByTestId("text-rental-charged-now-note")).toHaveTextContent("Charged now. Only the security deposit is refunded after a normal return.");
     expect(screen.queryByTestId("text-hold-confirm-line")).toBeNull();
     expect(screen.queryByText("Authorized hold, not charged")).toBeNull();
     expect(screen.queryByText(/Plus a separate/)).toBeNull();
     expect(screen.getByText("Security deposit")).toBeInTheDocument();
+  });
+});
+
+describe("RentalDepositModal: the breakdown order", () => {
+  it("runs rental, security deposit, processing fee, total, then the one charged-now line", async () => {
+    const fee = processingFeeFor(TEST_BANDS, RENTAL + DEPOSIT) as number;
+    renderModal();
+    await screen.findByTestId("form-rental-charge-confirm");
+    const text = document.body.textContent ?? "";
+    const order = ["Rental (3 days", "Security deposit", "Refunded after a normal return", "Processing fee", "Not refundable", "Total", "Charged now. Only the security deposit is refunded after a normal return."].map((label) => text.indexOf(label));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(text).not.toContain("Rental total"); // no discount at 3 days
+    expect(screen.getByTestId("text-rental-total")).toHaveTextContent(`$${(RENTAL + DEPOSIT + fee).toFixed(2)}`);
+  });
+
+  it("shows Rental total only when a discount applies, between the discount and the security deposit", async () => {
+    const rental = calculateRentalPrice(14, 14, TEST_BANDS)!;
+    expect(rental.discountPct).toBeGreaterThan(0);
+    renderModal({ startDate: "2026-12-01", endDate: "2026-12-15" });
+    await screen.findByTestId("form-rental-charge-confirm");
+    expect(screen.getByTestId("text-rental-total-after-discount")).toHaveTextContent(`$${rental.total.toFixed(2)}`);
+    const text = document.body.textContent ?? "";
+    const order = ["Rental (14 days", "10% off", "Rental total", "Security deposit", "Processing fee", "Total"].map((label) => text.indexOf(label));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 });
 

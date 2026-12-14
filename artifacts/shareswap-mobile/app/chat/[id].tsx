@@ -830,8 +830,10 @@ export default function ChatScreen() {
       (status === "DEPOSIT_CONFIRMED" || status === "AWAITING_HANDOFF_CONFIRM" ||
         (status === "ACCEPTED" && !takesInAppDeposit));
 
+    // The trust deposit is a borrow's. A rental is paid with its own button (rental, fee and security deposit in one payment), so it never
+    // shows "Pay deposit" next to it.
     const showDepositNeeded =
-      isBorrower && status === "ACCEPTED" && takesInAppDeposit;
+      isBorrower && status === "ACCEPTED" && takesInAppDeposit && request.requestType === "BORROW";
 
     const anyMutating =
       acceptMutation.isPending || declineMutation.isPending ||
@@ -1241,7 +1243,7 @@ export default function ChatScreen() {
               </Text>
             )}
 
-            {/* RENT + ACCEPTED: pay rental + deposit */}
+            {/* RENT + ACCEPTED: the one payment for the rental, the fee and the security deposit */}
             {isBorrower && status === "ACCEPTED" && request.requestType === "RENT" && (
               <Pressable
                 style={[card.btn, { backgroundColor: "#16a34a", borderColor: "#16a34a" }]}
@@ -1249,7 +1251,7 @@ export default function ChatScreen() {
                 disabled={anyMutating}
               >
                 <CreditCard size={14} color="#fff" strokeWidth={2} />
-                <Text style={[card.btnLabel, { color: "#fff" }]}>Pay & Confirm Booking</Text>
+                <Text style={[card.btnLabel, { color: "#fff" }]}>Pay & confirm rental</Text>
               </Pressable>
             )}
 

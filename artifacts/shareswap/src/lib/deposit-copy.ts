@@ -150,6 +150,11 @@ export const CHARGE_CONFIRM_LINE = "Charged now. Deposit refunded after return u
 export const DEPOSIT_SUBLINE_HOLD = "Authorized hold, not charged";
 export const DEPOSIT_SUBLINE_CHARGE = "Refundable charge";
 
+/** The rental pay sheet (mobile and web): the notes under the security deposit and the processing fee, and the one line under the total. */
+export const RENTAL_DEPOSIT_NOTE = "Refunded after a normal return";
+export const RENTAL_FEE_NOTE = "Not refundable";
+export const RENTAL_CHARGED_NOW_LINE = "Charged now. Only the security deposit is refunded after a normal return.";
+
 export function holdPendingNotice(amount: number | string | null | undefined, currency?: string | null): string {
   return `This is a deposit hold, not a charge. Your card may show ${formatMoney(amount, currency)} as pending or temporarily unavailable.`;
 }

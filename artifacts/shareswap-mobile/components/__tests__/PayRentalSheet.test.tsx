@@ -5,6 +5,7 @@ import { PayRentalSheet } from "../PayRentalSheet";
 import { apiPost } from "@/lib/api";
 import { BANDS } from "@/lib/testing/pricingBandsFixture";
 import { processingFeeFor } from "@/lib/pricing-bands-core";
+import { calculateRentalPrice } from "@/lib/rental-calculator";
 
 jest.setTimeout(30000);
 
@@ -73,7 +74,8 @@ test("every rental is one charge: the fee is on rental + deposit, with no hold w
   for (const dates of [undefined, FOUR_DAYS, FIVE_DAYS]) {
     const text = JSON.stringify(renderSheet(dates).toJSON());
     expect(text).toContain("Security deposit");
-    expect(text).toContain("Refundable charge");
+    expect(text).toContain("Refunded after a normal return");
+    expect(text).not.toContain("Refundable charge");
     expect(text).not.toContain("Authorized hold, not charged");
     expect(text).not.toContain("rental-hold-learn-more");
   }
@@ -84,14 +86,11 @@ test("a 5-day rental: definite wording, the fee on rental + deposit, and one Pay
   jest.mocked(apiPost).mockRejectedValueOnce(consentError(chargedFee)).mockResolvedValueOnce({ selectionState: "confirmed" } as never);
   const tree = renderSheet(FIVE_DAYS);
   expect(tree.root.findByProps({ testID: "rental-processing-fee" }).props.children).toEqual(["$", chargedFee.toFixed(2)]);
-  expect(textOf(tree.root.findByProps({ testID: "rental-processing-fee-note" }))).toContain("isn't refundable if you cancel");
-  const consent = textOf(tree.root.findByProps({ testID: "rental-refundable-consent" }));
-  expect(consent).toContain("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.");
-  expect(consent).toContain("Learn more");
-  mockPush.mockClear();
-  await press(tree, (n) => n.props.testID === "rental-charge-learn-more");
-  expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/help", params: { open: "fee" } });
-  expect(consent).not.toContain("in the same payment as your rental");
+  expect(textOf(tree.root.findByProps({ testID: "rental-processing-fee-note" }))).toBe("Not refundable");
+  const text = textOf(tree.root);
+  expect(text).toContain("Charged now. Only the security deposit is refunded after a normal return.");
+  // The duplicate notes and the blue info box are gone.
+  for (const gone of ["Learn more", "Refundable charge", "isn't refundable if you cancel", "Deposit refunded after return unless there's a claim", "is charged now: the rental", "Charged today"]) expect(text).not.toContain(gone);
   await press(tree, hasText(`Pay $${(RENTAL_5 + DEPOSIT + chargedFee).toFixed(2)}`));
   expect(jest.mocked(apiPost).mock.calls.map(([path]) => path)).toEqual(["/api/rentals/create-payment-hold", "/api/requests/42/confirm-refundable-deposit"]);
   const after = JSON.stringify(tree.toJSON());
@@ -104,4 +103,28 @@ test("a card that needs authentication keeps the renter on the one sheet with th
   await press(tree, hasText("Pay $"));
   expect(JSON.stringify(tree.toJSON())).toContain("needs additional authentication");
   expect(JSON.stringify(tree.toJSON())).not.toContain("Confirm refundable deposit");
+});
+
+test("the breakdown runs rental, security deposit, processing fee, total, then the one charged-now line", () => {
+  const fee = processingFeeFor(BANDS, RENTAL + DEPOSIT) as number;
+  const tree = renderSheet();
+  const text = textOf(tree.root);
+  const order = ["Rental (3 days", "Security deposit", "Refunded after a normal return", "Processing fee", "Not refundable", "Total", "Charged now. Only the security deposit is refunded after a normal return."].map((label) => text.indexOf(label));
+  expect(order.every((at) => at >= 0)).toBe(true);
+  expect([...order].sort((a, b) => a - b)).toEqual(order);
+  // No discount at 3 days, so no Rental total row.
+  expect(text).not.toContain("Rental total");
+  expect(textOf(tree.root.findByProps({ testID: "rental-deposit-amount" }))).toBe("$70.00");
+  expect(textOf(tree.root.findByProps({ testID: "rental-total" }))).toBe(`$${(RENTAL + DEPOSIT + fee).toFixed(2)}`);
+});
+
+test("Rental total shows only when a discount applies, between the discount and the security deposit", () => {
+  const rental = calculateRentalPrice(BANDS, 14, 14)!;
+  expect(rental.discountPct).toBeGreaterThan(0);
+  const tree = renderSheet({ startDate: "2026-12-01", endDate: "2026-12-15" });
+  const text = textOf(tree.root);
+  expect(textOf(tree.root.findByProps({ testID: "rental-total-after-discount" }))).toBe(`$${rental.total.toFixed(2)}`);
+  const order = ["Rental (14 days", "10% off", "Rental total", "Security deposit", "Processing fee", "Total"].map((label) => text.indexOf(label));
+  expect(order.every((at) => at >= 0)).toBe(true);
+  expect([...order].sort((a, b) => a - b)).toEqual(order);
 });

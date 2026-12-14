@@ -8743,6 +8743,20 @@ Respond with ONLY the category name, nothing else.`
     try {
       const requestId = parseInt(req.params.requestId);
       if (await rejectIfHandoffWindowClosed(requestId, res, req.user.id, req.body?.paymentIntentId)) return;
+      // The trust deposit is a borrow's. A rental pays through /api/rentals/create-payment-hold and confirm-rental-deposit (rental, fee and
+      // security deposit in one payment); a swap or gift has no deposit. Checked before anything is recorded, and only for the requester (anyone
+      // else falls through to the 403 below).
+      {
+        const [kind] = await db.select({ requestType: itemRequests.requestType, requesterId: itemRequests.requesterId }).from(itemRequests).where(eq(itemRequests.id, requestId)).limit(1);
+        if (kind && kind.requesterId === req.user.id && kind.requestType !== "BORROW") {
+          return res.status(400).json({
+            code: "TRUST_DEPOSIT_BORROW_ONLY",
+            error: kind.requestType === "RENT"
+              ? "A rental has no trust deposit. Pay for it with the rental payment, which includes the security deposit."
+              : "Only a borrow takes a trust deposit.",
+          });
+        }
+      }
       {
         const termsBlock = await ensureNonReturnTerms(requestId, req.user.id, req.body?.replacementValueAcknowledged === true);
         if (termsBlock) return res.status(termsBlock.status).json(termsBlock.body);

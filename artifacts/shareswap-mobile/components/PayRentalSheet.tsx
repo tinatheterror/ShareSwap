@@ -15,7 +15,7 @@
  */
 
 import React, { useState, useCallback } from "react";
-import { HOLD_CONFIRM_LINE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, PROCESSING_FEE_NOT_REFUNDABLE, depositFailureNote, formatMoney } from "@/lib/depositCopy";
+import { HOLD_CONFIRM_LINE, CHARGE_CONFIRM_LINE, RENTAL_DEPOSIT_NOTE, RENTAL_FEE_NOTE, RENTAL_CHARGED_NOW_LINE, depositFailureNote } from "@/lib/depositCopy";
 import { ChargeCardRow } from "@/components/ChargeCardRow";
 import {
   ActivityIndicator,
@@ -28,7 +28,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQueryClient } from "@tanstack/react-query";
-import { CreditCard, CheckCircle, Shield, Tag, Truck, AlertCircle } from "lucide-react-native";
+import { CreditCard, CheckCircle, DollarSign, Shield, Tag, Truck, AlertCircle } from "lucide-react-native";
 import { useColors } from "@/hooks/useColors";
 import { apiPost } from "@/lib/api";
 import { paymentErrorMessage } from "@/lib/payment-error";
@@ -362,56 +362,46 @@ export function PayRentalSheet({
                 </Text>
               </Text>
 
-              {/* Breakdown */}
+              {/* Breakdown: the same order as the rent request form. */}
               <View style={[s.breakdownBox, { backgroundColor: colors.muted, borderColor: colors.border }]}>
                 {/* Rental */}
                 <View style={s.breakdownRow}>
-                  <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>
-                    Rental ({days} day{days !== 1 ? "s" : ""} × ${dailyRate.toFixed(2)}/day)
-                  </Text>
+                  <View style={s.discountLabelRow}>
+                    <DollarSign size={11} color="#0f766e" strokeWidth={2} />
+                    <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>
+                      Rental ({days} day{days !== 1 ? "s" : ""} × ${dailyRate.toFixed(2)}/day)
+                    </Text>
+                  </View>
                   <Text style={[s.breakdownValue, { color: colors.foreground }]}>
                     ${rentalSubtotal.toFixed(2)}
                   </Text>
                 </View>
 
-                {/* Discount */}
+                {/* Discount, and the rental total it leads to (only when a discount applies) */}
                 {discountPct > 0 && (
-                  <View style={s.breakdownRow}>
-                    <View style={s.discountLabelRow}>
-                      <Tag size={11} color="#0d9488" strokeWidth={2} />
-                      <Text style={[s.breakdownLabel, { color: "#0d9488" }]}>{discountLabel}</Text>
+                  <>
+                    <View style={s.breakdownRow}>
+                      <View style={s.discountLabelRow}>
+                        <Tag size={11} color="#0d9488" strokeWidth={2} />
+                        <Text style={[s.breakdownLabel, { color: "#0d9488" }]}>{discountLabel}</Text>
+                      </View>
+                      <Text style={[s.breakdownValue, { color: "#0d9488" }]}>
+                        −${discountAmount.toFixed(2)}
+                      </Text>
                     </View>
-                    <Text style={[s.breakdownValue, { color: "#0d9488" }]}>
-                      −${discountAmount.toFixed(2)}
-                    </Text>
-                  </View>
+                    <View style={[s.breakdownRow, s.subtotalRow]}>
+                      <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>
+                        Rental total
+                      </Text>
+                      <Text testID="rental-total-after-discount" style={[s.breakdownValue, { color: "#0d9488", fontFamily: "Inter_700Bold" }]}>
+                        ${rentalPrice.toFixed(2)}
+                      </Text>
+                    </View>
+                  </>
                 )}
 
-                {/* Rental total */}
-                <View style={[s.breakdownRow, s.subtotalRow]}>
-                  <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_600SemiBold" }]}>
-                    Rental total
-                  </Text>
-                  <Text style={[s.breakdownValue, { color: "#0d9488", fontFamily: "Inter_700Bold" }]}>
-                    ${rentalPrice.toFixed(2)}
-                  </Text>
-                </View>
-
-                {/* Platform fee */}
-                <View style={s.breakdownRow}>
-                  <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>
-                    Processing fee
-                  </Text>
-                  <Text testID="rental-processing-fee" style={[s.breakdownValue, { color: colors.mutedForeground }]}>
-                    ${processingFee.toFixed(2)}
-                  </Text>
-                </View>
-                <Text testID="rental-processing-fee-note" style={[s.breakdownNote, { color: colors.mutedForeground }]}>
-                  {PROCESSING_FEE_NOT_REFUNDABLE}
-                </Text>
-
                 {/* Security deposit */}
-                <View style={[s.depositBlock]}>
+                <View>
                   <View style={s.breakdownRow}>
                     <View style={s.discountLabelRow}>
                       <Shield size={11} color={colors.mutedForeground} strokeWidth={2} />
@@ -419,65 +409,42 @@ export function PayRentalSheet({
                         Security deposit
                       </Text>
                     </View>
-                    <Text style={[s.breakdownValue, { color: colors.foreground }]}>
+                    <Text testID="rental-deposit-amount" style={[s.breakdownValue, { color: colors.foreground }]}>
                       ${depositAmount.toFixed(2)}
                     </Text>
                   </View>
-                  <Text testID="rental-deposit-charge-note" style={[s.breakdownNote, { color: "#2563eb" }]}>
-                    {isCharge ? DEPOSIT_SUBLINE_CHARGE : DEPOSIT_SUBLINE_HOLD}
+                  <Text testID="rental-deposit-note" style={[s.breakdownNote, { color: colors.mutedForeground }]}>
+                    {RENTAL_DEPOSIT_NOTE}
                   </Text>
-                  {isCharge ? (
-                    <Text testID="rental-refundable-consent" style={[s.breakdownNote, { color: colors.mutedForeground }]}>
-                      {CHARGE_CONFIRM_LINE}{" "}
-                      <Text
-                        testID="rental-charge-learn-more"
-                        accessibilityRole="link"
-                        style={{ color: "#2563eb", textDecorationLine: "underline" }}
-                        onPress={() => { onClose(); router.push({ pathname: "/help", params: { open: "fee" } }); }}
-                      >
-                        Learn more
-                      </Text>
+                </View>
+
+                {/* Processing fee */}
+                <View>
+                  <View style={s.breakdownRow}>
+                    <Text style={[s.breakdownLabel, { color: colors.mutedForeground }]}>
+                      Processing fee
                     </Text>
-                  ) : null}
+                    <Text testID="rental-processing-fee" style={[s.breakdownValue, { color: colors.foreground }]}>
+                      ${processingFee.toFixed(2)}
+                    </Text>
+                  </View>
+                  <Text testID="rental-processing-fee-note" style={[s.breakdownNote, { color: colors.mutedForeground }]}>
+                    {RENTAL_FEE_NOTE}
+                  </Text>
                 </View>
 
                 {/* Total */}
                 <View style={[s.breakdownRow, s.subtotalRow]}>
                   <Text style={[s.breakdownLabel, { color: colors.foreground, fontFamily: "Inter_700Bold", fontSize: 14 }]}>
-                    Charged today
+                    Total
                   </Text>
-                  <Text style={[s.breakdownValue, { color: colors.foreground, fontFamily: "Inter_700Bold", fontSize: 15 }]}>
+                  <Text testID="rental-total" style={[s.breakdownValue, { color: "#0f766e", fontFamily: "Inter_700Bold", fontSize: 15 }]}>
                     ${totalDueToday.toFixed(2)}
                   </Text>
                 </View>
-              </View>
-
-              {/* Hold clarification */}
-              <View style={s.holdNote}>
-                <AlertCircle size={12} color="#2563eb" strokeWidth={2} />
-                {isCharge ? (
-                  <Text style={s.holdNoteText}>
-                    <Text style={{ fontFamily: "Inter_600SemiBold" }}>${totalDueToday.toFixed(2)}</Text>
-                    {" "}is charged now: the rental, the processing fee and the {formatMoney(depositAmount)} deposit, in one payment. Only the deposit is refunded after a safe return.
-                  </Text>
-                ) : (
-                  <Text style={s.holdNoteText}>
-                    {HOLD_CONFIRM_LINE}{" "}
-                    <Text
-                      testID="rental-hold-learn-more"
-                      accessibilityRole="link"
-                      style={{ color: "#2563eb", textDecorationLine: "underline" }}
-                      onPress={() => { onClose(); router.push({ pathname: "/help", params: { open: "deposits" } }); }}
-                    >
-                      Learn more
-                    </Text>
-                    {" "}The{" "}
-                    <Text style={{ fontFamily: "Inter_600SemiBold" }}>
-                      ${rentalPrice.toFixed(2)} rental fee
-                    </Text>
-                    {" "}is charged now.
-                  </Text>
-                )}
+                <Text testID="rental-charged-now-note" style={[s.breakdownNote, { color: colors.mutedForeground }]}>
+                  {isCharge ? RENTAL_CHARGED_NOW_LINE : HOLD_CONFIRM_LINE}
+                </Text>
               </View>
 
               {/* Error */}
@@ -612,29 +579,6 @@ const s = StyleSheet.create({
     borderTopColor: "rgba(0,0,0,0.1)",
     paddingTop: 8,
     marginTop: 2,
-  },
-  depositBlock: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "rgba(0,0,0,0.1)",
-    paddingTop: 8,
-    marginTop: 2,
-    gap: 2,
-  },
-  holdNote: {
-    flexDirection: "row",
-    gap: 6,
-    backgroundColor: "#eff6ff",
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    marginBottom: 14,
-  },
-  holdNoteText: {
-    fontSize: 11,
-    fontFamily: "Inter_400Regular",
-    color: "#1d4ed8",
-    flex: 1,
-    lineHeight: 16,
   },
   errorBox: {
     backgroundColor: "#fef2f2",

@@ -176,6 +176,11 @@ export const CHARGE_CONFIRM_LINE = "Charged now. Deposit refunded after return u
 /** The sub-line under the deposit row: a hold (under 5 days) or a charge (4+ days, and every rental). */
 export const DEPOSIT_SUBLINE_HOLD = "Authorized hold, not charged";
 export const DEPOSIT_SUBLINE_CHARGE = "Refundable charge";
+
+/** The rental pay sheet (mobile and web): the notes under the security deposit and the processing fee, and the one line under the total. */
+export const RENTAL_DEPOSIT_NOTE = "Refunded after a normal return";
+export const RENTAL_FEE_NOTE = "Not refundable";
+export const RENTAL_CHARGED_NOW_LINE = "Charged now. Only the security deposit is refunded after a normal return.";
 export const HOLD_COVERAGE_NOTE = "The hold covers your return date plus one extra day for return processing.";
 
 export function holdTitle(amount: number | string | null | undefined, currency?: string | null): string {

@@ -13,12 +13,12 @@ import { useToast } from "@/hooks/use-toast";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { paymentErrorMessage } from "@/lib/payment-error";
-import { Tag, Shield, Truck, Loader2, CreditCard, Info, RefreshCw } from "lucide-react";
+import { Tag, Shield, Truck, Loader2, CreditCard, Info, RefreshCw, DollarSign } from "lucide-react";
 import { calculateRentalDeposit, calculateRentalRate, calculateRentalPrice, getDiscountLabel } from "@/lib/rental-calculator";
 import { processingFeeFor, usePricingBands } from "@/lib/pricing-bands";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import { getStripePromise } from "@/lib/stripe-client";
-import { HOLD_CONFIRM_LINE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, DEPOSIT_SUBLINE_CHARGE, PROCESSING_FEE_NOT_REFUNDABLE, DEPOSIT_CHARGE_FAILURE_NOTE, formatMoney } from "@/lib/deposit-copy";
+import { HOLD_CONFIRM_LINE, CHARGE_CONFIRM_LINE, DEPOSIT_SUBLINE_HOLD, PROCESSING_FEE_NOT_REFUNDABLE, RENTAL_DEPOSIT_NOTE, RENTAL_FEE_NOTE, RENTAL_CHARGED_NOW_LINE, DEPOSIT_CHARGE_FAILURE_NOTE, formatMoney } from "@/lib/deposit-copy";
 import { ChargeCardRow } from "@/components/borrow/charge-card-row";
 
 const stripePromise = getStripePromise();
@@ -153,37 +153,48 @@ function BreakdownRows({ rentalPrice, rentalSubtotal, discountPct, discountAmoun
   const totalChargedToday = rentalPrice + processingFee + deliveryFee + (isCharge ? depositAmount : 0);
   return (
     <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 space-y-1.5 text-sm">
-      {/* Rental line with daily rate */}
-      <div className="flex justify-between">
-        <span className="text-gray-600">
+      {/* Rental line with daily rate (the same order as the rent request form) */}
+      <div className="flex justify-between gap-2">
+        <span className="text-gray-600 flex items-center gap-1">
+          <DollarSign className="h-3 w-3 flex-shrink-0 text-teal-700" />
           Rental ({days} day{days !== 1 ? "s" : ""} × ${dailyRate.toFixed(2)}/day)
         </span>
         <span className="font-medium">${rentalSubtotal.toFixed(2)}</span>
       </div>
 
-      {/* Discount */}
+      {/* Discount, and the rental total it leads to (only when a discount applies) */}
       {discountPct > 0 && (
-        <div className="flex justify-between text-teal-700">
-          <span className="flex items-center gap-1">
-            <Tag className="h-3 w-3" />
-            {discountLabel}
-          </span>
-          <span className="font-medium">−${discountAmount.toFixed(2)}</span>
-        </div>
+        <>
+          <div className="flex justify-between text-teal-700">
+            <span className="flex items-center gap-1">
+              <Tag className="h-3 w-3" />
+              {discountLabel}
+            </span>
+            <span className="font-medium">−${discountAmount.toFixed(2)}</span>
+          </div>
+          <div className="flex justify-between font-semibold border-t border-gray-200 pt-1.5 mt-0.5">
+            <span>Rental total</span>
+            <span className="text-teal-700" data-testid="text-rental-total-after-discount">${rentalPrice.toFixed(2)}</span>
+          </div>
+        </>
       )}
 
-      {/* Rental total */}
-      <div className="flex justify-between font-semibold border-t border-gray-200 pt-1.5 mt-0.5">
-        <span>Rental total</span>
-        <span className="text-teal-700">${rentalPrice.toFixed(2)}</span>
+      {/* Security deposit */}
+      <div className="flex justify-between">
+        <span className="text-gray-600 flex items-center gap-1">
+          <Shield className="h-3 w-3" />
+          Security deposit
+        </span>
+        <span className="font-medium" data-testid="text-rental-deposit-amount">${depositAmount.toFixed(2)}</span>
       </div>
+      <p className="text-[10px] text-gray-400" data-testid="text-rental-deposit-note">{isCharge ? RENTAL_DEPOSIT_NOTE : DEPOSIT_SUBLINE_HOLD}</p>
 
       {/* Processing fee */}
-      <div className="flex justify-between text-gray-500">
-        <span>Processing fee</span>
-        <span data-testid="text-rental-processing-fee">${processingFee.toFixed(2)}</span>
+      <div className="flex justify-between">
+        <span className="text-gray-600">Processing fee</span>
+        <span className="font-medium" data-testid="text-rental-processing-fee">${processingFee.toFixed(2)}</span>
       </div>
-      <p className="text-xs text-gray-500" data-testid="text-processing-fee-not-refundable">{PROCESSING_FEE_NOT_REFUNDABLE}</p>
+      <p className="text-[10px] text-gray-400" data-testid="text-rental-fee-note">{RENTAL_FEE_NOTE}</p>
 
       {/* Delivery fee */}
       {deliveryFee > 0 && (
@@ -196,23 +207,12 @@ function BreakdownRows({ rentalPrice, rentalSubtotal, discountPct, discountAmoun
         </div>
       )}
 
-      {/* Security deposit */}
-      <div className="border-t border-gray-200 pt-1.5 mt-0.5">
-        <div className="flex justify-between">
-          <span className="text-gray-600 flex items-center gap-1">
-            <Shield className="h-3 w-3" />
-            Security deposit
-          </span>
-          <span className="font-medium" data-testid="text-rental-deposit-amount">${depositAmount.toFixed(2)}</span>
-        </div>
-        <p className="text-[10px] text-blue-500 mt-0.5" data-testid="text-rental-deposit-charge-note">{isCharge ? DEPOSIT_SUBLINE_CHARGE : DEPOSIT_SUBLINE_HOLD}</p>
-      </div>
-
       {/* Total */}
       <div className="flex justify-between font-semibold border-t border-gray-200 pt-1.5 mt-0.5">
-        <span className="text-gray-900">Charged today</span>
-        <span className="text-gray-900 text-base font-bold">${totalChargedToday.toFixed(2)}</span>
+        <span className="text-gray-900">Total</span>
+        <span className="text-teal-700 text-base font-bold" data-testid="text-rental-total">${totalChargedToday.toFixed(2)}</span>
       </div>
+      {isCharge && <p className="text-[10px] text-gray-400" data-testid="text-rental-charged-now-note">{RENTAL_CHARGED_NOW_LINE}</p>}
     </div>
   );
 }
@@ -226,10 +226,6 @@ function ChargeConfirmForm({ requestId, declineError, onPay, onCancel, isPending
   return (
     <div className="space-y-4" data-testid="form-rental-charge-confirm">
       <BreakdownRows rentalPrice={rentalPrice} rentalSubtotal={rentalSubtotal} discountPct={discountPct} discountAmount={discountAmount} depositAmount={depositAmount} processingFee={processingFee} deliveryFee={deliveryFee} days={days} isCharge />
-      <div className="flex items-center gap-2 rounded-md bg-blue-50 border border-blue-100 px-3 py-2.5 text-xs text-blue-700">
-        <Info className="h-3.5 w-3.5 shrink-0 text-blue-500" />
-        <span data-testid="text-rental-refundable-consent">{CHARGE_CONFIRM_LINE} <a href="/faq#processing-fee" target="_blank" rel="noopener noreferrer" className="underline" data-testid="link-charge-learn-more">Learn more</a></span>
-      </div>
       {declineError && (
         <div className="text-center text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2" data-testid="text-deposit-decline-error" role="alert">
           <p>{declineError}</p>

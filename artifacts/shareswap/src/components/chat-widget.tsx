@@ -1,5 +1,6 @@
 import { ACCEPT_BLOCKED_MESSAGE, AcceptBlockedNote, ITEM_HAS_ACCEPTED_REQUEST_CODE, isAcceptBlocked } from "@/components/accept-blocked";
 import { holdsEnabled } from "@/lib/holds-flag";
+import { acceptedPayButton } from "@/lib/accepted-pay-button";
 import React, { useState, useEffect, useRef } from "react";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
@@ -2430,8 +2431,9 @@ export function ChatWidget() {
                     );
                   }
 
-                  // RENT ACCEPTED → combined rental + deposit payment
-                  if (pr.status === "ACCEPTED" && pr.requestType === "RENT") {
+                  // RENT ACCEPTED → the one payment for the rental, the fee and the security deposit (a rental never shows the borrow's Pay deposit)
+                  const acceptedButton = pr.status === "ACCEPTED" ? acceptedPayButton(pr) : null;
+                  if (acceptedButton === "rental") {
                     return (
                       <div className="px-3 py-2 border-t border-green-100 bg-green-50">
                         <Button
@@ -2439,7 +2441,7 @@ export function ChatWidget() {
                           onClick={() => { setSelectedRequest(pr); setShowRentalDepositModal(true); }}
                         >
                           <CreditCard className="h-4 w-4 mr-2" />
-                          Pay & Confirm Booking
+                          Pay & confirm rental
                         </Button>
                       </div>
                     );
@@ -2447,11 +2449,7 @@ export function ChatWidget() {
 
                   // BORROW + in_person deposit: skip the Pay deposit step (backend auto-advances to DEPOSIT_CONFIRMED).
                   // Guard here handles any edge-case legacy ACCEPTED rows — drop through to the handoff PIN block below.
-                  if (
-                    pr.status === "ACCEPTED" &&
-                    pr.requestType === "BORROW" &&
-                    !(pr.depositMethod === "in_person")
-                  ) {
+                  if (acceptedButton === "trust-deposit") {
                     // A borrow with a deposit HOLD opens for payment at 12:00 AM Vancouver time the day before it starts (the server sends
                     // depositOpensAt and depositNotYetOpen, and enforces it). Until then the button is greyed out and says when it opens.
                     const payButton = payDepositButton(pr as any, "Pay deposit");

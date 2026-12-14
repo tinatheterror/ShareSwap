@@ -28,7 +28,7 @@ jest.mock("lucide-react-native", () => {
   const { View } = require("react-native");
   const mockReact = require("react");
   const icon = (props: object) => mockReact.createElement(View, props);
-  return { Shield: icon, Lock: icon, Coins: icon, CheckCircle: icon, CreditCard: icon, Tag: icon, Truck: icon, AlertCircle: icon };
+  return { Shield: icon, Lock: icon, Coins: icon, CheckCircle: icon, CreditCard: icon, Tag: icon, Truck: icon, AlertCircle: icon, DollarSign: icon };
 });
 
 const trees: renderer.ReactTestRenderer[] = [];

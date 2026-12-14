@@ -2,6 +2,7 @@ import { ACCEPT_BLOCKED_MESSAGE, AcceptBlockedNote, ITEM_HAS_ACCEPTED_REQUEST_CO
 import { holdsEnabled } from "@/lib/holds-flag";
 import { acceptedPayButton } from "@/lib/accepted-pay-button";
 import { OwnerWaitingToPay } from "@/components/owner-waiting-to-pay";
+import { ownerWaitingText } from "@/lib/owner-waiting";
 import React, { useState, useEffect, useRef } from "react";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
@@ -2571,8 +2572,9 @@ export function ChatWidget() {
 
                 // --- OWNER CTAs ---
                 if (isOwner) {
-                  if (pr.status === "ACCEPTED" && pr.requestType === "RENT") {
-                    return <OwnerWaitingToPay request={pr} viewerId={user?.id} />;
+                  // An accepted rental, or in-app borrow, the other person has not paid for yet.
+                  if (ownerWaitingText(pr as any)) {
+                    return <OwnerWaitingToPay request={pr as any} viewerId={user?.id} />;
                   }
 
                   if (pr.status === "ACCEPTED" && pr.requestType === "GIFT") {

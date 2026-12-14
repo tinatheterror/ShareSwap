@@ -1,4 +1,4 @@
-// The owner's banner on an accepted request that has not been paid for yet: a rental names the renter, a borrow keeps its own text.
+// The owner's banner on an accepted request that has not been paid for yet: a rental waits for the renter, an in-app borrow for the borrower to pay the deposit.
 import React from "react";
 import { act } from "react";
 import renderer from "react-test-renderer";
@@ -75,23 +75,23 @@ const texts = (tree: renderer.ReactTestRenderer) => tree.root.findAll((n) => (n.
 const mount = () => { let tree!: renderer.ReactTestRenderer; act(() => { tree = renderer.create(<ChatScreen />); }); return tree; };
 
 describe("what the owner sees on an accepted request that is waiting to be paid", () => {
-  it("a rental says Waiting for Tina to pay., not the borrow's deposit wording", () => {
+  it("a rental says Waiting for the renter to pay., with no name and no deposit wording", () => {
     mockRequests = [{ ...base, id: 42, status: "ACCEPTED", requestType: "RENT" }];
     const tree = mount();
-    expect(texts(tree)).toContain("Waiting for Tina to pay.");
-    expect(texts(tree).some((text) => /pay their deposit/i.test(text))).toBe(false);
+    expect(texts(tree)).toContain("Waiting for the renter to pay.");
+    expect(texts(tree).some((text) => /^Waiting for Tina|pay the deposit|pay their deposit/i.test(text))).toBe(false);
     act(() => tree.unmount());
   });
 
-  it("a borrow keeps Waiting for the borrower to pay their deposit.", () => {
+  it("an in-app borrow says Waiting for the borrower to pay the deposit.", () => {
     mockRequests = [{ ...base, id: 42, status: "ACCEPTED", requestType: "BORROW" }];
     const tree = mount();
-    expect(texts(tree)).toContain("Waiting for the borrower to pay their deposit.");
-    expect(texts(tree).some((text) => /^Waiting for Tina/.test(text))).toBe(false);
+    expect(texts(tree)).toContain("Waiting for the borrower to pay the deposit.");
+    expect(texts(tree).some((text) => /pay their deposit|Waiting for the renter/.test(text))).toBe(false);
     act(() => tree.unmount());
   });
 
-  it("the banner is only on an accepted rental: a paid one (DEPOSIT_CONFIRMED) does not show it", () => {
+  it("the banner is only on an accepted request: a paid rental (DEPOSIT_CONFIRMED) does not show it", () => {
     mockRequests = [{ ...base, id: 42, status: "DEPOSIT_CONFIRMED", requestType: "RENT" }];
     const tree = mount();
     expect(texts(tree).some((text) => /Waiting for/.test(text))).toBe(false);

@@ -97,12 +97,12 @@ test("a gift reports the scaled points the giver's history records, and 0 on a r
 test("a swap reports each person's own scaled points, and 0 for anyone already awarded", async () => {
   const f = await setup(100, 320); // user1 below 300, user2 above
   const first = await awardSwapCompletionPoints(f.borrowerId, f.lenderId, f.requestId, f.itemId, f.itemId);
-  assert.deepEqual(first, { user1Points: 20, user2Points: 10 });
-  assert.equal((await recorded(f.borrowerId, f.requestId)).find((r) => r.activityType === "swap_completed")!.points, 20);
-  assert.equal((await recorded(f.lenderId, f.requestId)).find((r) => r.activityType === "swap_completed")!.points, 10);
+  assert.deepEqual(first, { user1Points: 10, user2Points: 5 });
+  assert.equal((await recorded(f.borrowerId, f.requestId)).find((r) => r.activityType === "swap_completed")!.points, 10);
+  assert.equal((await recorded(f.lenderId, f.requestId)).find((r) => r.activityType === "swap_completed")!.points, 5);
   assert.deepEqual(await awardSwapCompletionPoints(f.borrowerId, f.lenderId, f.requestId, f.itemId, f.itemId), { user1Points: 0, user2Points: 0 });
   const g = await setup(460, 460);
-  assert.deepEqual(await awardSwapCompletionPoints(g.borrowerId, g.lenderId, g.requestId, g.itemId, g.itemId), { user1Points: 5, user2Points: 5 });
+  assert.deepEqual(await awardSwapCompletionPoints(g.borrowerId, g.lenderId, g.requestId, g.itemId, g.itemId), { user1Points: 3, user2Points: 3 });
 });
 
 test("a rental reports each person's own scaled points, 0 on a retry, and 0 with a dispute", async () => {

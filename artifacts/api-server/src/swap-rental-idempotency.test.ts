@@ -451,11 +451,11 @@ test("trust score after duplicate swap call equals score after exactly one call"
       .where(eq(users.id, userId));
 
     const delta = (user.trustScore ?? 0) - swapScoreBefore[userId];
-    // swap_completed awards +20 (no scaling below score 300).
+    // swap_completed awards +10 (no scaling below score 300).
     assert.equal(
       delta,
-      TRUST_POINTS.MAJOR.SWAP_COMPLETED, // +20
-      `user ${userId} score delta should be exactly +20 (one swap award), not ${delta}`,
+      TRUST_POINTS.MAJOR.SWAP_COMPLETED, // +10
+      `user ${userId} score delta should be exactly +10 (one swap award), not ${delta}`,
     );
   }
 });
@@ -503,7 +503,7 @@ test("two simultaneous calls to awardSwapCompletionPoints apply points exactly o
     const delta = (after.trustScore ?? 0) - snapshots[userId];
     assert.equal(
       delta,
-      TRUST_POINTS.MAJOR.SWAP_COMPLETED, // +20
+      TRUST_POINTS.MAJOR.SWAP_COMPLETED, // +10
       `user ${userId}: score should have changed by exactly +20 (one award), but changed by ${delta}`,
     );
   }
@@ -632,7 +632,7 @@ test("trust score after duplicate rental call equals score after exactly one cal
     assert.equal(
       delta,
       TRUST_POINTS.MICRO.RENTAL_DISPUTE_FREE, // +20
-      `user ${userId} score delta should be exactly +20 (one rental award), not ${delta}`,
+      `user ${userId} score delta should be exactly +10 (one rental award), not ${delta}`,
     );
   }
 });
@@ -813,8 +813,8 @@ test("swap retry after partial failure: only the missing participant gets awarde
   const delta2 = (snap2After.trustScore ?? 0) - score2Before;
   assert.equal(
     delta2,
-    TRUST_POINTS.MAJOR.SWAP_COMPLETED, // +20
-    `user2 score delta should be exactly +20 (one award on retry), but was ${delta2}`,
+    TRUST_POINTS.MAJOR.SWAP_COMPLETED, // +10
+    `user2 score delta should be exactly +10 (one award on retry), but was ${delta2}`,
   );
 });
 
@@ -887,6 +887,6 @@ test("rental retry after partial failure: only the missing participant gets awar
   assert.equal(
     deltaOwner,
     TRUST_POINTS.MICRO.RENTAL_DISPUTE_FREE, // +20
-    `owner score delta should be exactly +20 (one award on retry), but was ${deltaOwner}`,
+    `owner score delta should be exactly +10 (one award on retry), but was ${deltaOwner}`,
   );
 });

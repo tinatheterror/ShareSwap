@@ -133,7 +133,7 @@ function NotifRow({
             {notif.title}
           </Text>
         ) : null}
-        <Text style={[styles.rowMsg, { color: notif.isRead ? colors.mutedForeground : colors.foreground }]} numberOfLines={depositNotificationKind(notif.type) ? 6 : 2}>
+        <Text style={[styles.rowMsg, { color: notif.isRead ? colors.mutedForeground : colors.foreground }]}>
           {notificationDisplayMessage(notif.type, notif.message)}
         </Text>
         <Text style={[styles.rowTime, { color: colors.mutedForeground }]}>
@@ -183,6 +183,11 @@ export default function NotificationsScreen() {
     }
     if (notif.type === "sharecoin_earned" || notif.type === "referral_joined") {
       router.push("/sharecoin-wallet" as never);
+      return;
+    }
+    // "Rental Payment Ready": the money is on the balance screen.
+    if (notif.type === "payment_received") {
+      router.push("/wallet" as never);
       return;
     }
     // "You've reached your monthly borrow limit": the plan page is where that is solved.

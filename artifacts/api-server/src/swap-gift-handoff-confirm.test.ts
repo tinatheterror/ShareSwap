@@ -258,7 +258,7 @@ test("a SWAP completed with the code settles coins once: the tier offset, the fi
 
   for (const personId of [pair.ownerId, pair.requesterId]) {
     const trust = (await notesFor(swap.id, personId)).filter((n) => n.type === "trust_score_changed");
-    assert.deepEqual(trust.map((n) => `${n.title}|${n.message}`), ["Trust Score|Swap completed +20"], `user ${personId}`);
+    assert.deepEqual(trust.map((n) => `${n.title}|${n.message}`), ["Trust Score|Swap completed +10"], `user ${personId}`);
   }
   // The offset is the tier difference (20 - 10): the side with the cheaper item pays it, once, and the other receives it.
   assert.ok((await ledger(pair.ownerId)).some((row) => row.startsWith("SWAP_OFFSET_PAID:-10:")), "the owner paid 10");

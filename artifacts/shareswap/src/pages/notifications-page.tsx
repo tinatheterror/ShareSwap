@@ -87,7 +87,7 @@ export default function NotificationsPage() {
       return;
     }
 
-    if (notification.type === "dispute_resolved") {
+    if (notification.type === "dispute_resolved" || notification.type === "payment_received") {
       navigate("/my-balance");
       return;
     }

@@ -102,7 +102,7 @@ function NotificationItem({ n, onAction }: { n: Notification; onAction: (n: Noti
           {n.title}
         </p>
         {n.message && (
-          <p className="text-[11px] text-muted-foreground line-clamp-2 mt-0.5">
+          <p className="text-[11px] text-muted-foreground mt-0.5">
             {badgeNotificationMessage(n)}
           </p>
         )}

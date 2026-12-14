@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TEST_BANDS } from "@/lib/test-bands";
+import { calculateRentalPrice } from "@/lib/rental-calculator";
+import { processingFeeFor } from "@/lib/pricing-bands";
 
 const mocks = vi.hoisted(() => ({ apiRequest: vi.fn(), toast: vi.fn() }));
 vi.mock("@/lib/queryClient", () => ({ apiRequest: mocks.apiRequest }));
@@ -50,5 +52,42 @@ describe("a rental has no in-person deposit to choose", () => {
     await screen.findByRole("button", { name: /Send Request/ });
     expect(screen.queryByText(/Exchange in person/i)).toBeNull();
     expect(screen.queryByText(/Handle in-app/i)).toBeNull();
+  });
+});
+
+describe("the rent form matches the mobile rent sheet", () => {
+  // The form is a dialog, rendered in a portal outside the render container.
+  const pickDates = () => {
+    const [start, end] = Array.from(document.querySelectorAll('input[type="date"]'));
+    fireEvent.change(start, { target: { value: "2030-01-01" } });
+    fireEvent.change(end, { target: { value: "2030-01-08" } });
+  };
+
+  it("lists the rental, then the security deposit, then the processing fee, then a total of all three", async () => {
+    renderForm("RENT");
+    pickDates();
+    const rental = calculateRentalPrice(14, 7, TEST_BANDS)!;
+    const fee = processingFeeFor(TEST_BANDS, rental.total + 70) ?? 0;
+    const total = await screen.findByTestId("text-rental-request-total");
+    expect(total).toHaveTextContent(`$${(rental.total + 70 + fee).toFixed(2)}`);
+    expect(screen.getByTestId("text-rental-request-deposit")).toHaveTextContent("$70.00");
+    expect(screen.getByTestId("text-rental-request-processing-fee")).toHaveTextContent(`$${fee.toFixed(2)}`);
+    const text = document.body.textContent ?? "";
+    const order = ["Rental (7 days", "Security deposit", "Refunded after a normal return", "Processing fee", "not refundable", "Total"].map((label) => text.indexOf(label));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(text).not.toContain("Rental total");
+    expect(text).not.toContain("not refundable if you cancel");
+  });
+
+  it("has the same maximum-charge box, and Send Request waits for the tick", async () => {
+    renderForm("RENT");
+    const box = await screen.findByTestId("box-max-charge-rent");
+    expect(box).toHaveTextContent("Maximum charge if item is not returned: $200");
+    expect(box).toHaveTextContent("Only charged if the item is not returned and a claim is approved. Your deposit is applied first, and the total never goes above this amount. The rental price is separate.");
+    expect(box).toHaveTextContent("I agree that my saved card can be charged up to $200.00 if I don't return this item.");
+    expect(screen.getByRole("button", { name: "Send Request" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send Request" })).toBeEnabled());
   });
 });

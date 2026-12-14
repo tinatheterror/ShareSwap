@@ -577,6 +577,8 @@ export function ItemRequestForm({
                   const ownerDeposit = Number((item as any).securityDeposit);
                   const rawDeposit = ownerDeposit > 0 ? ownerDeposit : calculateRentalDeposit(itemValue, bands)?.deposit ?? 0;
                   const deposit = itemValue > 0 ? Math.min(rawDeposit, itemValue) : rawDeposit; // never more than the item is worth
+                  // The fee is on the rental plus the deposit: they are charged together in one payment.
+                  const rentalFee = pricing ? (processingFeeFor(bands, pricing.total + deposit) ?? 0) : 0;
 
                   return (
                     <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 space-y-2">
@@ -586,8 +588,9 @@ export function ItemRequestForm({
 
                       {pricing ? (
                         <div className="space-y-1.5 text-sm">
-                          <div className="flex justify-between">
-                            <span className="text-gray-600">
+                          <div className="flex justify-between gap-2">
+                            <span className="text-gray-600 flex items-center gap-1">
+                              <DollarSign className="h-3 w-3 flex-shrink-0 text-teal-700" />
                               Rental ({pricing.days}{" "}
                               {pricing.days === 1 ? "day" : "days"} × $
                               {pricing.dailyRate.toFixed(2)}/day)
@@ -607,29 +610,30 @@ export function ItemRequestForm({
                               </span>
                             </div>
                           )}
-                          <div className="flex justify-between font-semibold border-t border-gray-200 pt-1.5 mt-0.5">
-                            <span>Rental total</span>
-                            <span className="text-teal-700">
-                              ${pricing.total.toFixed(2)}
+                          <div className="flex justify-between">
+                            <span className="text-gray-600 flex items-center gap-1">
+                              <Shield className="h-3 w-3" />
+                              Security deposit
+                            </span>
+                            <span className="font-medium" data-testid="text-rental-request-deposit">
+                              {deposit > 0 ? `$${deposit.toFixed(2)}` : "—"}
                             </span>
                           </div>
-                          <div className="flex justify-between text-gray-500 text-xs">
-                            <span>Processing fee (not refundable if you cancel)</span>
-                            <span data-testid="text-rental-request-processing-fee">${(processingFeeFor(bands, pricing.total + deposit) ?? 0).toFixed(2)}</span>
+                          <p className="text-[10px] text-gray-400">
+                            Refunded after a normal return
+                          </p>
+                          <div className="flex justify-between">
+                            <span className="text-gray-600">Processing fee</span>
+                            <span className="font-medium" data-testid="text-rental-request-processing-fee">${rentalFee.toFixed(2)}</span>
                           </div>
-                          <div className="border-t border-gray-200 pt-1.5 mt-0.5">
-                            <div className="flex justify-between">
-                              <span className="text-gray-600 flex items-center gap-1">
-                                <Shield className="h-3 w-3" />
-                                Security deposit
-                              </span>
-                              <span className="font-medium">
-                                {deposit > 0 ? `$${deposit.toFixed(2)}` : "—"}
-                              </span>
-                            </div>
-                            <p className="text-[10px] text-gray-400 mt-0.5">
-                              Refundable charge: taken with the rental, refunded after a normal return
-                            </p>
+                          <p className="text-[10px] text-gray-400">
+                            not refundable
+                          </p>
+                          <div className="flex justify-between font-semibold border-t border-gray-200 pt-1.5 mt-0.5">
+                            <span>Total</span>
+                            <span className="text-teal-700" data-testid="text-rental-request-total">
+                              ${(pricing.total + deposit + rentalFee).toFixed(2)}
+                            </span>
                           </div>
                         </div>
                       ) : (
@@ -942,34 +946,17 @@ export function ItemRequestForm({
                   </div>
                 )}
 
-              {/* Non-Return Charge Acknowledgment - Only for RENT */}
+              {/* Non-Return Charge Acknowledgment - Only for RENT (same wording and layout as the mobile rent sheet) */}
               {requestType === "RENT" &&
                 hasValidReplacementValue((item as any).replacementValue) && (
-                  <div className="bg-white border border-gray-200 rounded-lg p-2 space-y-1">
-                    <div className="flex items-center gap-2 text-gray-700 font-medium text-sm">
-                      Maximum Charge if Item Is Not Returned: $
+                  <div className="bg-white border border-gray-200 rounded-lg p-3 space-y-2" data-testid="box-max-charge-rent">
+                    <div className="text-gray-700 font-medium text-sm">
+                      Maximum charge if item is not returned: $
                       {(item as any).replacementValue}
                     </div>
 
-                    <div className="bg-gray-50 rounded-md p-1.5 space-y-1 text-[10px]">
-                      <div className="flex items-center gap-2">
-                        <span className="text-green-500">🟢</span>
-                        <span className="text-gray-600">
-                          <span className="font-medium">Security Deposit</span>{" "}
-                          {holdsEnabled()
-                            ? "— Temporary card hold, not a charge. Released after the item is returned normally; not charged unless a claim is opened."
-                            : "— Refundable charge. Refunded after the item is returned normally, unless a claim is opened. The processing fee is not refunded."}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-orange-500">🟠</span>
-                        <span className="text-gray-600">
-                          <span className="font-medium">Non-Return Charge</span>{" "}
-                          <span className="italic">
-                            — Charged only if the item is not returned.
-                          </span>
-                        </span>
-                      </div>
+                    <div className="bg-gray-50 rounded-md p-2 text-[10px] text-gray-600">
+                      Only charged if the item is not returned and a claim is approved. Your deposit is applied first, and the total never goes above this amount. The rental price is separate.
                     </div>
 
                     <FormField
@@ -987,21 +974,13 @@ export function ItemRequestForm({
                           </FormControl>
                           <div className="space-y-1 leading-none">
                             <FormLabel className="text-xs font-normal cursor-pointer text-gray-700">
-                              I understand I may be charged up to $
-                              {(item as any).replacementValue} only if the item
-                              is not returned.
+                              I agree that my saved card can be charged up to $
+                              {Number((item as any).replacementValue).toFixed(2)} if I don't return this item.
                             </FormLabel>
                           </div>
                         </FormItem>
                       )}
                     />
-
-                    <Link
-                      href="/faq#deposits-coverage"
-                      className="text-xs text-teal-600 hover:text-teal-700 hover:underline inline-block"
-                    >
-                      How protection works
-                    </Link>
                   </div>
                 )}
 
@@ -1073,8 +1052,10 @@ export function ItemRequestForm({
                   disabled={
                     createRequestMutation.isPending ||
                     !!conflictingRange ||
-                    (requestType === "BORROW" &&
-                      form.watch("depositMethod") === "in_app" &&
+                    // Borrow (in-app deposit) and rent both wait for the maximum-charge tick.
+                    ((requestType === "BORROW"
+                      ? form.watch("depositMethod") === "in_app"
+                      : requestType === "RENT") &&
                       hasValidReplacementValue(
                         (item as any).replacementValue,
                       ) &&

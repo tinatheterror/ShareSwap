@@ -154,9 +154,8 @@ export default function MyBalanceScreen() {
 
   const onboardMutation = useMutation({
     mutationFn: () => {
-      const returnUrl = Linking.createURL("/wallet?connected=true");
-      const refreshUrl = Linking.createURL("/wallet?reconnect=true");
-      return apiPost<{ url: string }>("/api/stripe/connect/onboard", { returnUrl, refreshUrl });
+      // No URLs: the server gives Stripe its own https return/refresh pages, which open the app on the wallet.
+      return apiPost<{ url: string }>("/api/stripe/connect/onboard", { client: "mobile" });
     },
     onSuccess: (data) => {
       if (data.url) {

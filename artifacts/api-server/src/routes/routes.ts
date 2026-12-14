@@ -891,6 +891,7 @@ import { stripeErrorDetails } from "../stripe-period";
 import { subscribeWithSavedCard, confirmSubscriptionPayment, previewPlanChange, syncSubscriptionWithStripe, keepCurrentPlan, dbUpgradeStore } from "../subscription-upgrade";
 import { reconcileMember } from "../member-reconcile.js";
 import { stripeBlockedByStore } from "../member-entitlements.js";
+import { connectLinkUrls, connectReturnHandler, connectRefreshHandler, CONNECT_RETURN_PATH, CONNECT_REFRESH_PATH } from "../stripe-connect-return";
 import { subscriptionReturnHandler, stripeReturnUrl, confirmCheckoutSession, dbConfirmStore } from "../subscription-return";
 
 // Helper to get stripe client (lazy loaded from connector)
@@ -8522,6 +8523,19 @@ Respond with ONLY the category name, nothing else.`
 
   // ── Stripe Connect Express ────────────────────────────────────────────────────
 
+  // https pages Stripe sends the user back to after Connect onboarding; they hand the user on to the app.
+  const connectTokenSecret = () => process.env.SESSION_SECRET || process.env.REPL_ID || "connect-secret-fallback";
+  app.get(CONNECT_RETURN_PATH, connectReturnHandler());
+  app.get(CONNECT_REFRESH_PATH, connectRefreshHandler({
+    secret: connectTokenSecret,
+    baseUrl: (req) => `${req.headers['x-forwarded-proto'] || req.protocol}://${req.headers['x-forwarded-host'] || req.get('host')}`,
+    getAccountId: async (userId) => {
+      const [u] = await db.select({ id: users.stripeConnectedAccountId }).from(users).where(eq(users.id, userId)).limit(1);
+      return u?.id ?? null;
+    },
+    createLink: (args) => stripe.accountLinks.create({ ...args, type: 'account_onboarding' }),
+  }));
+
   // Create/retrieve a Connect Express account and return the hosted onboarding URL
   app.post("/api/stripe/connect/onboard", csrfProtection, async (req, res) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
@@ -8536,7 +8550,7 @@ Respond with ONLY the category name, nothing else.`
         const account = await stripe.accounts.create({
           type: 'express',
           country: 'CA',
-          email: user?.email || undefined,
+          email: user?.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.email) ? user.email : undefined,
           capabilities: { transfers: { requested: true } },
           business_type: 'individual',
           settings: { payouts: { schedule: { interval: 'manual' } } },
@@ -8545,10 +8559,11 @@ Respond with ONLY the category name, nothing else.`
         await db.update(users).set({ stripeConnectedAccountId: accountId }).where(eq(users.id, req.user.id));
       }
 
-      const origin = `${req.protocol}://${req.get('host')}`;
-      // Mobile app passes its own deep-link URLs; web falls back to origin-relative paths
-      const returnUrl = req.body.returnUrl || `${origin}/my-balance?connected=true`;
-      const refreshUrl = req.body.refreshUrl || `${origin}/my-balance?reconnect=true`;
+      // Stripe only takes https URLs: mobile (client: "mobile") gets the API's own return/refresh pages, which hand
+      // the user back to the app; web keeps its own pages. Any URL in the request body is ignored.
+      const proto = req.headers['x-forwarded-proto'] || req.protocol;
+      const host = req.headers['x-forwarded-host'] || req.get('host');
+      const { returnUrl, refreshUrl } = connectLinkUrls({ client: req.body?.client, baseUrl: `${proto}://${host}`, userId: req.user.id, secret: connectTokenSecret() });
       const accountLink = await stripe.accountLinks.create({
         account: accountId,
         refresh_url: refreshUrl,
@@ -8558,7 +8573,7 @@ Respond with ONLY the category name, nothing else.`
 
       res.json({ url: accountLink.url });
     } catch (error: any) {
-      console.error("Error creating Stripe Connect onboarding link:", error);
+      console.error("Error creating Stripe Connect onboarding link:", { type: error?.type, code: error?.code, param: error?.param, message: error?.message, requestId: error?.requestId });
       // Stripe Connect not enabled on this platform account
       if (error?.message?.includes('signed up for Connect') || error?.code === 'connect_not_enabled') {
         return res.status(503).json({

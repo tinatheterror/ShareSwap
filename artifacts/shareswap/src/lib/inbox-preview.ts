@@ -35,7 +35,7 @@ export function inboxEventPreview(item: InboxEventItem, partnerName: string): st
       case "handoff_confirmed": return "🤝 Handoff confirmed";
       case "deposit_confirmed": return depositConfirmedStampLabel({ mode: meta.mode, refundable: meta.refundable === true });
       case "deposit_released":
-        return depositReleasedStampLabel({ depositMode: meta.depositMode, amount: meta.amount, processingFeeRefunded: meta.processingFeeRefunded === true, isOwnerView: iActor });
+        return depositReleasedStampLabel({ depositMode: meta.depositMode, amount: meta.amount, processingFeeRefunded: meta.processingFeeRefunded === true, rentalFeeRefunded: meta.rentalFeeRefunded === true, isOwnerView: iActor });
       case "extension_accepted": {
         const date = meta.requestedEndDate ? formatCalendarDate(meta.requestedEndDate, "MMM d, yyyy") : null;
         return `✅ Extension accepted${date && date !== "–" ? ` — new return date: ${date}` : ""}`;

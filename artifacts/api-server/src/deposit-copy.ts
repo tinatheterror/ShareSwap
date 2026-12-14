@@ -75,9 +75,18 @@ export function refundableChargedChat(_amount?: number | string): string {
 export function holdReleasedChat(_amount?: number | string): string {
   return "✅ Deposit hold released. You weren’t charged.";
 }
-/** A refundable deposit refunded. When the processing fee went back with it (the owner cancelled, or the request expired) the stamp says so. */
-export function refundableRefundedChat(_amount?: number | string, processingFeeRefunded = false): string {
-  return `✅ ${processingFeeRefunded ? "Deposit and processing fee refunded." : "Deposit refunded."} ${REFUND_TIMING}`;
+/**
+ * A refundable deposit refunded, worded for the borrower or renter by what came back with it:
+ *  - the deposit alone (a borrow, or a rental returned);
+ *  - the deposit and processing fee (the owner cancelled a borrow, or it expired);
+ *  - the rental fee and deposit (a renter cancelled a paid rental before the handoff: the processing fee is kept);
+ *  - the rental fee, deposit and processing fee (a rental fully refunded: the owner cancelled, a block, or it expired).
+ */
+export function refundableRefundedChat(_amount?: number | string, processingFeeRefunded = false, rentalFeeRefunded = false): string {
+  const what = rentalFeeRefunded
+    ? (processingFeeRefunded ? "Rental fee, deposit and processing fee refunded." : "Rental fee and deposit refunded.")
+    : (processingFeeRefunded ? "Deposit and processing fee refunded." : "Deposit refunded.");
+  return `✅ ${what} ${REFUND_TIMING}`;
 }
 export function claimOpenedChat(_amount: number | string, refundable = false): string {
   return refundable

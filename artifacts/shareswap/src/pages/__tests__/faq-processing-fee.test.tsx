@@ -38,6 +38,8 @@ describe("FAQ: What is the processing fee?", () => {
     expect(text).toContain("based on the total charged");
     expect(text).toContain("you always see the exact amount before you pay");
     expect(text).toContain("If you cancel, the processing fee isn't refunded");
+    expect(text).toContain("If you cancel a rental before the handoff, the rental fee and the deposit are refunded and the processing fee is kept.");
+    expect(text).toContain("If the owner cancels, everything is refunded, the processing fee included.");
     expect(text).toContain("your deposit is still refunded in full");
   });
 

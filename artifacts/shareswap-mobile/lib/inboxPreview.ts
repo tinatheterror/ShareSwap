@@ -34,7 +34,7 @@ export function inboxEventPreview(item: InboxEventItem, partnerName: string): st
       case "counter_proposed": return `🔄 ${actor} proposed new terms`;
       case "handoff_confirmed": return "🤝 Handoff confirmed";
       case "deposit_confirmed": return depositConfirmedStamp({ mode: meta.mode, depositMode: meta.depositMode });
-      case "deposit_released": return depositReleasedStamp({ depositMode: meta.depositMode, amount: meta.amount, processingFeeRefunded: meta.processingFeeRefunded === true }, iActor);
+      case "deposit_released": return depositReleasedStamp({ depositMode: meta.depositMode, amount: meta.amount, processingFeeRefunded: meta.processingFeeRefunded === true, rentalFeeRefunded: meta.rentalFeeRefunded === true }, iActor);
       case "extension_accepted": return `✅ Extension accepted${meta.requestedEndDate ? ` — new return date: ${fmtCalendarDate(meta.requestedEndDate)}` : ""}`;
       case "extension_declined": return "❌ Extension declined";
       case "extension_requested": {

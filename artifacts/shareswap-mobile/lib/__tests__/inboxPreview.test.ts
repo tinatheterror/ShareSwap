@@ -30,6 +30,11 @@ describe("inbox preview of a chat event: the chat stamp's wording", () => {
     expect(show("deposit_released", { previewEventMeta: released })).toBe(depositReleasedStamp(released, false));
     expect(show("deposit_released", { previewEventMeta: released })).toContain("Deposit and processing fee refunded.");
     expect(show("deposit_released", { previewEventMeta: released, previewSentByMe: true })).toBe("✅ Deposit refunded.");
+    const rentalReleased = { ...released, rentalFeeRefunded: true };
+    expect(show("deposit_released", { previewEventMeta: rentalReleased })).toBe("✅ Rental fee, deposit and processing fee refunded. It may take 5–10 business days to show on your card.");
+    expect(show("deposit_released", { previewEventMeta: rentalReleased, previewSentByMe: true })).toBe("✅ Rental fee and deposit refunded.");
+    // A renter who cancelled keeps the processing fee: the rental fee and deposit came back.
+    expect(show("deposit_released", { previewEventMeta: { depositMode: "refundable_charge", rentalFeeRefunded: true } })).toBe("✅ Rental fee and deposit refunded. It may take 5–10 business days to show on your card.");
   });
 
   test("extensions", () => {

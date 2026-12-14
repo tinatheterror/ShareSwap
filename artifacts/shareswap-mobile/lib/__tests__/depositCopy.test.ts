@@ -59,6 +59,10 @@ describe("depositCopy", () => {
 
   it("the borrower is told when the processing fee came back with the deposit, the owner is not", () => {
     expect(depositReleasedStamp({ depositMode: "refundable_charge", processingFeeRefunded: true })).toBe("✅ Deposit and processing fee refunded. It may take 5–10 business days to show on your card.");
+    // An owner-cancelled rental refunds the rental too: the borrower is told, the owner still just sees "Deposit refunded."
+    expect(depositReleasedStamp({ depositMode: "refundable_charge", processingFeeRefunded: true, rentalFeeRefunded: true })).toBe("✅ Rental fee, deposit and processing fee refunded. It may take 5–10 business days to show on your card.");
+    expect(depositReleasedStamp({ depositMode: "refundable_charge", processingFeeRefunded: true, rentalFeeRefunded: true }, true)).toBe("✅ Rental fee and deposit refunded.");
+    expect(depositReleasedStamp({ depositMode: "refundable_charge", processingFeeRefunded: false, rentalFeeRefunded: true })).toBe("✅ Rental fee and deposit refunded. It may take 5–10 business days to show on your card.");
     expect(depositReleasedStamp({ depositMode: "refundable_charge", processingFeeRefunded: false })).toBe("✅ Deposit refunded. It may take 5–10 business days to show on your card.");
     expect(depositReleasedStamp({ depositMode: "refundable_charge", processingFeeRefunded: true }, true)).toBe("✅ Deposit refunded.");
     expect(depositReleasedStamp({ depositMode: "authorization", processingFeeRefunded: true })).toBe("✅ Deposit hold released. You weren’t charged.");
@@ -167,6 +171,14 @@ describe("returnStampForViewer: the card timing is for the borrower, not the own
     const withFee = "✅ Deposit and processing fee refunded. It may take 5–10 business days to show on your card.";
     expect(returnStampForViewer(withFee, 7, 7)).toBe("✅ Deposit refunded.");
     expect(returnStampForViewer(withFee, 7, 9)).toBe(withFee);
+  });
+  test("the sent-as-text rental stamp reads 'Deposit refunded.' to the owner and is unchanged for the borrower", () => {
+    const rental = "✅ Rental fee, deposit and processing fee refunded. It may take 5–10 business days to show on your card.";
+    expect(returnStampForViewer(rental, 7, 7)).toBe("✅ Rental fee and deposit refunded.");
+    const renterCancelled = "✅ Rental fee and deposit refunded. It may take 5–10 business days to show on your card.";
+    expect(returnStampForViewer(renterCancelled, 7, 7)).toBe("✅ Rental fee and deposit refunded.");
+    expect(returnStampForViewer(renterCancelled, 7, 9)).toBe(renterCancelled);
+    expect(returnStampForViewer(rental, 7, 9)).toBe(rental);
   });
   test("a refund stamp from a cancel or an expiry reads 'Deposit refunded.' to the owner and keeps the timing for the borrower", () => {
     const refund = "✅ Deposit refunded. It may take 5–10 business days to show on your card.";

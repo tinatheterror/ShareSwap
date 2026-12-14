@@ -273,14 +273,14 @@ const FAQS: { section: string; items: Faq[] }[] = [
           { t: "p", text: "The processing fee covers card processing and payment handling." },
           { t: "p", text: H ? "It applies to every rental, and to borrows of 4 days or more, where the deposit is charged to your card and refunded after the return. Borrows of 3 days or less use a hold, so they have no processing fee." : "It applies to every in-app deposit (every borrow and every rental): the deposit is charged to your card and refunded after the return, and the processing fee is not refunded. Deposits handled in person have no processing fee." },
           { t: "p", text: "It is based on the total charged, and you always see the exact amount before you pay." },
-          { t: "p", text: "If you cancel, the processing fee isn't refunded (if the owner cancels, you get it back). After a normal return your deposit is still refunded in full; the fee is not part of it." },
+          { t: "p", text: "If you cancel, the processing fee isn't refunded. If you cancel a rental before the handoff, the rental fee and the deposit are refunded and the processing fee is kept. If the owner cancels, everything is refunded, the processing fee included. After a normal return your deposit is still refunded in full; the fee is not part of it." },
         ] as Block[]) : ([
           { t: "p", text: "It covers card processing for in-app deposits and rentals. You see the exact amount before you pay." },
           { t: "bullets", items: [
             "In-app deposits: your deposit is charged, then refunded in full after a normal return. The processing fee isn't refunded.",
             "In-person deposits: no processing fee.",
-            "If you cancel: your deposit is refunded, but the fee isn't.",
-            "If the owner cancels: you get the deposit and the fee back.",
+            "If you cancel: your deposit is refunded, but the fee isn't. A rental cancelled before the handoff gets the rental fee and the deposit back.",
+            "If the owner cancels: you get everything back, the fee included (for a rental, the rental fee too).",
           ] },
         ] as Block[])),
       ] },

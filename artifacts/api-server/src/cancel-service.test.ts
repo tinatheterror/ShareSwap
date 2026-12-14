@@ -467,6 +467,7 @@ test("a refundable-charge BORROW, the owner cancels: the borrower gets the whole
   const stamp = (await chat(id)).find((m) => (m.metadata as any)?.eventType === "deposit_released")!;
   assert.match(stamp.content ?? "", /^✅ Deposit and processing fee refunded\. It may take 5–10 business days to show on your card\.$/);
   assert.equal((stamp.metadata as any).processingFeeRefunded, true);
+  assert.equal((stamp.metadata as any).rentalFeeRefunded, undefined, "a borrow has no rental fee");
 });
 
 test("a refundable charge that carries no fee (waived, or from before the fee) is refunded whole even when the borrower cancels", async () => {
@@ -541,6 +542,38 @@ test("a RENT with a charged deposit, the owner cancels: the whole combined payme
   assert.equal(outcome.rentalRefunded, 10);
   assert.equal(outcome.processingFeeKept, null);
   assert.doesNotMatch(String(result.body.message), /not refunded/);
+});
+
+test("a RENT with a charged deposit, the owner cancels: the renter's chat stamp says the rental fee, deposit and processing fee were refunded", async () => {
+  const owner = await newUser("owner");
+  const renter = await newUser("renter");
+  const { id, intents } = await combinedRent(owner, renter);
+  const stripe = fakeStripe({ intents, refundAmounts: { pi_platform_fee: 50 } });
+  stripe.intentStatus.set("pi_combined", "succeeded");
+
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: owner }, deps(stripe), NOW);
+
+  assert.equal(result.status, 200);
+  const stamp = (await chat(id)).find((m) => (m.metadata as any)?.eventType === "deposit_released")!;
+  assert.equal(stamp.content, "✅ Rental fee, deposit and processing fee refunded. It may take 5–10 business days to show on your card.");
+  assert.equal((stamp.metadata as any).processingFeeRefunded, true);
+  assert.equal((stamp.metadata as any).rentalFeeRefunded, true);
+});
+
+test("a RENT with a charged deposit, the renter cancels: the stamp says the rental fee and deposit were refunded (the processing fee is kept)", async () => {
+  const owner = await newUser("owner");
+  const renter = await newUser("renter");
+  const { id, intents } = await combinedRent(owner, renter);
+  const stripe = fakeStripe({ intents, refundAmounts: { pi_platform_fee: 50 } });
+  stripe.intentStatus.set("pi_combined", "succeeded");
+
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: renter }, deps(stripe), NOW);
+
+  assert.equal(result.status, 200);
+  const stamp = (await chat(id)).find((m) => (m.metadata as any)?.eventType === "deposit_released")!;
+  assert.equal(stamp.content, "✅ Rental fee and deposit refunded. It may take 5–10 business days to show on your card.");
+  assert.equal((stamp.metadata as any).rentalFeeRefunded, true);
+  assert.equal((stamp.metadata as any).processingFeeRefunded, undefined, "the renter forfeited the processing fee");
 });
 
 test("a RENT with a charged deposit, a block lies between the two: the whole combined payment comes back to the renter", async () => {
@@ -810,4 +843,22 @@ test("the item is freed and availability subscribers and the other person are to
   assert.equal(result.status, 200);
   assert.deepEqual(freed, [itemId]);
   assert.deepEqual(pushed, [owner]);
+});
+
+test("a RENT with a charged deposit, a block lies between the two: the stamp names the rental fee, deposit and processing fee, whoever cancels", async () => {
+  for (const who of ["renter", "owner"] as const) {
+    const owner = await newUser("owner");
+    const renter = await newUser("renter");
+    const { id, intents } = await combinedRent(owner, renter);
+    await db.insert(userBlocks).values({ blockerId: renter, blockedId: owner });
+    const stripe = fakeStripe({ intents, refundAmounts: { pi_platform_fee: 50 } });
+    stripe.intentStatus.set("pi_combined", "succeeded");
+
+    const result = await cancelBorrowRentRequest({ requestId: id, actorId: who === "renter" ? renter : owner }, deps(stripe), NOW);
+
+    assert.equal(result.status, 200);
+    const stamp = (await chat(id)).find((m) => (m.metadata as any)?.eventType === "deposit_released")!;
+    assert.equal(stamp.content, "✅ Rental fee, deposit and processing fee refunded. It may take 5–10 business days to show on your card.");
+    await db.delete(userBlocks).where(eq(userBlocks.blockerId, renter));
+  }
 });

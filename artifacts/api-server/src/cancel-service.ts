@@ -229,6 +229,11 @@ export async function cancelBorrowRentRequest(
   const depositAmount = request.trustDepositAmount === null ? null : Number(request.trustDepositAmount);
   // The processing fee came back with the deposit (the owner cancelled, or the two people are blocked): the borrower's stamp says so.
   const depositFeeRefunded = releases.some((r) => (r.refundedFeeCents ?? 0) > 0);
+  // A paid rental's own payment went back (paid on its own, or as part of the one combined payment): the stamp names the rental fee. The
+  // processing fee is named too only when it came back (not when the renter cancelled).
+  const rentalFeeRefunded =
+    request.requestType === "RENT" &&
+    (depositFeeRefunded || releases.some((r) => (r.rentalRefundedCents ?? 0) > 0) || upfront.some((refund) => refund.kind === "rental_refund" && Boolean(refund.refundId)));
 
   let finalized: boolean;
   let penaltyPoints = 0;
@@ -305,9 +310,9 @@ export async function cancelBorrowRentRequest(
         await tx.insert(messages).values({
           senderId: item.ownerId!,
           receiverId: request.requesterId!,
-          content: refundable ? depositCopy.refundableRefundedChat(amount, depositFeeRefunded) : depositCopy.holdReleasedChat(amount),
+          content: refundable ? depositCopy.refundableRefundedChat(amount, depositFeeRefunded, rentalFeeRefunded) : depositCopy.holdReleasedChat(amount),
           messageType: "event",
-          metadata: { eventType: "deposit_released", depositMode: refundable ? "refundable_charge" : "authorization", amount, ...(refundable && depositFeeRefunded ? { processingFeeRefunded: true } : {}) },
+          metadata: { eventType: "deposit_released", depositMode: refundable ? "refundable_charge" : "authorization", amount, ...(refundable && depositFeeRefunded ? { processingFeeRefunded: true } : {}), ...(refundable && rentalFeeRefunded ? { rentalFeeRefunded: true } : {}) },
           requestId,
         });
       }

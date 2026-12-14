@@ -1064,7 +1064,7 @@ const isRawEventCode = (text: string | null | undefined) => !text || /^[a-z0-9]+
 /** The few event details an inbox row needs to word the event like its chat stamp. */
 function inboxEventMeta(meta: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const key of ["mode", "depositMode", "amount", "processingFeeRefunded", "refundable", "requestedEndDate", "days"]) {
+  for (const key of ["mode", "depositMode", "amount", "processingFeeRefunded", "rentalFeeRefunded", "refundable", "requestedEndDate", "days"]) {
     if (meta[key] !== undefined) out[key] = meta[key];
   }
   return out;

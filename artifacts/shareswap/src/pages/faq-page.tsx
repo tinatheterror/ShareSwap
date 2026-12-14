@@ -1323,8 +1323,9 @@ export default function FAQPage() {
                     </p>
                     <p>It is based on the total charged, and you always see the exact amount before you pay.</p>
                     <p>
-                      If you cancel, the processing fee isn't refunded (if the owner cancels, you get it back). After a normal return your deposit
-                      is still refunded in full; the fee is not part of it.
+                      If you cancel, the processing fee isn't refunded. If you cancel a rental before the handoff, the rental fee and the deposit are
+                      refunded and the processing fee is kept. If the owner cancels, everything is refunded, the processing fee included. After a normal
+                      return your deposit is still refunded in full; the fee is not part of it.
                     </p>
                     </>
                   ) : (
@@ -1333,8 +1334,8 @@ export default function FAQPage() {
                       <ul className="list-disc pl-5 space-y-1">
                         <li><strong>In-app deposits:</strong> your deposit is charged, then refunded in full after a normal return. The processing fee isn't refunded.</li>
                         <li><strong>In-person deposits:</strong> no processing fee.</li>
-                        <li><strong>If you cancel:</strong> your deposit is refunded, but the fee isn't.</li>
-                        <li><strong>If the owner cancels:</strong> you get the deposit and the fee back.</li>
+                        <li><strong>If you cancel:</strong> your deposit is refunded, but the fee isn't. A rental cancelled before the handoff gets the rental fee and the deposit back.</li>
+                        <li><strong>If the owner cancels:</strong> you get everything back, the fee included (for a rental, the rental fee too).</li>
                       </ul>
                     </div>
                   )}

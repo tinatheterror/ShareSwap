@@ -103,6 +103,24 @@ describe("RentalDepositModal: the processing fee is on what is actually charged"
 });
 
 describe("RentalDepositModal: the breakdown order", () => {
+  it("has the confirm-your-borrow heading: a small label, then the item's name", async () => {
+    renderModal();
+    await screen.findByTestId("form-rental-charge-confirm");
+    const label = screen.getByTestId("text-rental-confirm-label");
+    expect(label).toHaveTextContent("Confirm your rental");
+    // The credit card icon is in front of the label's words.
+    const icon = screen.getByTestId("icon-rental-confirm");
+    expect(label.contains(icon)).toBe(true);
+    expect(label.firstElementChild).toBe(icon);
+    expect(label.className).toContain("uppercase");
+    expect(label.className).toContain("text-teal-500");
+    expect(screen.getByTestId("text-rental-item-name")).toHaveTextContent("Camping stove");
+    expect(screen.getByTestId("text-rental-item-name").className).toContain("font-bold");
+    expect(document.body.textContent).not.toContain("Confirm Your Rental");
+    expect(document.body.textContent).not.toContain("Renting Camping stove");
+    expect(label.compareDocumentPosition(screen.getByTestId("text-rental-item-name")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("has no \"Maximum charge if not returned\" line (the mobile rental sheet has none either)", async () => {
     renderModal();
     await screen.findByTestId("form-rental-charge-confirm");

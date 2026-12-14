@@ -75,8 +75,8 @@ describe("with holds off, every in-app deposit is a refundable charge with the f
     expect(bullets).toEqual([
       "In-app deposits: your deposit is charged, then refunded in full after a normal return. The processing fee isn't refunded.",
       "In-person deposits: no processing fee.",
-      "If you cancel: your deposit is refunded, but the fee isn't.",
-      "If the owner cancels: you get the deposit and the fee back.",
+      "If you cancel: your deposit is refunded, but the fee isn't. A rental cancelled before the handoff gets the rental fee and the deposit back.",
+      "If the owner cancels: you get everything back, the fee included (for a rental, the rental fee too).",
     ]);
     expect(answer.textContent).not.toMatch(/\bhold\b|payment handling/i);
   });

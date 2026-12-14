@@ -473,14 +473,13 @@ export function RentalDepositModal({
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
       <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <CreditCard className="h-5 w-5 text-green-600" />
-            Confirm Your Rental
+        {/* The same heading as the confirm-your-borrow modal: a small teal label, then the item's name. */}
+        <DialogHeader className="text-center sm:text-center space-y-0">
+          <DialogTitle className="flex items-center justify-center gap-1.5 text-xs font-semibold uppercase tracking-widest leading-normal text-teal-500 mb-1" data-testid="text-rental-confirm-label">
+            <CreditCard className="h-4 w-4" data-testid="icon-rental-confirm" />
+            Confirm your rental
           </DialogTitle>
-          <DialogDescription>
-            Renting <span className="font-medium text-gray-900">{item.name}</span>
-          </DialogDescription>
+          <DialogDescription className="text-lg font-bold text-gray-900" data-testid="text-rental-item-name">{item.name}</DialogDescription>
         </DialogHeader>
 
         <div className="py-2">

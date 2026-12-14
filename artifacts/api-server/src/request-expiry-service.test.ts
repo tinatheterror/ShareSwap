@@ -408,7 +408,7 @@ test("a RENT whose deposit was charged is one payment of deposit + rental + fee:
   await db.insert(rentalPayouts).values({
     userId: ownerId, requestId: id, amount: "10.00", rentalAmount: "10.00", netAmount: "9.50", status: "held", stripePaymentIntentId: "pi_combined",
   });
-  const stripe = fakeStripe();
+  const stripe = fakeStripe({ intents: { pi_combined: { amount: 4150, metadata: { type: "refundable_security_deposit", depositAmount: "30", rentalAmount: "10", rentalAmountCharged: "10", processingFee: "1.5" } } } });
   stripe.intentStatus.set("pi_combined", "succeeded");
 
   const outcome = await expireRequestIfDue(id, stripe.deps, ONE_SECOND_AFTER);
@@ -422,6 +422,9 @@ test("a RENT whose deposit was charged is one payment of deposit + rental + fee:
   assert.equal(payout.status, "cancelled");
   const [owner] = await db.select({ pending: users.pendingRentalBalance }).from(users).where(eq(users.id, ownerId));
   assert.equal(Number(owner.pending), 0);
+  // The renter is told everything came back, the rental fee first.
+  const stamp = (await chat(id)).find((m) => (m.content ?? "").startsWith("✅") && /refunded/.test(m.content ?? ""));
+  assert.equal(stamp?.content, "✅ Rental fee, deposit and processing fee refunded. It may take 5–10 business days to show on your card.");
 });
 
 test("a rental fee that is already refunded counts as done", async () => {

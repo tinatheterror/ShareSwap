@@ -87,6 +87,8 @@ test("opened with open=fee (the charge case's Learn more), the processing fee an
   expect(opened).toContain("The processing fee covers card processing and payment handling.");
   expect(opened).toContain("Borrows of 3 days or less use a hold, so they have no processing fee.");
   expect(opened).toContain("If you cancel, the processing fee isn't refunded");
+  expect(opened).toContain("If you cancel a rental before the handoff, the rental fee and the deposit are refunded and the processing fee is kept.");
+  expect(opened).toContain("If the owner cancels, everything is refunded, the processing fee included.");
   expect(opened).not.toContain("The hold covers your scheduled return date plus two extra days");
   act(() => tree.unmount());
 });

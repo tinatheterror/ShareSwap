@@ -351,16 +351,12 @@ export function PayRentalSheet({
           /* ── Payment screen ──────────────────────────────────────────────── */
           ) : (
             <View style={s.content}>
-              <View style={s.headerRow}>
-                <CreditCard size={20} color={PRIMARY_GREEN} strokeWidth={2} />
-                <Text style={[s.title, { color: colors.foreground }]}>Confirm Your Rental</Text>
+              {/* The same heading as the confirm-your-borrow sheet: a small teal label, then the item's name. */}
+              <View style={s.confirmLabelRow}>
+                <CreditCard testID="rental-confirm-icon" size={14} color="#0d9488" strokeWidth={2} />
+                <Text testID="rental-confirm-label" style={[s.confirmLabel, { color: "#0d9488" }]}>Confirm your rental</Text>
               </View>
-              <Text style={[s.subtitle, { color: colors.mutedForeground }]}>
-                Renting{" "}
-                <Text style={{ fontFamily: "Inter_600SemiBold", color: colors.foreground }}>
-                  {item.name}
-                </Text>
-              </Text>
+              <Text testID="rental-item-name" style={[s.itemTitle, { color: colors.foreground }]}>{item.name}</Text>
 
               {/* Breakdown: the same order as the rent request form. */}
               <View style={[s.breakdownBox, { backgroundColor: colors.muted, borderColor: colors.border }]}>
@@ -525,20 +521,25 @@ const s = StyleSheet.create({
     alignItems: "center",
     gap: 12,
   },
-  headerRow: {
+  confirmLabelRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    justifyContent: "center",
+    gap: 6,
     marginBottom: 4,
   },
-  title: {
-    fontSize: 17,
-    fontFamily: "Inter_700Bold",
+  confirmLabel: {
+    fontSize: 11,
+    fontFamily: "Inter_600SemiBold",
+    textTransform: "uppercase",
+    letterSpacing: 1,
+    textAlign: "center",
   },
-  subtitle: {
-    fontSize: 13,
-    fontFamily: "Inter_400Regular",
-    marginBottom: 16,
+  itemTitle: {
+    fontSize: 18,
+    fontFamily: "Inter_700Bold",
+    textAlign: "center",
+    marginBottom: 20,
   },
   breakdownBox: {
     borderRadius: 12,

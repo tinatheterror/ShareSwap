@@ -171,4 +171,6 @@ test("the refund stamp names the processing fee only when it came back with the 
   assert.equal(copy.refundableRefundedChat(42), "✅ Deposit refunded. It may take 5–10 business days to show on your card.");
   assert.equal(copy.refundableRefundedChat(42, false), "✅ Deposit refunded. It may take 5–10 business days to show on your card.");
   assert.equal(copy.refundableRefundedChat(42, true), "✅ Deposit and processing fee refunded. It may take 5–10 business days to show on your card.");
+  assert.equal(copy.refundableRefundedChat(42, true, true), "✅ Rental fee, deposit and processing fee refunded. It may take 5–10 business days to show on your card.");
+  assert.equal(copy.refundableRefundedChat(42, false, true), "✅ Rental fee and deposit refunded. It may take 5–10 business days to show on your card.", "a renter who cancelled keeps the processing fee");
 });

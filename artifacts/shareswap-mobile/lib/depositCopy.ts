@@ -323,13 +323,22 @@ export function claimResolvedOwnerLine(refunded: number | string | null | undefi
 }
 
 // ── Chat event stamps ───────────────────────────────────────────────────────
+/**
+ * What a refund stamp says came back, for the borrower or renter: the deposit alone, with the processing fee, with the rental fee, or all three.
+ * (An owner cancelling, a block or an expiry refunds the processing fee too; a renter cancelling a paid rental before the handoff keeps it.)
+ */
+const refundedWhat = (processingFeeRefunded?: boolean, rentalFeeRefunded?: boolean) =>
+  rentalFeeRefunded
+    ? (processingFeeRefunded ? "Rental fee, deposit and processing fee refunded." : "Rental fee and deposit refunded.")
+    : (processingFeeRefunded ? "Deposit and processing fee refunded." : "Deposit refunded.");
+
 /** The chat stamp for a released deposit: a hold released, or a refundable charge refunded. No amount is shown. */
-export function depositReleasedStamp(meta: { depositMode?: string | null; amount?: number | string | null; processingFeeRefunded?: boolean } | null | undefined, isOwnerView = false): string {
-  // The card timing is about the borrower's card: the owner never sees it, whoever cancelled. The borrower is told when the processing
-  // fee came back too (the owner cancelled, or the request expired).
-  return meta?.depositMode === "refundable_charge"
-    ? (isOwnerView ? "✅ Deposit refunded." : `✅ ${meta?.processingFeeRefunded ? "Deposit and processing fee refunded." : "Deposit refunded."} It may take 5–10 business days to show on your card.`)
-    : "✅ Deposit hold released. You weren’t charged.";
+export function depositReleasedStamp(meta: { depositMode?: string | null; amount?: number | string | null; processingFeeRefunded?: boolean; rentalFeeRefunded?: boolean } | null | undefined, isOwnerView = false): string {
+  // The card timing is about the borrower's card: the owner never sees it, whoever cancelled, nor any mention of the processing fee. The owner
+  // of a paid rental sees "Rental fee and deposit refunded."; a borrow says "Deposit refunded."
+  if (meta?.depositMode !== "refundable_charge") return "✅ Deposit hold released. You weren’t charged.";
+  if (isOwnerView) return meta?.rentalFeeRefunded ? "✅ Rental fee and deposit refunded." : "✅ Deposit refunded.";
+  return `✅ ${refundedWhat(meta?.processingFeeRefunded, meta?.rentalFeeRefunded)} It may take 5–10 business days to show on your card.`;
 }
 
 export function depositConfirmedStamp(meta?: { mode?: string | null; depositMode?: string | null } | null): string {
@@ -369,11 +378,15 @@ export const BORROW_CHARGE_CONFIRM_NOTE = CHARGE_CONFIRM_LINE;
 export const REFUNDABLE_CHARGE_NOTE =
   "This is a real, refundable charge (not a deposit hold). It is refunded after the item is returned in good condition.";
 
+/** The refund stamps of a paid rental (the renter cancelled before the handoff, or it was refunded in full). */
+const RENTAL_REFUND_STAMPS = ["✅ Rental fee and deposit refunded.", "✅ Rental fee, deposit and processing fee refunded."];
 const RETURN_REFUND_TIMING_SUFFIX = " It may take 5–10 business days to show on your card.";
 /** A refund stamp ("Deposit refunded." after a return, a cancel or an expiry) is one chat message to both people. The card timing is about the borrower's card, so the owner (its sender) sees it without. */
 export function returnStampForViewer(content: string, senderId: number | null | undefined, viewerId: number | null | undefined): string {
-  const isRefundWithTiming = (content.startsWith("✅ Item returned in good condition. Deposit refunded.") || content.startsWith("✅ Deposit refunded.") || content.startsWith("✅ Deposit and processing fee refunded.")) && content.endsWith(RETURN_REFUND_TIMING_SUFFIX);
+  const isRefundWithTiming = (content.startsWith("✅ Item returned in good condition. Deposit refunded.") || content.startsWith("✅ Deposit refunded.") || content.startsWith("✅ Deposit and processing fee refunded.") || RENTAL_REFUND_STAMPS.some((s) => content.startsWith(s))) && content.endsWith(RETURN_REFUND_TIMING_SUFFIX);
   if (!isRefundWithTiming || senderId == null || senderId !== viewerId) return content;
-  // The owner sees no card timing, and no mention of the borrower's processing fee: just "Deposit refunded."
-  return content.slice(0, -RETURN_REFUND_TIMING_SUFFIX.length).replace("✅ Deposit and processing fee refunded.", "✅ Deposit refunded.");
+  // The owner sees no card timing, and no mention of the processing fee: "Rental fee and deposit refunded." for a rental, else "Deposit refunded."
+  const body = content.slice(0, -RETURN_REFUND_TIMING_SUFFIX.length);
+  if (RENTAL_REFUND_STAMPS.some((s) => body.startsWith(s))) return "✅ Rental fee and deposit refunded.";
+  return body.replace("✅ Deposit and processing fee refunded.", "✅ Deposit refunded.");
 }

@@ -204,6 +204,7 @@ export async function expireRequestIfDue(
 
   let feeRefunded = false;
   let depositFeeRefunded = false;
+  let rentalFeeRefunded = false;
   let ledger: LedgerRow[] = [];
   try {
     // Fees first, the deposit last: if the last step fails, the request still has its deposit
@@ -214,6 +215,10 @@ export async function expireRequestIfDue(
       cancelIdempotencyKey: (paymentIntentId) => `expire-${requestId}-${paymentIntentId}`,
     });
     depositFeeRefunded = releases.some((r) => (r.refundedFeeCents ?? 0) > 0);
+    // A paid rental came back whole (paid on its own, or as part of the combined payment): the stamp names the rental fee.
+    rentalFeeRefunded =
+      request.requestType === "RENT" &&
+      (depositFeeRefunded || releases.some((r) => (r.rentalRefundedCents ?? 0) > 0) || upfront.some((refund) => refund.kind === "rental_refund" && Boolean(refund.refundId)));
     ledger = await buildRefundLedgerRows(deps.stripe, request, upfront, releases);
   } catch (error) {
     // Drop the claim so the next read or sweep retries; every Stripe call above
@@ -299,7 +304,7 @@ export async function expireRequestIfDue(
       await tx.insert(messages).values({
         content:
           request.depositMode === "refundable_charge"
-            ? depositCopy.refundableRefundedChat(request.trustDepositAmount ?? 0, depositFeeRefunded)
+            ? depositCopy.refundableRefundedChat(request.trustDepositAmount ?? 0, depositFeeRefunded, rentalFeeRefunded)
             : depositCopy.holdReleasedChat(request.trustDepositAmount ?? 0),
         senderId: ownerId,
         receiverId: borrowerId,

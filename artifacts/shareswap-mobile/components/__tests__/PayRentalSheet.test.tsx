@@ -128,3 +128,19 @@ test("Rental total shows only when a discount applies, between the discount and 
   expect(order.every((at) => at >= 0)).toBe(true);
   expect([...order].sort((a, b) => a - b)).toEqual(order);
 });
+
+test("the heading matches the confirm-your-borrow sheet: a small label, then the item's name", () => {
+  const tree = renderSheet();
+  expect(textOf(tree.root.findByProps({ testID: "rental-confirm-label" }))).toBe("Confirm your rental");
+  // The credit card icon sits in front of the label.
+  const icon = JSON.stringify(tree.toJSON());
+  expect(icon).toContain("rental-confirm-icon");
+  expect(icon.indexOf("rental-confirm-icon")).toBeLessThan(icon.indexOf("rental-confirm-label"));
+  expect(textOf(tree.root.findByProps({ testID: "rental-item-name" }))).toBe("Camping stove");
+  const text = textOf(tree.root);
+  expect(text).not.toContain("Confirm Your Rental");
+  expect(text).not.toContain("Renting");
+  // Label first, then the name, then the breakdown.
+  expect(text.indexOf("Confirm your rental")).toBeLessThan(text.indexOf("Camping stove"));
+  expect(text.indexOf("Camping stove")).toBeLessThan(text.indexOf("Rental ("));
+});

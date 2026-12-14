@@ -2,7 +2,7 @@
  * RentRequestSheet
  *
  * The "Request to Rent" sheet. Mirrors the web ItemRequestForm for a rental: start and return dates (with the dates
- * already booked), the cost breakdown, the maximum-charge acknowledgment, and an optional note of up to 140 characters.
+ * already booked), the cost breakdown, the maximum-charge box (worded and styled like the borrow sheet's), and an optional note of up to 140 characters.
  * Rentals are always paid in-app, so there is no deposit-method choice.
  */
 import React, { useEffect, useMemo, useState } from "react";
@@ -19,7 +19,7 @@ import {
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
-import { Calendar, Shield, Tag } from "lucide-react-native";
+import { Calendar, DollarSign, Shield, Tag } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { apiGet } from "@/lib/api";
@@ -33,7 +33,6 @@ import {
   getDiscountLabel,
   processingFee as processingFeeFor,
 } from "@/lib/rental-calculator";
-import { holdsEnabled } from "@/lib/holdsFlag";
 
 export interface RentRequestData {
   startDate: string;
@@ -245,9 +244,12 @@ export function RentRequestSheet({ targetItem, isOpen, onClose, onConfirm }: Pro
             {pricing ? (
               <View style={{ gap: 5, marginTop: 6 }}>
                 <View style={s.splitRow}>
-                  <Text style={[s.rowLabel, { color: colors.mutedForeground, flex: 1 }]}>
-                    Rental ({pricing.days} {pricing.days === 1 ? "day" : "days"} × ${pricing.dailyRate.toFixed(2)}/day)
-                  </Text>
+                  <View style={[s.rowLeft, { flex: 1 }]}>
+                    <DollarSign size={12} color="#0f766e" strokeWidth={2} />
+                    <Text style={[s.rowLabel, { color: colors.mutedForeground, flexShrink: 1 }]}>
+                      Rental ({pricing.days} {pricing.days === 1 ? "day" : "days"} × ${pricing.dailyRate.toFixed(2)}/day)
+                    </Text>
+                  </View>
                   <Text style={[s.rowValue, { color: colors.foreground }]}>${pricing.subtotal.toFixed(2)}</Text>
                 </View>
                 {pricing.discountPct > 0 && (
@@ -259,25 +261,26 @@ export function RentRequestSheet({ targetItem, isOpen, onClose, onConfirm }: Pro
                     <Text style={[s.rowValue, { color: "#0f766e" }]}>−${pricing.discountAmount.toFixed(2)}</Text>
                   </View>
                 )}
-                <View style={[s.splitRow, s.totalRow, { borderTopColor: colors.border }]}>
-                  <Text style={[s.rowValue, { color: colors.foreground }]}>Rental total</Text>
-                  <Text style={[s.rowValue, { color: "#0f766e" }]}>${pricing.total.toFixed(2)}</Text>
-                </View>
                 <View style={s.splitRow}>
-                  <Text style={[s.micro, { color: colors.mutedForeground, flex: 1 }]}>Processing fee (not refundable if you cancel)</Text>
-                  <Text testID="rent-request-processing-fee" style={[s.micro, { color: colors.mutedForeground }]}>${fee.toFixed(2)}</Text>
-                </View>
-                <View style={[s.depositBreakdown, { borderTopColor: colors.border }]}>
-                  <View style={s.splitRow}>
-                    <View style={s.rowLeft}>
-                      <Shield size={12} color={colors.mutedForeground} strokeWidth={2} />
-                      <Text style={[s.rowLabel, { color: colors.mutedForeground }]}>Security deposit</Text>
-                    </View>
-                    <Text style={[s.rowValue, { color: colors.foreground }]}>{deposit > 0 ? `$${deposit.toFixed(2)}` : "—"}</Text>
+                  <View style={s.rowLeft}>
+                    <Shield size={12} color={colors.mutedForeground} strokeWidth={2} />
+                    <Text style={[s.rowLabel, { color: colors.mutedForeground }]}>Security deposit</Text>
                   </View>
-                  <Text style={[s.micro, { color: colors.mutedForeground }]}>
-                    Refundable charge: taken with the rental, refunded after a normal return
-                  </Text>
+                  <Text style={[s.rowValue, { color: colors.foreground }]}>{deposit > 0 ? `$${deposit.toFixed(2)}` : "—"}</Text>
+                </View>
+                <Text style={[s.micro, { color: colors.mutedForeground, opacity: 0.55 }]}>
+                  Refunded after a normal return
+                </Text>
+                <View style={s.splitRow}>
+                  <Text style={[s.rowLabel, { color: colors.mutedForeground, flex: 1 }]}>Processing fee</Text>
+                  <Text testID="rent-request-processing-fee" style={[s.rowValue, { color: colors.foreground }]}>${fee.toFixed(2)}</Text>
+                </View>
+                <Text style={[s.micro, { color: colors.mutedForeground, opacity: 0.55 }]}>
+                  not refundable
+                </Text>
+                <View style={[s.splitRow, s.totalRow, { borderTopColor: colors.border }]}>
+                  <Text style={[s.rowValue, { color: colors.foreground }]}>Total</Text>
+                  <Text testID="rent-request-total" style={[s.rowValue, { color: "#0f766e" }]}>${(pricing.total + deposit + fee).toFixed(2)}</Text>
                 </View>
               </View>
             ) : (
@@ -291,24 +294,19 @@ export function RentRequestSheet({ targetItem, isOpen, onClose, onConfirm }: Pro
             )}
           </View>
 
-          {/* Non-return charge acknowledgment */}
+          {/* Non-return charge acknowledgment: same box as the borrow sheet */}
           {needsAck && (
-            <View style={[s.grayCard, { borderColor: colors.border, backgroundColor: colors.background, gap: 6 }]}>
+            <View style={[s.grayCard, { borderColor: colors.border, backgroundColor: colors.background, gap: 0 }]}>
               <Text style={[s.cardTitle, { color: colors.foreground }]}>
-                Maximum Charge if Item Is Not Returned: ${targetItem.replacementValue}
+                Maximum charge if item is not returned: ${targetItem.replacementValue}
               </Text>
-              <View style={[s.innerCard, { backgroundColor: colors.muted }]}>
+
+              <View style={[s.innerCard, { backgroundColor: colors.muted, marginTop: 2, marginBottom: 8, paddingVertical: 8 }]}>
                 <Text style={[s.chargeText, { color: colors.mutedForeground }]}>
-                  🟢 <Text style={{ fontFamily: "Inter_600SemiBold" }}>Security Deposit</Text>{" "}
-                  {holdsEnabled()
-                    ? "— Temporary card hold, not a charge. Released after the item is returned normally; not charged unless a claim is opened."
-                    : "— Refundable charge. Refunded after the item is returned normally, unless a claim is opened. The processing fee is not refunded."}
-                </Text>
-                <Text style={[s.chargeText, { color: colors.mutedForeground }]}>
-                  🟠 <Text style={{ fontFamily: "Inter_600SemiBold" }}>Non-Return Charge</Text>{" "}
-                  <Text style={{ fontStyle: "italic" }}>— Charged only if the item is not returned.</Text>
+                  Only charged if the item is not returned and a claim is approved. Your deposit is applied first, and the total never goes above this amount. The rental price is separate.
                 </Text>
               </View>
+
               <Pressable
                 style={s.checkboxRow}
                 onPress={() => setAcknowledged((v) => !v)}
@@ -319,7 +317,7 @@ export function RentRequestSheet({ targetItem, isOpen, onClose, onConfirm }: Pro
                   {acknowledged && <Feather name="check" size={10} color="#fff" />}
                 </View>
                 <Text style={[s.checkboxLabel, { color: colors.foreground }]}>
-                  I understand I may be charged up to ${targetItem.replacementValue} only if the item is not returned.
+                  I agree that my saved card can be charged up to ${Number(targetItem.replacementValue).toFixed(2)} if I don't return this item.
                 </Text>
               </Pressable>
             </View>
@@ -408,7 +406,6 @@ const s = StyleSheet.create({
   rowLabel: { fontSize: 12, fontFamily: "Inter_400Regular" },
   rowValue: { fontSize: 13, fontFamily: "Inter_600SemiBold" },
   micro: { fontSize: 10, fontFamily: "Inter_400Regular" },
-  depositBreakdown: { marginTop: 4, paddingTop: 8, borderTopWidth: 1, gap: 3 },
   chargeText: { fontSize: 10, fontFamily: "Inter_400Regular", lineHeight: 14 },
   checkboxRow: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
   checkbox: { width: 16, height: 16, borderRadius: 3, borderWidth: 1.5, alignItems: "center", justifyContent: "center", marginTop: 1, flexShrink: 0 },

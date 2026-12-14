@@ -58,7 +58,9 @@ test("before dates are chosen it says so, and Send waits for the maximum-charge 
   const { tree } = renderSheet();
   const text = textOf(tree.root);
   expect(text).toContain("Select dates to see cost breakdown");
-  expect(text).toContain("Maximum Charge if Item Is Not Returned: $200");
+  expect(text).toContain("Maximum charge if item is not returned: $200");
+  expect(text).toContain("Only charged if the item is not returned and a claim is approved. Your deposit is applied first, and the total never goes above this amount. The rental price is separate.");
+  expect(text).toContain("I agree that my saved card can be charged up to $200.00 if I don't return this item.");
   expect(text).toContain("(optional)");
   expect(text).toContain("0/140");
   expect(tree.root.findAll((n) => n.props.testID === "rent-send-request")[0].props.disabled).toBe(true);
@@ -69,12 +71,15 @@ test("choosing dates shows the web's cost breakdown: rental, total, fee on renta
   await pickDates(tree);
   const text = textOf(tree.root);
   expect(text).toContain("Rental (7 days × $2.00/day)");
-  expect(text).toContain("Rental total");
-  expect(text).toContain("$14.00");
   expect(text).toContain("Security deposit");
   expect(text).toContain("$70.00");
   const fee = processingFeeFor(BANDS, 14 + 70) as number;
   expect(textOf(tree.root.findByProps({ testID: "rent-request-processing-fee" }))).toBe(`$${fee.toFixed(2)}`);
+  // Order: rental line, then the security deposit, then the processing fee, then the total (rental + deposit + fee, the one payment).
+  const order = ["Rental (7 days", "Security deposit", "Processing fee", "Total"].map((label) => text.indexOf(label));
+  expect(order.every((at) => at >= 0)).toBe(true);
+  expect([...order].sort((a, b) => a - b)).toEqual(order);
+  expect(textOf(tree.root.findByProps({ testID: "rent-request-total" }))).toBe(`$${(14 + 70 + fee).toFixed(2)}`);
 });
 
 test("sends the dates, the acknowledgment and the trimmed note", async () => {

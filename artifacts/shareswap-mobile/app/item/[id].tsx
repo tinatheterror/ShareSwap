@@ -36,6 +36,7 @@ import { EMAIL_FIRST_TITLE, emailFirstMessage, promptFor, type CapabilityFlag } 
 import { PhotoLightbox } from "@/components/PhotoLightbox";
 import { SwapInventorySelector } from "@/components/SwapInventorySelector";
 import { BorrowRequestSheet, BorrowRequestData } from "@/components/BorrowRequestSheet";
+import { RentRequestSheet, RentRequestData } from "@/components/RentRequestSheet";
 import { InsufficientShareCoinsModal } from "@/components/InsufficientShareCoinsModal";
 import { useModeration } from "@/components/ModerationActions";
 
@@ -131,8 +132,8 @@ export default function ItemDetailScreen() {
   const [activeRequestType, setActiveRequestType] = useState<RequestType | null>(null);
   const [showSwapSelector, setShowSwapSelector] = useState(false);
   const [showBorrowSheet, setShowBorrowSheet] = useState(false);
+  const [showRentSheet, setShowRentSheet] = useState(false);
   const [message, setMessage] = useState("");
-  const [rentAcknowledged, setRentAcknowledged] = useState(false);
   const [sending, setSending] = useState(false);
   const [showVerifModal, setShowVerifModal] = useState(false);
   const [verifMissing, setVerifMissing] = useState<{ idVerified?: boolean; paymentVerified?: boolean }>({});
@@ -260,6 +261,7 @@ export default function ItemDetailScreen() {
     type: RequestType,
     swapData?: { offeredItemIds: number[]; requestedOwnerItemIds: number[]; message: string },
     borrowData?: BorrowRequestData,
+    rentData?: RentRequestData,
   ) {
     if (!user) {
       Alert.alert("Sign in required", "Please sign in to request this item.", [
@@ -268,15 +270,7 @@ export default function ItemDetailScreen() {
       ]);
       return;
     }
-    const msgToSend = swapData?.message ?? borrowData?.message ?? message.trim();
-    if (type === "RENT" && Number(item?.replacementValue) > 0 && !rentAcknowledged) {
-      Alert.alert("Confirm the maximum charge", "Please confirm that you understand the maximum non-return charge of $" + item?.replacementValue + ".");
-      return;
-    }
-    if (type !== "GIFT" && type !== "SWAP" && type !== "BORROW" && !msgToSend) {
-      Alert.alert("Add a message", "Please write a short message to the owner.");
-      return;
-    }
+    const msgToSend = swapData?.message ?? borrowData?.message ?? rentData?.message ?? message.trim();
     setSending(true);
     try {
       await apiPost(`/api/items/${id}/request`, {
@@ -297,14 +291,20 @@ export default function ItemDetailScreen() {
               deliveryMethod: "in_person",
             }
           : {}),
-        ...(type === "RENT" && Number(item?.replacementValue) > 0 ? { replacementValueAcknowledged: rentAcknowledged } : {}),
+        ...(type === "RENT" && rentData
+          ? {
+              startDate: rentData.startDate || undefined,
+              endDate: rentData.endDate || undefined,
+              replacementValueAcknowledged: rentData.replacementValueAcknowledged,
+            }
+          : {}),
       });
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setActiveRequestType(null);
       setShowSwapSelector(false);
       setShowBorrowSheet(false);
+      setShowRentSheet(false);
       setMessage("");
-      setRentAcknowledged(false);
       qc.invalidateQueries({ queryKey: ["/api/requests"] });
       qc.invalidateQueries({ queryKey: ["/api/conversations"] });
       Alert.alert("Request sent! 🎉", "The owner will get back to you soon.", [
@@ -315,7 +315,8 @@ export default function ItemDetailScreen() {
       // The borrow sheet renders server failures inline. Native alerts and
       // stacked modals can be hidden behind the sheet, making a rejected
       // request look like an unresponsive button.
-      if (type === "BORROW") {
+      // Rent does the same, except the two prompts that leave this screen.
+      if (type === "BORROW" || (type === "RENT" && e.code !== "FULL_VERIFICATION_REQUIRED" && e.code !== "EMAIL_NOT_VERIFIED")) {
         throw e;
       }
       if (e.code === "FULL_VERIFICATION_REQUIRED") {
@@ -324,6 +325,7 @@ export default function ItemDetailScreen() {
         // Native modal stacking can leave the verification prompt hidden behind
         // the borrow sheet, which makes this server-side requirement appear silent.
         setShowBorrowSheet(false);
+        setShowRentSheet(false);
         setShowSwapSelector(false);
         setTimeout(() => setShowVerifModal(true), 300);
         return;
@@ -331,6 +333,7 @@ export default function ItemDetailScreen() {
       if (e.code === "EMAIL_NOT_VERIFIED") {
         setActiveRequestType(null);
         setShowBorrowSheet(false);
+        setShowRentSheet(false);
         setShowSwapSelector(false);
         // Close native modals before navigating or the verification screen opens
         // behind them and the failed submission appears to do nothing.
@@ -363,6 +366,7 @@ export default function ItemDetailScreen() {
         setEarnContext(type === "SWAP" ? "swap" : "borrow");
         // Close any open sheet first — iOS can't stack two native Modals
         setShowBorrowSheet(false);
+        setShowRentSheet(false);
         setShowSwapSelector(false);
         setShowEarnModal(true);
         return;
@@ -425,7 +429,6 @@ export default function ItemDetailScreen() {
   function renderRequestModal() {
     if (!activeRequestType) return null;
     const isGift = activeRequestType === "GIFT";
-    const rentNeedsAck = activeRequestType === "RENT" && Number(item?.replacementValue) > 0;
     const typeLabel =
       activeRequestType === "BORROW" ? "Borrow" :
       activeRequestType === "RENT" ? "Rent" :
@@ -467,27 +470,16 @@ export default function ItemDetailScreen() {
             textAlignVertical="top"
           />
 
-          {rentNeedsAck ? (
-            <Pressable style={styles.rentAckRow} onPress={() => setRentAcknowledged((v) => !v)} accessibilityRole="checkbox" accessibilityState={{ checked: rentAcknowledged }}>
-              <View style={[styles.rentAckBox, { borderColor: rentAcknowledged ? colors.primary : colors.border, backgroundColor: rentAcknowledged ? colors.primary : "#fff" }]}>
-                {rentAcknowledged ? <Feather name="check" size={10} color="#fff" /> : null}
-              </View>
-              <Text style={[styles.rentAckText, { color: colors.foreground }]}>
-                I understand I may be charged up to ${item?.replacementValue} only if the item is not returned.
-              </Text>
-            </Pressable>
-          ) : null}
-
           <Pressable
             style={({ pressed }) => [
               styles.sendBtn,
               {
                 backgroundColor: isGift ? "#ec4899" : colors.primary,
-                opacity: pressed || sending || (rentNeedsAck && !rentAcknowledged) ? 0.5 : 1,
+                opacity: pressed || sending ? 0.5 : 1,
               },
             ]}
             onPress={() => handleSendRequest(activeRequestType)}
-            disabled={sending || (rentNeedsAck && !rentAcknowledged)}
+            disabled={sending}
           >
             {sending ? (
               <ActivityIndicator color="#fff" />
@@ -757,7 +749,7 @@ export default function ItemDetailScreen() {
           {!ownerView && (
             hasPendingRent
               ? renderPendingBtn("Request Pending")
-              : renderActionBtn("Request to Rent", <DollarSign size={15} color={hasAnyPending ? colors.mutedForeground : "#fff"} strokeWidth={2} />, () => { if (!blockedByVerification("canRent")) setActiveRequestType("RENT"); }, colors.primary, hasAnyPending)
+              : renderActionBtn("Request to Rent", <DollarSign size={15} color={hasAnyPending ? colors.mutedForeground : "#fff"} strokeWidth={2} />, () => { if (!blockedByVerification("canRent")) setShowRentSheet(true); }, colors.primary, hasAnyPending)
           )}
         </View>,
       );
@@ -864,6 +856,21 @@ export default function ItemDetailScreen() {
         onClose={() => setShowSwapSelector(false)}
         onConfirm={async (offeredItemIds, requestedOwnerItemIds, msg) => {
           await handleSendRequest("SWAP", { offeredItemIds, requestedOwnerItemIds, message: msg });
+        }}
+      />
+      <RentRequestSheet
+        targetItem={{
+          id: item.id,
+          name: item.name ?? item.title,
+          category: (item as any).category ?? (item as any).itemType,
+          dollarsPrice: item.dollarsPrice,
+          securityDeposit: item.securityDeposit,
+          replacementValue: item.replacementValue,
+        }}
+        isOpen={showRentSheet}
+        onClose={() => setShowRentSheet(false)}
+        onConfirm={async (rentData) => {
+          await handleSendRequest("RENT", undefined, undefined, rentData);
         }}
       />
       <BorrowRequestSheet
@@ -1108,9 +1115,6 @@ const styles = StyleSheet.create({
     borderRadius: 12, borderWidth: 1, padding: 12,
   },
   bannerTitle: { fontSize: 13, fontFamily: "Inter_600SemiBold", marginBottom: 2 },
-  rentAckRow: { flexDirection: "row", alignItems: "flex-start", gap: 8, marginBottom: 10 },
-  rentAckBox: { width: 16, height: 16, borderRadius: 4, borderWidth: 1.5, alignItems: "center", justifyContent: "center", marginTop: 2 },
-  rentAckText: { flex: 1, fontSize: 12, fontFamily: "Inter_400Regular", lineHeight: 17 },
   bannerBody: { fontSize: 12, fontFamily: "Inter_400Regular", lineHeight: 17 },
 
   // Request modal

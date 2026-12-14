@@ -89,7 +89,7 @@ const H_PAD = 20;
 const CAL_MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const CAL_DAYS   = ["Su","Mo","Tu","We","Th","Fr","Sa"];
 
-function MiniCalendar({
+export function MiniCalendar({
   value, minDate, maxDate, onSelect, colors, primaryColor,
 }: {
   value: Date | null;

@@ -24,7 +24,7 @@ import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/context/AuthContext";
 import { apiGet, apiPost } from "@/lib/api";
 import { WalletHistory } from "@/components/WalletHistory";
-import { payoutAccountState } from "@/lib/connectStatus";
+import { IN_PROGRESS_BANNER, payoutAccountState } from "@/lib/connectStatus";
 
 interface BalanceData {
   balance: { available: number; pending: number; total: number };
@@ -71,7 +71,7 @@ export default function MyBalanceScreen() {
     enabled: !!user,
   });
 
-  // Re-check with Stripe each time the screen gains focus, so "Verification in progress" clears once Stripe is done.
+  // Re-check with Stripe each time the screen gains focus, so "Almost done" clears once Stripe is done.
   useFocusEffect(
     useCallback(() => {
       if (user) refetchStatus();
@@ -275,8 +275,8 @@ export default function MyBalanceScreen() {
                 <View style={styles.alertBlue}>
                   <Feather name="loader" size={18} color="#3b82f6" style={{ flexShrink: 0 }} />
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.alertBlueTitle}>Verification in progress</Text>
-                    <Text style={styles.alertBlueBody}>Stripe is verifying your account. This usually takes a few minutes.</Text>
+                    <Text style={styles.alertBlueTitle}>{IN_PROGRESS_BANNER.title}</Text>
+                    <Text style={styles.alertBlueBody}>{IN_PROGRESS_BANNER.body}</Text>
                   </View>
                 </View>
               </View>

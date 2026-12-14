@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { Navbar } from "@/components/shared/navbar";
 import { WalletHistory } from "@/components/wallet-history";
-import { payoutAccountState } from "@/lib/connect-status";
+import { IN_PROGRESS_BANNER, payoutAccountState } from "@/lib/connect-status";
 
 interface BalanceData {
   balance: { available: number; pending: number; total: number };
@@ -51,7 +51,7 @@ export default function MyBalancePage() {
     queryKey: ["/api/rental-balance"],
   });
 
-  // Re-check with Stripe whenever the user comes back to this tab (e.g. from Stripe), so "Verification in progress" clears.
+  // Re-check with Stripe whenever the user comes back to this tab (e.g. from Stripe), so "Almost done" clears.
   const { data: connectStatus, isLoading: isStatusLoading, refetch: refetchStatus } = useQuery<ConnectStatus>({
     queryKey: ["/api/stripe/connect/status"],
     refetchOnWindowFocus: "always",
@@ -356,8 +356,8 @@ export default function MyBalancePage() {
                 <div className="flex items-center gap-3 p-3 bg-blue-50 border border-blue-200 rounded-lg">
                   <CircleDot className="h-5 w-5 text-blue-500 shrink-0" />
                   <div>
-                    <p className="text-sm font-medium text-blue-800">Verification in progress</p>
-                    <p className="text-xs text-blue-700">Stripe is verifying your account. This usually takes a few minutes.</p>
+                    <p className="text-sm font-medium text-blue-800">{IN_PROGRESS_BANNER.title}</p>
+                    <p className="text-xs text-blue-700">{IN_PROGRESS_BANNER.body}</p>
                   </div>
                 </div>
               </div>

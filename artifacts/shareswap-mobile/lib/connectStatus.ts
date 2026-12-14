@@ -13,7 +13,7 @@ export type PayoutAccountState = "not_connected" | "active" | "needs_info" | "in
 
 /**
  * Which payout-account banner to show. Something due always wins ("Stripe needs more information" with "Finish
- * verification"); "Verification in progress" only when Stripe has something in review and nothing is due. Payouts off with
+ * verification"); "Almost done" only when Stripe has something in review and nothing is due. Payouts off with
  * neither shows no banner.
  */
 export function payoutAccountState(s: ConnectStatusFacts): PayoutAccountState {
@@ -23,3 +23,9 @@ export function payoutAccountState(s: ConnectStatusFacts): PayoutAccountState {
   if (s.pendingVerification) return "in_progress";
   return "none";
 }
+
+/** The banner shown while Stripe has something in review and nothing is due. */
+export const IN_PROGRESS_BANNER = {
+  title: "Almost done",
+  body: "Stripe is reviewing your details. Payouts turn on automatically, usually within a few minutes.",
+} as const;

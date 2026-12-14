@@ -16,29 +16,18 @@ import {
 } from "lucide-react";
 import { Navbar } from "@/components/shared/navbar";
 import { WalletHistory } from "@/components/wallet-history";
-import { format } from "date-fns";
 
 interface BalanceData {
   balance: { available: number; pending: number; total: number };
   hasConnectedAccount: boolean;
-  payouts: Array<{
-    id: number;
-    requestId: number | null;
-    amount: string;
-    netAmount: string;
-    processingFee: string;
-    status: string;
-    disputeStatus?: string;
-    releasedAt: string | null;
-    paidOutAt: string | null;
-    createdAt: string;
-  }>;
 }
 
 interface ConnectStatus {
   connected: boolean;
   payoutsEnabled: boolean;
   detailsSubmitted: boolean;
+  /** Stripe is waiting on more information from the user. */
+  requirementsDue?: boolean;
   chargesEnabled?: boolean;
   accountId?: string;
 }
@@ -59,8 +48,11 @@ export default function MyBalancePage() {
     queryKey: ["/api/rental-balance"],
   });
 
+  // Re-check with Stripe whenever the user comes back to this tab (e.g. from Stripe), so "Verification in progress" clears.
   const { data: connectStatus, isLoading: isStatusLoading, refetch: refetchStatus } = useQuery<ConnectStatus>({
     queryKey: ["/api/stripe/connect/status"],
+    refetchOnWindowFocus: "always",
+    refetchOnMount: "always",
   });
 
   // Show success toast after returning from Stripe onboarding
@@ -68,10 +60,10 @@ export default function MyBalancePage() {
     if (justConnected) {
       refetchStatus();
       queryClient.invalidateQueries({ queryKey: ["/api/rental-balance"] });
-      toast({ title: "Bank Account Connected!", description: "Your payout account is set up. You can now cash out your earnings." });
+      toast({ title: "Bank account connected", description: "Your payout account is set up. You can now cash out your earnings." });
     }
     if (needsReconnect) {
-      toast({ title: "Session Expired", description: "Please start the bank setup again.", variant: "destructive" });
+      toast({ title: "Session expired", description: "Please start the bank setup again.", variant: "destructive" });
     }
   }, [justConnected, needsReconnect]);
 
@@ -95,7 +87,7 @@ export default function MyBalancePage() {
       if (error.code === "CONNECT_NOT_ENABLED") {
         setConnectNotEnabled(true);
       } else {
-        toast({ title: "Setup Failed", description: error.message || "Could not start bank account setup.", variant: "destructive" });
+        toast({ title: "Setup failed", description: error.message || "Could not start bank account setup.", variant: "destructive" });
       }
     },
   });
@@ -106,46 +98,23 @@ export default function MyBalancePage() {
       return res.json();
     },
     onSuccess: (data) => {
-      toast({ title: "Payout Initiated!", description: data.message });
+      toast({ title: "Payout initiated", description: data.message });
       setIsPayoutOpen(false);
       setPayoutAmount("");
       queryClient.invalidateQueries({ queryKey: ["/api/rental-balance"] });
     },
     onError: (error: any) => {
-      toast({ title: "Payout Failed", description: error.message || "Failed to process payout.", variant: "destructive" });
+      toast({ title: "Payout failed", description: error.message || "Failed to process payout.", variant: "destructive" });
     },
   });
 
   const handlePayout = () => {
     const amount = parseFloat(payoutAmount);
     if (isNaN(amount) || amount < 10) {
-      toast({ title: "Invalid Amount", description: "Minimum payout is $10.", variant: "destructive" });
+      toast({ title: "Invalid amount", description: "Minimum payout is $10.", variant: "destructive" });
       return;
     }
     payoutMutation.mutate(amount);
-  };
-
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case "released": return <CheckCircle className="h-4 w-4 text-[#0BB88C]" />;
-      case "held": return <Clock className="h-4 w-4 text-amber-500" />;
-      case "pending_payout": return <ArrowDownCircle className="h-4 w-4 text-blue-500" />;
-      case "paid_out": return <DollarSign className="h-4 w-4 text-[#0BB88C]" />;
-      default: return <AlertCircle className="h-4 w-4 text-gray-400" />;
-    }
-  };
-
-  const getStatusLabel = (status: string, disputeStatus?: string) => {
-    if (disputeStatus === "captured") return "Damage Compensation";
-    switch (status) {
-      case "released": return "Added to Balance";
-      case "held": return "Pending Handoff";
-      case "pending_payout": return "Payout Processing";
-      case "paid_out": return "Paid to Bank";
-      case "failed": return "Payout Failed - Returned to Balance";
-      case "manual_review": return "Payout Under Review";
-      default: return status;
-    }
   };
 
   const available = balanceData?.balance?.available ?? 0;
@@ -153,6 +122,7 @@ export default function MyBalancePage() {
   const payoutsEnabled = connectStatus?.payoutsEnabled ?? false;
   const isConnected = connectStatus?.connected ?? false;
   const detailsSubmitted = connectStatus?.detailsSubmitted ?? false;
+  const requirementsDue = connectStatus?.requirementsDue ?? false;
   const canCashOut = available >= 10 && payoutsEnabled;
 
   if (isLoading || isStatusLoading) {
@@ -209,7 +179,7 @@ export default function MyBalancePage() {
                   onClick={() => setIsPayoutOpen(true)}
                 >
                   <ArrowDownCircle className="h-4 w-4 mr-2" />
-                  Cash Out ${available.toFixed(2)}
+                  Cash out ${available.toFixed(2)}
                 </Button>
               </>
             )}
@@ -222,7 +192,7 @@ export default function MyBalancePage() {
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <ArrowDownCircle className="h-5 w-5 text-[#0BB88C]" />
-                Cash Out to Bank
+                Cash out to bank
               </DialogTitle>
               <DialogDescription>Transfer earnings to your connected bank account</DialogDescription>
             </DialogHeader>
@@ -249,7 +219,7 @@ export default function MyBalancePage() {
               </Button>
               <Alert className="bg-blue-50 border-blue-200">
                 <Clock className="h-4 w-4 text-blue-600" />
-                <AlertTitle className="text-blue-800">Processing Time</AlertTitle>
+                <AlertTitle className="text-blue-800">Processing time</AlertTitle>
                 <AlertDescription className="text-blue-700 text-sm">
                   Funds arrive in your bank account within 2–5 business days.
                 </AlertDescription>
@@ -273,7 +243,7 @@ export default function MyBalancePage() {
           <CardHeader className="py-4 pb-2">
             <CardTitle className="text-base flex items-center gap-2">
               <Building2 className="h-4 w-4 text-gray-500" />
-              Payout Account
+              Payout account
             </CardTitle>
             <CardDescription>Your bank account for receiving rental earnings</CardDescription>
           </CardHeader>
@@ -285,7 +255,7 @@ export default function MyBalancePage() {
                     <div className="flex items-start gap-2">
                       <AlertCircle className="h-5 w-5 text-blue-500 shrink-0 mt-0.5" />
                       <div>
-                        <p className="text-sm font-medium text-blue-800">Stripe Connect Setup Required</p>
+                        <p className="text-sm font-medium text-blue-800">Stripe Connect setup required</p>
                         <p className="text-xs text-blue-700 mt-1">
                           To enable owner payouts, a Stripe admin must activate Connect on the platform account.
                         </p>
@@ -298,9 +268,9 @@ export default function MyBalancePage() {
                       className="flex items-center gap-1.5 text-xs font-medium text-blue-600 hover:text-blue-800 underline"
                     >
                       <ExternalLink className="h-3 w-3" />
-                      Open Stripe Connect Dashboard →
+                      Open Stripe Connect dashboard →
                     </a>
-                    <p className="text-xs text-blue-600">After enabling, come back and click Connect Bank Account.</p>
+                    <p className="text-xs text-blue-600">After enabling, come back and click Connect bank account.</p>
                     <Button
                       variant="outline"
                       size="sm"
@@ -309,7 +279,7 @@ export default function MyBalancePage() {
                       disabled={onboardMutation.isPending}
                     >
                       {onboardMutation.isPending ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <RefreshCw className="h-3 w-3 mr-1" />}
-                      Try Again
+                      Try again
                     </Button>
                   </div>
                 ) : (
@@ -329,7 +299,7 @@ export default function MyBalancePage() {
                       {onboardMutation.isPending ? (
                         <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Redirecting to Stripe...</>
                       ) : (
-                        <><ExternalLink className="h-4 w-4 mr-2" />Connect Bank Account</>
+                        <><ExternalLink className="h-4 w-4 mr-2" />Connect bank account</>
                       )}
                     </Button>
                     <p className="text-xs text-center text-gray-400">Powered by Stripe · Bank-level security · Takes ~2 minutes</p>
@@ -368,74 +338,24 @@ export default function MyBalancePage() {
                     <p className="text-xs text-blue-700">Stripe is verifying your account. This usually takes a few minutes.</p>
                   </div>
                 </div>
-                <Button
-                  variant="outline"
-                  className="w-full text-sm"
-                  onClick={() => onboardMutation.mutate()}
-                  disabled={onboardMutation.isPending}
-                >
-                  {onboardMutation.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <ExternalLink className="h-4 w-4 mr-2" />}
-                  Complete Stripe Verification
-                </Button>
+                {requirementsDue && (
+                  <Button
+                    variant="outline"
+                    className="w-full text-sm"
+                    onClick={() => onboardMutation.mutate()}
+                    disabled={onboardMutation.isPending}
+                  >
+                    {onboardMutation.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <ExternalLink className="h-4 w-4 mr-2" />}
+                    Finish verification
+                  </Button>
+                )}
               </div>
             )}
           </CardContent>
         </Card>
 
-        {/* Every change to the wallet balance (the ledger), with what is owed from payment disputes */}
+        {/* One history: the wallet ledger plus pending and cancelled earnings, with what is owed from payment disputes */}
         <WalletHistory />
-
-        {/* Transaction history */}
-        <Card>
-          <CardHeader className="py-4 pb-2">
-            <CardTitle className="text-base">Transaction History</CardTitle>
-            <CardDescription>Your earnings and payouts</CardDescription>
-          </CardHeader>
-          <CardContent className="py-0 pb-4">
-            {balanceData?.payouts && balanceData.payouts.length > 0 ? (
-              <div className="space-y-2">
-                {balanceData.payouts.map((payout) => {
-                  const isPayout = payout.status === "paid_out" || payout.status === "pending_payout" || payout.status === "failed" || payout.status === "manual_review";
-                  const net = parseFloat(payout.netAmount);
-                  const date = payout.paidOutAt || payout.releasedAt || payout.createdAt;
-                  return (
-                    <div key={payout.id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                      <div className="flex items-center gap-3">
-                        {getStatusIcon(payout.status)}
-                        <div>
-                          <p className="text-sm font-medium">
-                            {isPayout
-                              ? "Bank Payout"
-                              : payout.disputeStatus === "captured"
-                              ? "Damage Compensation"
-                              : payout.status === "held"
-                              ? "Rental Earnings (Held)"
-                              : "Rental Earnings"}
-                          </p>
-                          <p className="text-xs text-gray-400">
-                            {date ? format(new Date(date), "MMM d, yyyy") : ""}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <p className={`font-semibold ${isPayout ? "text-red-500" : "text-[#0BB88C]"}`}>
-                          {isPayout ? "-" : "+"}${net.toFixed(2)}
-                        </p>
-                        <p className="text-xs text-gray-400">{getStatusLabel(payout.status, payout.disputeStatus)}</p>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="text-center py-10 text-gray-400">
-                <Wallet className="h-12 w-12 mx-auto mb-3 text-gray-200" />
-                <p className="font-medium text-gray-500">No transactions yet</p>
-                <p className="text-sm">Your rental earnings will appear here after handoff.</p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
       </main>
     </div>
   );

@@ -2,6 +2,10 @@
 export interface WalletTransactionRow {
   id: number;
   kind: string;
+  /** completed (default), pending handoff, or cancelled (never paid: grey, no sign). */
+  state?: "completed" | "pending" | "cancelled";
+  /** The small line under the amount, e.g. "Added to balance"; null or absent when the label says it all. */
+  statusText?: string | null;
   /** Rental earnings, Claim award, Withdrawal, Chargeback, Currency conversion, ... */
   label: string;
   /** Signed dollars, e.g. "-20.00". */
@@ -23,6 +27,15 @@ export function formatWalletAmount(row: Pick<WalletTransactionRow, "amount" | "c
   const sign = value < 0 ? "-" : "+";
   const suffix = row.currency.toLowerCase() === walletCurrency.toLowerCase() ? "" : ` ${row.currency.toUpperCase()}`;
   return `${sign}$${Math.abs(value).toFixed(2)}${suffix}`;
+}
+
+export type WalletTone = "credit" | "debit" | "pending" | "muted";
+
+/** The amount as shown and its colour: a cancelled row is grey with no sign, a pending one amber. */
+export function walletRowDisplay(row: Pick<WalletTransactionRow, "amount" | "currency" | "state">, walletCurrency: string): { amountText: string; tone: WalletTone } {
+  if (row.state === "cancelled") return { amountText: formatWalletAmount(row, walletCurrency).slice(1), tone: "muted" };
+  if (row.state === "pending") return { amountText: formatWalletAmount(row, walletCurrency), tone: "pending" };
+  return { amountText: formatWalletAmount(row, walletCurrency), tone: Number(row.amount) < 0 ? "debit" : "credit" };
 }
 
 /** The debt line, or null when nothing is owed. */

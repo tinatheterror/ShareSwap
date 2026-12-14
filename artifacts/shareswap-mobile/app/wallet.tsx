@@ -1,8 +1,8 @@
 import { Feather } from "@expo/vector-icons";
 import { PageHeader } from "@/components/PageHeader";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
+import { useFocusEffect, useRouter } from "expo-router";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -23,72 +23,21 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/context/AuthContext";
 import { apiGet, apiPost } from "@/lib/api";
-import { fmtDate } from "@/lib/dateUtils";
 import { WalletHistory } from "@/components/WalletHistory";
 
 interface BalanceData {
   balance: { available: number; pending: number; total: number };
   hasConnectedAccount: boolean;
-  payouts: Array<{
-    id: number;
-    requestId: number | null;
-    amount: string;
-    netAmount: string;
-    processingFee: string;
-    status: string;
-    disputeStatus?: string;
-    releasedAt: string | null;
-    paidOutAt: string | null;
-    createdAt: string;
-  }>;
 }
 
 interface ConnectStatus {
   connected: boolean;
   payoutsEnabled: boolean;
   detailsSubmitted: boolean;
+  /** Stripe is waiting on more information from the user. */
+  requirementsDue?: boolean;
   chargesEnabled?: boolean;
   accountId?: string;
-}
-
-function formatDate(dateStr?: string | null) {
-  if (!dateStr) return "";
-  return fmtDate(dateStr, { month: "short", day: "numeric", year: "numeric" });
-}
-
-function getStatusLabel(status: string, disputeStatus?: string) {
-  if (disputeStatus === "captured") return "Damage Compensation";
-  switch (status) {
-    case "released": return "Added to Balance";
-    case "held": return "Pending Handoff";
-    case "pending_payout": return "Payout Processing";
-    case "paid_out": return "Paid to Bank";
-    case "failed": return "Payout Failed - Returned to Balance";
-    case "manual_review": return "Payout Under Review";
-    default: return status;
-  }
-}
-
-function getTxLabel(status: string, disputeStatus?: string) {
-  const isPayout = status === "paid_out" || status === "pending_payout" || status === "failed" || status === "manual_review";
-  if (isPayout) return "Bank Payout";
-  if (disputeStatus === "captured") return "Damage Compensation";
-  if (status === "held") return "Rental Earnings (Held)";
-  return "Rental Earnings";
-}
-
-function StatusIcon({ status, colors }: { status: string; colors: ReturnType<typeof useColors> }) {
-  switch (status) {
-    case "released":
-    case "paid_out":
-      return <Feather name="check-circle" size={16} color="#0BB88C" />;
-    case "held":
-      return <Feather name="clock" size={16} color="#f59e0b" />;
-    case "pending_payout":
-      return <Feather name="arrow-down-circle" size={16} color="#3b82f6" />;
-    default:
-      return <Feather name="alert-circle" size={16} color={colors.mutedForeground} />;
-  }
 }
 
 export default function MyBalanceScreen() {
@@ -119,14 +68,17 @@ export default function MyBalanceScreen() {
     enabled: !!user,
   });
 
+  // Re-check with Stripe each time the screen gains focus, so "Verification in progress" clears once Stripe is done.
+  useFocusEffect(
+    useCallback(() => {
+      if (user) refetchStatus();
+    }, [refetchStatus, user]),
+  );
+
   // Native: refetch connect status when user returns from Stripe Connect browser
   useEffect(() => {
     const sub = AppState.addEventListener("change", (next: AppStateStatus) => {
-      if (
-        appStateRef.current.match(/inactive|background/) &&
-        next === "active" &&
-        hasOpenedStripe.current
-      ) {
+      if (appStateRef.current.match(/inactive|background/) && next === "active") {
         hasOpenedStripe.current = false;
         if (user) {
           refetchStatus();
@@ -143,7 +95,7 @@ export default function MyBalanceScreen() {
     if (Platform.OS !== "web" || typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     if (params.get("connected") === "true") {
-      Alert.alert("Bank account connected!", "Your payout account is set up. Earnings will be sent to your bank.");
+      Alert.alert("Bank account connected", "Your payout account is set up. Earnings will be sent to your bank.");
       window.history.replaceState({}, "", window.location.pathname);
       if (user) refetchStatus();
     } else if (params.get("reconnect") === "true") {
@@ -163,28 +115,28 @@ export default function MyBalanceScreen() {
         Linking.openURL(data.url);
       }
     },
-    onError: (err: any) => Alert.alert("Setup Failed", err.message || "Could not start bank account setup."),
+    onError: (err: any) => Alert.alert("Setup failed", err.message || "Could not start bank account setup."),
   });
 
   const payoutMutation = useMutation({
     mutationFn: (amount: number) => apiPost<{ message: string }>("/api/rental-balance/payout", { amount }),
     onSuccess: (data) => {
-      Alert.alert("Payout Initiated!", data.message ?? "Processing your withdrawal.");
+      Alert.alert("Payout initiated", data.message ?? "Processing your withdrawal.");
       setCashOutOpen(false);
       setPayoutAmount("");
       queryClient.invalidateQueries({ queryKey: ["/api/rental-balance"] });
     },
-    onError: (err: any) => Alert.alert("Payout Failed", err.message || "Failed to process payout."),
+    onError: (err: any) => Alert.alert("Payout failed", err.message || "Failed to process payout."),
   });
 
   function handlePayout() {
     const amount = parseFloat(payoutAmount);
     if (isNaN(amount) || amount < 10) {
-      Alert.alert("Invalid Amount", "Minimum payout is $10.");
+      Alert.alert("Invalid amount", "Minimum payout is $10.");
       return;
     }
     if (amount > available) {
-      Alert.alert("Insufficient Balance", `Maximum available is $${available.toFixed(2)}.`);
+      Alert.alert("Insufficient balance", `Maximum available is $${available.toFixed(2)}.`);
       return;
     }
     payoutMutation.mutate(amount);
@@ -195,6 +147,7 @@ export default function MyBalanceScreen() {
   const isConnected = connectStatus?.connected ?? false;
   const detailsSubmitted = connectStatus?.detailsSubmitted ?? false;
   const payoutsEnabled = connectStatus?.payoutsEnabled ?? false;
+  const requirementsDue = connectStatus?.requirementsDue ?? false;
   const canCashOut = available >= 10 && payoutsEnabled;
 
   const isLoading = balanceLoading || statusLoading;
@@ -234,17 +187,17 @@ export default function MyBalanceScreen() {
                   onPress={() => setCashOutOpen(true)}
                 >
                   <Feather name="arrow-down-circle" size={16} color="#fff" />
-                  <Text style={styles.cashOutBtnText}>Cash Out ${available.toFixed(2)}</Text>
+                  <Text style={styles.cashOutBtnText}>Cash out ${available.toFixed(2)}</Text>
                 </Pressable>
               </>
             )}
           </View>
 
-          {/* Payout Account card */}
+          {/* Payout account card */}
           <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <View style={styles.cardHeader}>
               <Feather name="home" size={15} color={colors.mutedForeground} />
-              <Text style={[styles.cardTitle, { color: colors.foreground }]}>Payout Account</Text>
+              <Text style={[styles.cardTitle, { color: colors.foreground }]}>Payout account</Text>
             </View>
             <Text style={[styles.cardDesc, { color: colors.mutedForeground }]}>
               Your bank account for receiving rental earnings
@@ -268,7 +221,7 @@ export default function MyBalanceScreen() {
                     ? <ActivityIndicator size="small" color="#fff" />
                     : <Feather name="external-link" size={16} color="#fff" />}
                   <Text style={styles.connectBtnText}>
-                    {onboardMutation.isPending ? "Redirecting to Stripe…" : "Connect Bank Account"}
+                    {onboardMutation.isPending ? "Redirecting to Stripe…" : "Connect bank account"}
                   </Text>
                 </Pressable>
                 <Text style={[styles.stripeNote, { color: colors.mutedForeground }]}>
@@ -305,65 +258,22 @@ export default function MyBalanceScreen() {
                     <Text style={styles.alertBlueBody}>Stripe is verifying your account. This usually takes a few minutes.</Text>
                   </View>
                 </View>
-                <Pressable
-                  style={({ pressed }) => [styles.outlineBtn, { borderColor: colors.border, opacity: pressed ? 0.7 : 1 }]}
-                  onPress={() => onboardMutation.mutate()}
-                  disabled={onboardMutation.isPending}
-                >
-                  <Feather name="external-link" size={13} color={colors.foreground} />
-                  <Text style={[styles.outlineBtnText, { color: colors.foreground }]}>Complete Stripe Verification</Text>
-                </Pressable>
+                {requirementsDue && (
+                  <Pressable
+                    style={({ pressed }) => [styles.outlineBtn, { borderColor: colors.border, opacity: pressed ? 0.7 : 1 }]}
+                    onPress={() => onboardMutation.mutate()}
+                    disabled={onboardMutation.isPending}
+                  >
+                    <Feather name="external-link" size={13} color={colors.foreground} />
+                    <Text style={[styles.outlineBtnText, { color: colors.foreground }]}>Finish verification</Text>
+                  </Pressable>
+                )}
               </View>
             )}
           </View>
 
-          {/* Every change to the wallet balance (the ledger), with what is owed from payment disputes */}
+          {/* One history: the wallet ledger plus pending and cancelled earnings, with what is owed from payment disputes */}
           <WalletHistory />
-
-          {/* Transaction History */}
-          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <View style={styles.cardHeader}>
-              <Text style={[styles.cardTitle, { color: colors.foreground }]}>Transaction History</Text>
-            </View>
-            <Text style={[styles.cardDesc, { color: colors.mutedForeground }]}>Your earnings and payouts</Text>
-
-            {balanceData?.payouts && balanceData.payouts.length > 0 ? (
-              <View style={{ gap: 8, marginTop: 12 }}>
-                {balanceData.payouts.map((payout) => {
-                  const isPayout = payout.status === "paid_out" || payout.status === "pending_payout" || payout.status === "failed" || payout.status === "manual_review";
-                  const net = parseFloat(payout.netAmount);
-                  const date = payout.paidOutAt || payout.releasedAt || payout.createdAt;
-                  return (
-                    <View key={payout.id} style={[styles.txRow, { backgroundColor: colors.background }]}>
-                      <StatusIcon status={payout.status} colors={colors} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.txLabel, { color: colors.foreground }]}>
-                          {getTxLabel(payout.status, payout.disputeStatus)}
-                        </Text>
-                        <Text style={[styles.txDate, { color: colors.mutedForeground }]}>{formatDate(date)}</Text>
-                      </View>
-                      <View style={{ alignItems: "flex-end" }}>
-                        <Text style={[styles.txAmount, { color: isPayout ? "#ef4444" : "#0BB88C" }]}>
-                          {isPayout ? "-" : "+"}${net.toFixed(2)}
-                        </Text>
-                        <Text style={[styles.txStatus, { color: colors.mutedForeground }]}>
-                          {getStatusLabel(payout.status, payout.disputeStatus)}
-                        </Text>
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
-            ) : (
-              <View style={styles.emptyTx}>
-                <Feather name="credit-card" size={40} color={colors.border} />
-                <Text style={[styles.emptyTxTitle, { color: colors.foreground }]}>No transactions yet</Text>
-                <Text style={[styles.emptyTxSub, { color: colors.mutedForeground }]}>
-                  Your rental earnings will appear here after handoff.
-                </Text>
-              </View>
-            )}
-          </View>
         </ScrollView>
       )}
 
@@ -375,7 +285,7 @@ export default function MyBalanceScreen() {
               <View style={styles.modalHandle} />
               <View style={styles.modalHeader}>
                 <Feather name="arrow-down-circle" size={20} color="#0BB88C" />
-                <Text style={[styles.modalTitle, { color: colors.foreground }]}>Cash Out to Bank</Text>
+                <Text style={[styles.modalTitle, { color: colors.foreground }]}>Cash out to bank</Text>
               </View>
               <Text style={[styles.modalDesc, { color: colors.mutedForeground }]}>
                 Transfer earnings to your connected bank account
@@ -403,7 +313,7 @@ export default function MyBalanceScreen() {
               <View style={styles.processingNote}>
                 <Feather name="clock" size={14} color="#3b82f6" />
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.processingTitle}>Processing Time</Text>
+                  <Text style={styles.processingTitle}>Processing time</Text>
                   <Text style={styles.processingBody}>Funds arrive in your bank account within 2–5 business days.</Text>
                 </View>
               </View>
@@ -424,7 +334,7 @@ export default function MyBalanceScreen() {
                     ? <ActivityIndicator size="small" color="#fff" />
                     : null}
                   <Text style={styles.sendBtnText}>
-                    {payoutMutation.isPending ? "Processing…" : "Send to Bank"}
+                    {payoutMutation.isPending ? "Processing…" : "Send to bank"}
                   </Text>
                 </Pressable>
               </View>

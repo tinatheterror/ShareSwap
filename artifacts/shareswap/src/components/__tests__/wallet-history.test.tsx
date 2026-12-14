@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WalletHistoryView, formatWalletAmount, type WalletPage } from "../wallet-history";
+import { WalletHistoryView, formatWalletAmount, walletRowDisplay, type WalletPage } from "../wallet-history";
 
 afterEach(cleanup);
 
@@ -46,5 +46,26 @@ describe("WalletHistoryView", () => {
   it("says so when there is no history", () => {
     render(<WalletHistoryView pages={[page({ transactions: [] })]} hasMore={false} loadingMore={false} onLoadMore={() => {}} />);
     expect(screen.getByTestId("wallet-history-empty")).toBeTruthy();
+  });
+
+  it("is one list called History, with cancelled earnings grey and unsigned and a status line under credits", () => {
+    const transactions: WalletPage["transactions"] = [
+      { id: -9, kind: "rental_payout_cancelled", state: "cancelled", statusText: null, label: "Rental cancelled", amount: "15.00", currency: "cad", createdAt: "2026-11-06T12:00:00.000Z" },
+      { id: 7, kind: "rental_payout", state: "completed", statusText: "Added to balance", label: "Damage compensation", amount: "30.00", currency: "cad", createdAt: "2026-11-05T12:00:00.000Z" },
+    ];
+    render(<WalletHistoryView pages={[page({ transactions })]} hasMore={false} loadingMore={false} onLoadMore={() => {}} />);
+    expect(screen.getByText("History")).toBeTruthy();
+    expect(screen.queryByText(/Wallet history|Transaction History/)).toBeNull();
+    const cancelled = screen.getByTestId("wallet-row--9");
+    expect(cancelled.textContent).toContain("Rental cancelled");
+    expect(cancelled.textContent).toContain("$15.00");
+    expect(cancelled.textContent).not.toContain("+");
+    expect(screen.getByTestId("wallet-row-7").textContent).toContain("Added to balance");
+    expect(screen.getByTestId("wallet-row-7").textContent).toContain("Damage compensation");
+  });
+
+  it("walletRowDisplay: cancelled is muted without a sign", () => {
+    expect(walletRowDisplay({ amount: "15.00", currency: "cad", state: "cancelled" }, "cad")).toEqual({ amountText: "$15.00", tone: "muted" });
+    expect(walletRowDisplay({ amount: "-4.00", currency: "cad" }, "cad")).toEqual({ amountText: "-$4.00", tone: "debit" });
   });
 });

@@ -9,6 +9,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 export interface WalletTransactionRow {
   id: number;
   kind: string;
+  /** completed (default), pending handoff, or cancelled (never paid: grey, no sign). */
+  state?: "completed" | "pending" | "cancelled";
+  /** The small line under the amount, e.g. "Added to balance"; null or absent when the label says it all. */
+  statusText?: string | null;
   /** Server-side label: Rental earnings, Claim award, Withdrawal, Chargeback, Currency conversion, ... */
   label: string;
   /** Signed dollars, e.g. "-20.00". */
@@ -34,6 +38,17 @@ export function formatWalletAmount(row: Pick<WalletTransactionRow, "amount" | "c
   return `${sign}$${Math.abs(value).toFixed(2)}${suffix}`;
 }
 
+export type WalletTone = "credit" | "debit" | "pending" | "muted";
+
+/** The amount as shown and its colour: a cancelled row is grey with no sign, a pending one amber. */
+export function walletRowDisplay(row: Pick<WalletTransactionRow, "amount" | "currency" | "state">, walletCurrency: string): { amountText: string; tone: WalletTone } {
+  if (row.state === "cancelled") return { amountText: formatWalletAmount(row, walletCurrency).slice(1), tone: "muted" };
+  if (row.state === "pending") return { amountText: formatWalletAmount(row, walletCurrency), tone: "pending" };
+  return { amountText: formatWalletAmount(row, walletCurrency), tone: Number(row.amount) < 0 ? "debit" : "credit" };
+}
+
+const TONE_CLASS: Record<WalletTone, string> = { credit: "text-[#0BB88C]", debit: "text-red-500", pending: "text-amber-600", muted: "text-gray-400" };
+
 export function WalletHistoryView({ pages, hasMore, loadingMore, onLoadMore }: { pages: WalletPage[]; hasMore: boolean; loadingMore: boolean; onLoadMore: () => void }) {
   const first = pages[0];
   const rows = pages.flatMap(page => page.transactions);
@@ -41,8 +56,8 @@ export function WalletHistoryView({ pages, hasMore, loadingMore, onLoadMore }: {
   return (
     <Card className="mb-4" data-testid="wallet-history">
       <CardHeader className="py-4 pb-2">
-        <CardTitle className="text-base">Wallet history</CardTitle>
-        <CardDescription>Every change to your wallet balance</CardDescription>
+        <CardTitle className="text-base">History</CardTitle>
+        <CardDescription>Your earnings, payouts and every other change to your balance</CardDescription>
       </CardHeader>
       <CardContent className="py-0 pb-4">
         {debt > 0 && (
@@ -52,18 +67,24 @@ export function WalletHistoryView({ pages, hasMore, loadingMore, onLoadMore }: {
           </Alert>
         )}
         {rows.length === 0 ? (
-          <p className="text-center py-6 text-sm text-gray-400" data-testid="wallet-history-empty">Nothing here yet.</p>
+          <p className="text-center py-6 text-sm text-gray-400" data-testid="wallet-history-empty">Your rental earnings will appear here after handoff.</p>
         ) : (
           <ul className="space-y-2">
-            {rows.map(row => (
-              <li key={row.id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg" data-testid={`wallet-row-${row.id}`}>
-                <div>
-                  <p className="text-sm font-medium">{row.label}</p>
-                  <p className="text-xs text-gray-400">{format(new Date(row.createdAt), "MMM d, yyyy")}</p>
-                </div>
-                <p className={`font-semibold ${Number(row.amount) < 0 ? "text-red-500" : "text-[#0BB88C]"}`}>{formatWalletAmount(row, first?.currency ?? "cad")}</p>
-              </li>
-            ))}
+            {rows.map(row => {
+              const { amountText, tone } = walletRowDisplay(row, first?.currency ?? "cad");
+              return (
+                <li key={row.id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg" data-testid={`wallet-row-${row.id}`}>
+                  <div>
+                    <p className={`text-sm font-medium ${tone === "muted" ? "text-gray-400" : ""}`}>{row.label}</p>
+                    <p className="text-xs text-gray-400">{format(new Date(row.createdAt), "MMM d, yyyy")}</p>
+                  </div>
+                  <div className="text-right">
+                    <p className={`font-semibold ${TONE_CLASS[tone]}`}>{amountText}</p>
+                    {row.statusText && <p className="text-xs text-gray-400">{row.statusText}</p>}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
         )}
         {hasMore && (

@@ -5,11 +5,12 @@ import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import { apiGet } from "@/lib/api";
 import { fmtDate } from "@/lib/dateUtils";
-import { formatWalletAmount, walletDebtNotice, type WalletPage } from "@/lib/walletHistory";
+import { walletDebtNotice, walletRowDisplay, type WalletPage } from "@/lib/walletHistory";
 
 const PAGE_SIZE = 20;
+const TONE_COLOR: Record<string, string> = { credit: "#0BB88C", debit: "#ef4444", pending: "#d97706", muted: "#94a3b8" };
 
-/** Every change to the wallet balance (rental earnings, claim awards, withdrawals, chargebacks, conversions), newest first. */
+/** The one history: every change to the balance plus pending and cancelled earnings, newest first. */
 export function WalletHistory() {
   const colors = useColors();
   const { user } = useAuth();
@@ -29,8 +30,8 @@ export function WalletHistory() {
 
   return (
     <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]} testID="wallet-history">
-      <Text style={[styles.title, { color: colors.foreground }]}>Wallet history</Text>
-      <Text style={[styles.desc, { color: colors.mutedForeground }]}>Every change to your wallet balance</Text>
+      <Text style={[styles.title, { color: colors.foreground }]}>History</Text>
+      <Text style={[styles.desc, { color: colors.mutedForeground }]}>Your earnings, payouts and every other change to your balance</Text>
       {debt && (
         <View style={styles.debt} testID="wallet-debt">
           <Text style={styles.debtTitle}>{debt.title}</Text>
@@ -38,18 +39,24 @@ export function WalletHistory() {
         </View>
       )}
       {rows.length === 0 ? (
-        <Text style={[styles.empty, { color: colors.mutedForeground }]}>Nothing here yet.</Text>
+        <Text style={[styles.empty, { color: colors.mutedForeground }]}>Your rental earnings will appear here after handoff.</Text>
       ) : (
         <View style={{ gap: 8, marginTop: 12 }}>
-          {rows.map(row => (
-            <View key={row.id} style={[styles.row, { backgroundColor: colors.background }]}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.label, { color: colors.foreground }]}>{row.label}</Text>
-                <Text style={[styles.date, { color: colors.mutedForeground }]}>{fmtDate(row.createdAt, { month: "short", day: "numeric", year: "numeric" })}</Text>
+          {rows.map(row => {
+            const { amountText, tone } = walletRowDisplay(row, currency);
+            return (
+              <View key={row.id} style={[styles.row, { backgroundColor: colors.background }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.label, { color: tone === "muted" ? colors.mutedForeground : colors.foreground }]}>{row.label}</Text>
+                  <Text style={[styles.date, { color: colors.mutedForeground }]}>{fmtDate(row.createdAt, { month: "short", day: "numeric", year: "numeric" })}</Text>
+                </View>
+                <View style={{ alignItems: "flex-end" }}>
+                  <Text style={[styles.amount, { color: TONE_COLOR[tone] ?? colors.mutedForeground }]}>{amountText}</Text>
+                  {row.statusText ? <Text style={[styles.date, { color: colors.mutedForeground }]}>{row.statusText}</Text> : null}
+                </View>
               </View>
-              <Text style={[styles.amount, { color: Number(row.amount) < 0 ? "#ef4444" : "#0BB88C" }]}>{formatWalletAmount(row, currency)}</Text>
-            </View>
-          ))}
+            );
+          })}
         </View>
       )}
       {query.hasNextPage && (

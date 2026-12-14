@@ -891,6 +891,7 @@ import { stripeErrorDetails } from "../stripe-period";
 import { subscribeWithSavedCard, confirmSubscriptionPayment, previewPlanChange, syncSubscriptionWithStripe, keepCurrentPlan, dbUpgradeStore } from "../subscription-upgrade";
 import { reconcileMember } from "../member-reconcile.js";
 import { stripeBlockedByStore } from "../member-entitlements.js";
+import { connectRequirementsDue } from "../connect-status";
 import { connectLinkUrls, connectReturnHandler, connectRefreshHandler, CONNECT_RETURN_PATH, CONNECT_REFRESH_PATH } from "../stripe-connect-return";
 import { subscriptionReturnHandler, stripeReturnUrl, confirmCheckoutSession, dbConfirmStore } from "../subscription-return";
 
@@ -8595,7 +8596,7 @@ Respond with ONLY the category name, nothing else.`
         .from(users).where(eq(users.id, req.user.id)).limit(1);
 
       if (!user?.stripeConnectedAccountId) {
-        return res.json({ connected: false, payoutsEnabled: false, detailsSubmitted: false });
+        return res.json({ connected: false, payoutsEnabled: false, detailsSubmitted: false, requirementsDue: false });
       }
 
       try {
@@ -8605,12 +8606,14 @@ Respond with ONLY the category name, nothing else.`
           payoutsEnabled: account.payouts_enabled,
           chargesEnabled: account.charges_enabled,
           detailsSubmitted: account.details_submitted,
+          // True only when Stripe is waiting on more information from the user (the app then offers "Finish verification").
+          requirementsDue: connectRequirementsDue(account),
           accountId: account.id,
         });
       } catch (stripeErr: any) {
         if (stripeErr?.code === 'resource_missing') {
           await db.update(users).set({ stripeConnectedAccountId: null }).where(eq(users.id, req.user.id));
-          return res.json({ connected: false, payoutsEnabled: false, detailsSubmitted: false });
+          return res.json({ connected: false, payoutsEnabled: false, detailsSubmitted: false, requirementsDue: false });
         }
         throw stripeErr;
       }

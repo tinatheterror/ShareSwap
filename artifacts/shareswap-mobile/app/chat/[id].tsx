@@ -51,6 +51,7 @@ import {
   claimOpenedOwnerLine, claimResolvedOwnerLine, depositReleasedStamp, CLAIM_REVIEW_TOP, claimReviewChargedLabel,
   formatMoney, depositPhaseDescription, returnStampForViewer, returnReviewSettled, showReturnDeadline, payDepositButton, OWNER_CODE_WAITING_FOR_HOLD,
 } from "@/lib/depositCopy";
+import { ownerWaitingForRenterToPay, renterFirstName } from "@/lib/ownerWaiting";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Message {
@@ -1290,7 +1291,9 @@ export default function ChatScreen() {
             {isOwner && status === "ACCEPTED" && takesInAppDeposit && (
               <View style={[card.infoBanner, { backgroundColor: colors.muted, borderColor: colors.border }]}>
                 <Text style={[card.infoBannerText, { color: colors.mutedForeground }]}>
-                  {(request as any).depositOpensAt ? OWNER_CODE_WAITING_FOR_HOLD : "Waiting for the borrower to pay their deposit."}
+                  {request.requestType === "RENT"
+                    ? ownerWaitingForRenterToPay(renterFirstName(partner?.displayName, partner?.username))
+                    : (request as any).depositOpensAt ? OWNER_CODE_WAITING_FOR_HOLD : "Waiting for the borrower to pay their deposit."}
                 </Text>
               </View>
             )}

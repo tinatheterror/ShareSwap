@@ -103,6 +103,13 @@ describe("RentalDepositModal: the processing fee is on what is actually charged"
 });
 
 describe("RentalDepositModal: the breakdown order", () => {
+  it("has no \"Maximum charge if not returned\" line (the mobile rental sheet has none either)", async () => {
+    renderModal();
+    await screen.findByTestId("form-rental-charge-confirm");
+    expect(screen.queryByTestId("text-max-charge")).toBeNull();
+    expect(document.body.textContent).not.toContain("Maximum charge if not returned");
+  });
+
   it("runs rental, security deposit, processing fee, total, then the one charged-now line", async () => {
     const fee = processingFeeFor(TEST_BANDS, RENTAL + DEPOSIT) as number;
     renderModal();

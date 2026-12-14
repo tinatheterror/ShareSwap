@@ -483,12 +483,6 @@ export function RentalDepositModal({
           </DialogDescription>
         </DialogHeader>
 
-        {itemValue > 0 && (
-          <p className="text-xs text-gray-600 text-center" data-testid="text-max-charge">
-            Maximum charge if not returned: <span className="font-semibold">{formatMoney(itemValue)}</span>
-          </p>
-        )}
-
         <div className="py-2">
           {consent && authenticationClientSecret ? (
             <div data-testid="screen-card-verification">

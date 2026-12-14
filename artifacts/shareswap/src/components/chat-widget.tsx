@@ -1,6 +1,7 @@
 import { ACCEPT_BLOCKED_MESSAGE, AcceptBlockedNote, ITEM_HAS_ACCEPTED_REQUEST_CODE, isAcceptBlocked } from "@/components/accept-blocked";
 import { holdsEnabled } from "@/lib/holds-flag";
 import { acceptedPayButton } from "@/lib/accepted-pay-button";
+import { OwnerWaitingToPay } from "@/components/owner-waiting-to-pay";
 import React, { useState, useEffect, useRef } from "react";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
@@ -2570,6 +2571,10 @@ export function ChatWidget() {
 
                 // --- OWNER CTAs ---
                 if (isOwner) {
+                  if (pr.status === "ACCEPTED" && pr.requestType === "RENT") {
+                    return <OwnerWaitingToPay request={pr} viewerId={user?.id} />;
+                  }
+
                   if (pr.status === "ACCEPTED" && pr.requestType === "GIFT") {
                     return (
                       <div className="px-3 py-2 border-t border-indigo-100 bg-indigo-50">

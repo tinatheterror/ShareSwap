@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Navbar } from "@/components/shared/navbar";
 import { WalletHistory } from "@/components/wallet-history";
+import { payoutAccountState } from "@/lib/connect-status";
 
 interface BalanceData {
   balance: { available: number; pending: number; total: number };
@@ -28,6 +29,8 @@ interface ConnectStatus {
   detailsSubmitted: boolean;
   /** Stripe is waiting on more information from the user. */
   requirementsDue?: boolean;
+  /** Stripe has something in review. */
+  pendingVerification?: boolean;
   chargesEnabled?: boolean;
   accountId?: string;
 }
@@ -122,7 +125,7 @@ export default function MyBalancePage() {
   const payoutsEnabled = connectStatus?.payoutsEnabled ?? false;
   const isConnected = connectStatus?.connected ?? false;
   const detailsSubmitted = connectStatus?.detailsSubmitted ?? false;
-  const requirementsDue = connectStatus?.requirementsDue ?? false;
+  const accountState = connectStatus ? payoutAccountState(connectStatus) : "not_connected";
   const canCashOut = available >= 10 && payoutsEnabled;
 
   if (isLoading || isStatusLoading) {
@@ -245,7 +248,7 @@ export default function MyBalancePage() {
               <Building2 className="h-4 w-4 text-gray-500" />
               Payout account
             </CardTitle>
-            <CardDescription>Your bank account for receiving rental earnings</CardDescription>
+            <CardDescription>Where your earnings are paid out</CardDescription>
           </CardHeader>
           <CardContent className="py-2 pb-4">
             {!isConnected || !detailsSubmitted ? (
@@ -329,7 +332,26 @@ export default function MyBalancePage() {
                   Update bank details
                 </Button>
               </div>
-            ) : (
+            ) : accountState === "needs_info" ? (
+              <div className="space-y-3">
+                <div className="flex items-center gap-3 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+                  <AlertCircle className="h-5 w-5 text-amber-500 shrink-0" />
+                  <div>
+                    <p className="text-sm font-medium text-amber-800">Stripe needs more information</p>
+                    <p className="text-xs text-amber-700">Finish verification so payouts can be turned on.</p>
+                  </div>
+                </div>
+                <Button
+                  variant="outline"
+                  className="w-full text-sm"
+                  onClick={() => onboardMutation.mutate()}
+                  disabled={onboardMutation.isPending}
+                >
+                  <ExternalLink className="h-4 w-4 mr-2" />
+                  Finish verification
+                </Button>
+              </div>
+            ) : accountState === "in_progress" ? (
               <div className="space-y-3">
                 <div className="flex items-center gap-3 p-3 bg-blue-50 border border-blue-200 rounded-lg">
                   <CircleDot className="h-5 w-5 text-blue-500 shrink-0" />
@@ -338,19 +360,8 @@ export default function MyBalancePage() {
                     <p className="text-xs text-blue-700">Stripe is verifying your account. This usually takes a few minutes.</p>
                   </div>
                 </div>
-                {requirementsDue && (
-                  <Button
-                    variant="outline"
-                    className="w-full text-sm"
-                    onClick={() => onboardMutation.mutate()}
-                    disabled={onboardMutation.isPending}
-                  >
-                    {onboardMutation.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <ExternalLink className="h-4 w-4 mr-2" />}
-                    Finish verification
-                  </Button>
-                )}
               </div>
-            )}
+            ) : null}
           </CardContent>
         </Card>
 

@@ -24,6 +24,7 @@ import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/context/AuthContext";
 import { apiGet, apiPost } from "@/lib/api";
 import { WalletHistory } from "@/components/WalletHistory";
+import { payoutAccountState } from "@/lib/connectStatus";
 
 interface BalanceData {
   balance: { available: number; pending: number; total: number };
@@ -36,6 +37,8 @@ interface ConnectStatus {
   detailsSubmitted: boolean;
   /** Stripe is waiting on more information from the user. */
   requirementsDue?: boolean;
+  /** Stripe has something in review. */
+  pendingVerification?: boolean;
   chargesEnabled?: boolean;
   accountId?: string;
 }
@@ -147,7 +150,7 @@ export default function MyBalanceScreen() {
   const isConnected = connectStatus?.connected ?? false;
   const detailsSubmitted = connectStatus?.detailsSubmitted ?? false;
   const payoutsEnabled = connectStatus?.payoutsEnabled ?? false;
-  const requirementsDue = connectStatus?.requirementsDue ?? false;
+  const accountState = connectStatus ? payoutAccountState(connectStatus) : "not_connected";
   const canCashOut = available >= 10 && payoutsEnabled;
 
   const isLoading = balanceLoading || statusLoading;
@@ -200,7 +203,7 @@ export default function MyBalanceScreen() {
               <Text style={[styles.cardTitle, { color: colors.foreground }]}>Payout account</Text>
             </View>
             <Text style={[styles.cardDesc, { color: colors.mutedForeground }]}>
-              Your bank account for receiving rental earnings
+              Where your earnings are paid out
             </Text>
 
             {!isConnected || !detailsSubmitted ? (
@@ -249,7 +252,25 @@ export default function MyBalanceScreen() {
                   <Text style={[styles.outlineBtnText, { color: colors.foreground }]}>Update bank details</Text>
                 </Pressable>
               </View>
-            ) : (
+            ) : accountState === "needs_info" ? (
+              <View style={{ gap: 12, marginTop: 12 }}>
+                <View style={styles.alertAmber}>
+                  <Feather name="alert-circle" size={18} color="#d97706" style={{ flexShrink: 0 }} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.alertAmberTitle}>Stripe needs more information</Text>
+                    <Text style={styles.alertAmberBody}>Finish verification so payouts can be turned on.</Text>
+                  </View>
+                </View>
+                <Pressable
+                  style={({ pressed }) => [styles.outlineBtn, { borderColor: colors.border, opacity: pressed || onboardMutation.isPending ? 0.7 : 1 }]}
+                  onPress={() => onboardMutation.mutate()}
+                  disabled={onboardMutation.isPending}
+                >
+                  <Feather name="external-link" size={13} color={colors.foreground} />
+                  <Text style={[styles.outlineBtnText, { color: colors.foreground }]}>Finish verification</Text>
+                </Pressable>
+              </View>
+            ) : accountState === "in_progress" ? (
               <View style={{ gap: 12, marginTop: 12 }}>
                 <View style={styles.alertBlue}>
                   <Feather name="loader" size={18} color="#3b82f6" style={{ flexShrink: 0 }} />
@@ -258,18 +279,8 @@ export default function MyBalanceScreen() {
                     <Text style={styles.alertBlueBody}>Stripe is verifying your account. This usually takes a few minutes.</Text>
                   </View>
                 </View>
-                {requirementsDue && (
-                  <Pressable
-                    style={({ pressed }) => [styles.outlineBtn, { borderColor: colors.border, opacity: pressed ? 0.7 : 1 }]}
-                    onPress={() => onboardMutation.mutate()}
-                    disabled={onboardMutation.isPending}
-                  >
-                    <Feather name="external-link" size={13} color={colors.foreground} />
-                    <Text style={[styles.outlineBtnText, { color: colors.foreground }]}>Finish verification</Text>
-                  </Pressable>
-                )}
               </View>
-            )}
+            ) : null}
           </View>
 
           {/* One history: the wallet ledger plus pending and cancelled earnings, with what is owed from payment disputes */}

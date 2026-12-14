@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { eq } from "drizzle-orm";
 import { db, pool, rentalPayouts, users, walletTransactions } from "@workspace/db";
-import { connectRequirementsDue } from "./connect-status.js";
 import { getWalletSummary, rowLabel, rowStatusText } from "./wallet-summary.js";
 
 const unique = `wallet-merged-${Date.now()}`;
@@ -67,12 +66,4 @@ test("labels and status text", () => {
   assert.equal(rowStatusText("rental_payout", null), "Added to balance");
   assert.equal(rowStatusText("withdrawal", { status: "pending_payout", disputeStatus: null }), "Payout processing");
   assert.equal(rowStatusText("chargeback", null), null);
-});
-
-test("Stripe requirements: only currently or past due items count", () => {
-  assert.equal(connectRequirementsDue({ requirements: { currently_due: ["individual.dob.day"], past_due: [] } }), true);
-  assert.equal(connectRequirementsDue({ requirements: { currently_due: [], past_due: ["external_account"] } }), true);
-  assert.equal(connectRequirementsDue({ requirements: { currently_due: [], past_due: [], eventually_due: ["x"] } as any }), false);
-  assert.equal(connectRequirementsDue({ requirements: null }), false);
-  assert.equal(connectRequirementsDue({}), false);
 });

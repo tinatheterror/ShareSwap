@@ -8,7 +8,8 @@ import { stripeOutcomeIsIndeterminate } from "./stripe-outcome";
 import { toCents } from "./wallet-ledger";
 
 /**
- * Rental extensions are paid; borrow extensions stay free.
+ * Rental extensions are paid; borrow extensions stay free. A rental can only be extended before its return deadline; a borrow can be
+ * extended before or after the due time (after it, the new date counts from now).
  *
  * - Price: the item's daily rate (its weekly rate / 7, no multi-day discount) x the extra days, plus the usual processing fee on that
  *   amount (processingFeeFor, the same formula as every other charge). The renter is charged only when the owner accepts.
@@ -288,6 +289,11 @@ export async function respondToExtension(args: { requestId: number; userId: numb
       const [alreadyAccepted] = await tx.select({ id: extensionRequests.id }).from(extensionRequests)
         .where(and(eq(extensionRequests.requestId, args.requestId), eq(extensionRequests.status, "accepted"))).limit(1);
       if (alreadyAccepted) return { done: { ok: false, status: 400, error: "An extension has already been used for this transaction.", deliveries: [] } };
+      // A rental extension must be answered before the return deadline it was asked before (the expiry job declines it at the deadline;
+      // this closes the gap until that job runs): a paid extension can never move a rental that is already due.
+      if (request.requestType === "RENT" && pending.previousEndDate && now.getTime() >= pending.previousEndDate.getTime()) {
+        return { done: { ok: false, status: 400, error: "The return deadline has passed, so this rental extension can no longer be accepted.", deliveries: [] } };
+      }
       if (!(request.requestType === "RENT" && isPaidExtension(pending))) {
         const deliveries = await applyAcceptedTx(tx, pending, request, args.userId, now, null);
         return { done: { ok: true, status: 200, body: { success: true, status: "accepted" }, deliveries } };
@@ -348,7 +354,7 @@ export const LATE_EXTENSION_ANSWER_MS = 24 * 3_600_000;
 /**
  * Declines the extension requests nobody answered (or whose payment never went through):
  * - one asked before the return deadline, when that deadline passes;
- * - one asked after the deadline, 24 hours after it was sent (an unpaid, accepted one: 24 hours after the payment failed).
+ * - one asked after the deadline (only a borrow can be: a rental cannot be extended once due), 24 hours after it was sent.
  * Nobody is charged for a declined request.
  */
 export async function autoDeclineExpiredExtensions(now: Date = new Date()): Promise<{ declined: number; deliveries: ExtensionDelivery[] }> {

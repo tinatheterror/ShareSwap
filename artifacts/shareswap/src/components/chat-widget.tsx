@@ -2120,7 +2120,9 @@ export function ChatWidget() {
                           />
                         )}
                         {partnerRequest.requesterId === user?.id && partnerRequest.status === "IN_PROGRESS" && !pendingExtByRequestId[partnerRequest.id] && !acceptedExtByRequestId[partnerRequest.id]
-                          && ["ACTIVE", "RETURN_DUE", "OVERDUE_GRACE", "OVERDUE", "SERIOUSLY_OVERDUE"].includes((partnerRequest as any).overdueStage ?? "ACTIVE") && (
+                          && ["ACTIVE", "RETURN_DUE", "OVERDUE_GRACE", "OVERDUE", "SERIOUSLY_OVERDUE"].includes((partnerRequest as any).overdueStage ?? "ACTIVE")
+                          // A rental can only be extended before its return deadline; a borrow can be extended before or after.
+                          && !(partnerRequest.requestType === "RENT" && !!partnerRequest.endDate && new Date(partnerRequest.endDate).getTime() <= Date.now()) && (
                           <Button size="sm" variant="ghost" className="mt-2 text-muted-foreground" data-testid="button-need-more-time" onClick={() => setExtensionDialogFor(partnerRequest)}>
                             Need more time?
                           </Button>

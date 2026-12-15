@@ -30,7 +30,7 @@ export function ExtensionDialog({ open, onClose, requestId, requestType, current
   });
   const quotes = paid && data?.paid ? data.quotes : null;
   const quote = days && quotes ? quotes.find((q) => q.days === days) ?? null : null;
-  const newEnd = days && currentEndDate ? new Date(new Date(currentEndDate).getTime() + days * 86_400_000) : null;
+  const newEnd = days && currentEndDate ? new Date(Math.max(new Date(currentEndDate).getTime(), Date.now()) + days * 86_400_000) : null;
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="max-w-sm">

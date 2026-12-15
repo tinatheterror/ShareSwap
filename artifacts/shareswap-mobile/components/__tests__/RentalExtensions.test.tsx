@@ -8,6 +8,8 @@ const mockReturnSheet = jest.fn((_props: object) => null);
 const mockMutate = jest.fn();
 let mockUserId = 1;
 let mockStage = "ACTIVE";
+let mockType = "RENT";
+let mockEnd = "2099-01-01";
 let mockExtension: Record<string, unknown> | null = null;
 let mockActive: Record<string, unknown>[] = [];
 const mockQueryEnabled: Record<string, unknown> = {};
@@ -55,8 +57,8 @@ jest.mock("@tanstack/react-query", () => ({
       requestStatus: "IN_PROGRESS",
     }], isLoading: false };
     if (key === "/api/requests") return { data: [{
-      id: 42, requestType: "RENT", status: "IN_PROGRESS", requesterId: 2,
-      startDate: "2026-08-01", endDate: "2026-08-08", depositMethod: "in_app",
+      id: 42, requestType: mockType, status: "IN_PROGRESS", requesterId: 2,
+      startDate: "2026-08-01", endDate: mockEnd, depositMethod: "in_app",
       deliveryMethod: "in_person", negotiationStatus: "terms_accepted",
       counterProposedBy: null, counterStartDate: null, counterEndDate: null,
       counterDepositMethod: null, counterRound: 0, swapOfferedItemIds: null,
@@ -139,6 +141,8 @@ beforeEach(() => {
   mockMutate.mockClear();
   mockUserId = 1;
   mockStage = "ACTIVE";
+  mockType = "RENT";
+  mockEnd = "2099-01-01";
   mockExtension = pending;
   mockActive = [pending];
 });
@@ -199,26 +203,47 @@ test("the owner is told 'Payment failed, return date unchanged.'", () => {
   expect(texts(tree)).toContain("Payment failed, return date unchanged.");
 });
 
-test("one 'Need more time?' button, before and after the due time; the separate 'Request eligible extension' is gone", () => {
+const needMoreTime = (tree: renderer.ReactTestRenderer) => texts(tree).filter((t) => t === "Need more time?").length;
+const render = () => { let tree!: renderer.ReactTestRenderer; act(() => { tree = renderer.create(<ChatScreen />); }); return tree; };
+
+test("a rental shows 'Need more time?' only before the return deadline; once due or overdue it is hidden, and the old 'Request eligible extension' is gone", () => {
   mockUserId = 2;
   mockExtension = null;
   mockActive = [];
+  expect(needMoreTime(render())).toBe(1);
+  mockEnd = "2026-08-08"; // the deadline has passed
   for (const stage of ["ACTIVE", "RETURN_DUE", "OVERDUE_GRACE", "OVERDUE", "SERIOUSLY_OVERDUE"]) {
     mockStage = stage;
-    let tree!: renderer.ReactTestRenderer;
-    act(() => { tree = renderer.create(<ChatScreen />); });
-    expect(tree.root.findAllByProps({ testID: "need-more-time" }).filter((n) => typeof n.type !== "string" || true).length).toBeGreaterThan(0);
+    const tree = render();
+    expect(needMoreTime(tree)).toBe(0);
+    expect(tree.root.findAllByProps({ testID: "need-more-time" })).toHaveLength(0);
     expect(tree.root.findAllByProps({ testID: "overdue-extension" })).toHaveLength(0);
     expect(texts(tree)).not.toContain("Request eligible extension");
-    expect(texts(tree).filter((t) => t === "Need more time?")).toHaveLength(1);
   }
 });
 
-test("after the due time, a pending request shows 'Extension pending owner approval' instead of the button", () => {
+test("a borrow keeps one 'Need more time?' button before and after the due time", () => {
   mockUserId = 2;
+  mockType = "BORROW";
+  mockExtension = null;
+  mockActive = [];
+  expect(needMoreTime(render())).toBe(1);
+  mockEnd = "2026-08-08";
+  for (const stage of ["RETURN_DUE", "OVERDUE_GRACE", "OVERDUE", "SERIOUSLY_OVERDUE"]) {
+    mockStage = stage;
+    const tree = render();
+    expect(needMoreTime(tree)).toBe(1);
+    expect(tree.root.findAllByProps({ testID: "overdue-extension" })).toHaveLength(0);
+    expect(texts(tree)).not.toContain("Request eligible extension");
+  }
+});
+
+test("after the due time, a pending borrow request shows 'Extension pending owner approval' instead of the button", () => {
+  mockUserId = 2;
+  mockType = "BORROW";
   mockStage = "OVERDUE";
-  let tree!: renderer.ReactTestRenderer;
-  act(() => { tree = renderer.create(<ChatScreen />); });
-  expect(tree.root.findAllByProps({ testID: "need-more-time" })).toHaveLength(0);
+  mockEnd = "2026-08-08";
+  const tree = render();
+  expect(needMoreTime(tree)).toBe(0);
   expect(texts(tree)).toContain("Extension pending owner approval");
 });

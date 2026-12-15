@@ -47,7 +47,8 @@ export default function ExtensionSheet({
   const newEndDate =
     days && currentEndDate
       ? new Date(
-          new Date(currentEndDate).getTime() + days * 86_400_000
+          // After the due time (a borrow can still be extended) the new date counts from now.
+          Math.max(new Date(currentEndDate).getTime(), Date.now()) + days * 86_400_000
         ).toISOString()
       : null;
 

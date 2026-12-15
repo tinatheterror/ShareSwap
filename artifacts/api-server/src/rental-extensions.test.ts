@@ -349,28 +349,53 @@ test("the extension earnings are released on the same hold as the rental, each o
   assert.equal(Number(o.b), 90);
 });
 
-test("the overdue 'one more day' request on a rental is charged the same way (daily rate + fee, on accept); on a borrow it stays free", async () => {
+test("a rental can only be extended before its return deadline: a late request is rejected and nothing is stored or charged", async () => {
   charges.length = 0;
-  const late = { overdueStage: "OVERDUE" as const };
-  const rent = await rentalInProgress({ end: "2026-10-01T19:00:00.000Z", request: late });
-  await ask(rent.id, 1);
-  const [row] = await exts(rent.id);
-  assert.equal(Number(row.rentalAmount), 10);
-  assert.equal(Number(row.processingFee), total(1).processingFee);
-  assert.equal(charges.length, 0, "asking charges nothing");
-  assert.equal((await owner.post(`/api/requests/${rent.id}/extension/respond`, { action: "accept" })).status, 200);
-  assert.equal(charges.length, 1);
-  assert.equal(charges[0].params.amount, Math.round(total(1).total * 100));
-  assert.equal((await payouts(rent.id))[0].kind, "extension");
-  assert.equal((await autoDeclineExpiredExtensions(CLOCK)).deliveries.filter((d) => d.notification?.requestId === rent.id).length, 0);
-
-  const borrow = await rentalInProgress({ type: "BORROW", end: "2026-10-01T19:00:00.000Z", request: late });
-  await ask(borrow.id, 1);
-  assert.equal((await owner.post(`/api/requests/${borrow.id}/extension/respond`, { action: "accept" })).status, 200);
-  assert.equal(charges.length, 1, "no second charge");
+  const rent = await rentalInProgress({ end: "2026-10-01T19:00:00.000Z", request: { overdueStage: "OVERDUE" } });
+  const res = await renter.post(`/api/requests/${rent.id}/extension`, { days: 1 });
+  assert.equal(res.status, 400);
+  assert.equal(((await res.json()) as { error: string }).error, "A rental can only be extended before its return deadline.");
+  assert.equal((await exts(rent.id)).length, 0);
+  assert.equal(charges.length, 0);
+  // Exactly at the deadline counts as due.
+  const atDeadline = await rentalInProgress({ end: CLOCK.toISOString() });
+  assert.equal((await renter.post(`/api/requests/${atDeadline.id}/extension`, { days: 1 })).status, 400);
 });
 
-test("a request sent after the return deadline is declined when the owner has not answered within 24 hours", async () => {
+test("a rental extension asked for in time but accepted after the deadline is not accepted (and so not charged)", async () => {
+  charges.length = 0;
+  const rent = await rentalInProgress({ end: "2026-10-04T19:00:00.000Z" });
+  const [row] = await db.insert(extensionRequests).values({
+    requestId: rent.id, borrowerId: renterId, ownerId, requestedEndDate: new Date("2026-10-05T19:00:00.000Z"), previousEndDate: new Date("2026-10-02T19:00:00.000Z"),
+    status: "pending", message: "+1d", rentalAmount: "10.00", processingFee: "0.60", createdAt: new Date("2026-10-01T19:00:00.000Z"),
+  }).returning();
+  const res = await owner.post(`/api/requests/${rent.id}/extension/respond`, { action: "accept" });
+  assert.equal(res.status, 400);
+  assert.equal(charges.length, 0);
+  assert.equal((await load(rent.id)).endDate!.toISOString(), "2026-10-04T19:00:00.000Z");
+  assert.equal((await db.select().from(extensionRequests).where(eq(extensionRequests.id, row.id)))[0].status, "pending");
+});
+
+test("a borrow can be extended after the due time: free, and the new date is now + the chosen days (never in the past)", async () => {
+  charges.length = 0;
+  const borrow = await rentalInProgress({ type: "BORROW", end: "2026-09-28T19:00:00.000Z", request: { overdueStage: "OVERDUE" } });
+  await ask(borrow.id, 2);
+  const [row] = await exts(borrow.id);
+  assert.equal(row.requestedEndDate.toISOString(), "2026-10-05T19:00:00.000Z"); // CLOCK (Oct 3, 19:00) + 2 days, not Sep 28 + 2
+  assert.equal(row.rentalAmount, null);
+  assert.equal((await owner.post(`/api/requests/${borrow.id}/extension/respond`, { action: "accept" })).status, 200);
+  assert.equal(charges.length, 0);
+  assert.equal((await payouts(borrow.id)).length, 0);
+  const after = await load(borrow.id);
+  assert.equal(after.endDate!.toISOString(), "2026-10-05T19:00:00.000Z");
+  assert.ok(after.endDate!.getTime() > CLOCK.getTime());
+  // Before the due time it still counts from the due date.
+  const early = await rentalInProgress({ type: "BORROW", end: "2026-10-05T19:00:00.000Z" });
+  await ask(early.id, 1);
+  assert.equal((await exts(early.id))[0].requestedEndDate.toISOString(), "2026-10-06T19:00:00.000Z");
+});
+
+test("a (borrow) request sent after the return deadline is declined when the owner has not answered within 24 hours", async () => {
   const mk = async (createdAt: string, extra: Partial<typeof extensionRequests.$inferInsert> = {}) => {
     const rent = await rentalInProgress({ end: "2026-10-01T19:00:00.000Z", request: { overdueStage: "OVERDUE" } });
     const [row] = await db.insert(extensionRequests).values({

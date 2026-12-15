@@ -461,7 +461,9 @@ export default function ChatScreen() {
   const hasAcceptedExtension = !!(
     reqId && activeExtensions?.some((e) => e.requestId === reqId && e.status === "accepted")
   );
-  const allowsPreDueExtension = lifecycle?.lifecycle.stage === "ACTIVE";
+  // A rental can only be extended before its return deadline (rental extensions are paid); a borrow can be extended before or after.
+  const rentalPastDue = request?.requestType === "RENT" && !!request.endDate && new Date(request.endDate).getTime() <= Date.now();
+  const allowsPreDueExtension = lifecycle?.lifecycle.stage === "ACTIVE" && !rentalPastDue;
 
   // Buzz when the OTHER side accepts the request or confirms the hand-off (our own taps buzz in their handlers).
   useRequestChangeHaptics(reqId ?? null, request);
@@ -834,8 +836,8 @@ export default function ChatScreen() {
     const depositIsRefundable = depositInfo?.mode === "refundable_charge";
     const lifecycleCopy: Record<string, { title: string; borrower: string; owner: string; color: string; bg: string }> = {
       RETURN_DUE: { title: "Return due", borrower: "Your item is due back now. Please arrange the return.", owner: "The item is due back. Contact the borrower to arrange return.", color: "#b45309", bg: "#fffbeb" },
-      OVERDUE_GRACE: { title: "Overdue grace", borrower: "Please arrange return, or tap “Need more time?”.", owner: "The item has not yet been returned. Contact the borrower to arrange return, or open a non-return claim.", color: "#b45309", bg: "#fffbeb" },
-      OVERDUE: { title: "Overdue", borrower: "Please arrange return. You can tap “Need more time?”.", owner: "The item remains overdue. Request return or arrange a handoff.", color: "#c2410c", bg: "#fff7ed" },
+      OVERDUE_GRACE: { title: "Overdue grace", borrower: "Please arrange the return.", owner: "The item has not yet been returned. Contact the borrower to arrange return, or open a non-return claim.", color: "#b45309", bg: "#fffbeb" },
+      OVERDUE: { title: "Overdue", borrower: "Please arrange the return.", owner: "The item remains overdue. Request return or arrange a handoff.", color: "#c2410c", bg: "#fff7ed" },
       SERIOUSLY_OVERDUE: { title: "Final return warning", borrower: "Return the item now. The owner may open a non-return claim if it is not returned.", owner: "The item is seriously overdue. You may report an issue for review.", color: "#b91c1c", bg: "#fef2f2" },
       NON_RETURN_REVIEW: { title: "Not returned", borrower: depositPhase === "charged" || depositPhase === "resolved" ? "Return the item or respond to the claim. Your deposit was charged because a claim was opened." : "You have not been charged. Return the item or respond if a claim is opened.", owner: "The return is under review. You may report an issue / open a claim.", color: "#b91c1c", bg: "#fef2f2" },
       RETURNED_PENDING_REVIEW: { title: "Returned — pending review", borrower: "The return is awaiting owner review. Lateness alone never charges your deposit.", owner: "Review the returned item. Report an issue if there is damage or loss.", color: "#0369a1", bg: "#eff6ff" },
@@ -1159,7 +1161,7 @@ export default function ChatScreen() {
                     <Feather name="rotate-ccw" size={12} color="#fff" /><Text style={[card.btnLabel, card.btnLabelCompact, { color: "#fff" }]}>Confirm / request return</Text>
                   </Pressable>
                 )}
-                {isBorrower && ["RETURN_DUE", "OVERDUE_GRACE", "OVERDUE", "SERIOUSLY_OVERDUE"].includes(overdueStage) && !hasPendingExtension && !hasAcceptedExtension && (
+                {isBorrower && request.requestType !== "RENT" && ["RETURN_DUE", "OVERDUE_GRACE", "OVERDUE", "SERIOUSLY_OVERDUE"].includes(overdueStage) && !hasPendingExtension && !hasAcceptedExtension && (
                   <Pressable
                     testID="need-more-time"
                     style={{ alignItems: "center", paddingVertical: 2 }}
@@ -1169,7 +1171,7 @@ export default function ChatScreen() {
                     <Text style={{ color: colors.mutedForeground, fontSize: 12, fontFamily: "Inter_700Bold" }}>Need more time?</Text>
                   </Pressable>
                 )}
-                {isBorrower && hasPendingExtension && (
+                {isBorrower && request.requestType !== "RENT" && hasPendingExtension && (
                   <Text style={[{ fontSize: 12, fontFamily: "Inter_400Regular", textAlign: "center" as const }, { color: "#92400e" }]}>
                     Extension pending owner approval
                   </Text>

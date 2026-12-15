@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { format } from "date-fns";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -59,5 +60,17 @@ describe("ExtensionDialog", () => {
     expect(mocks.apiRequest).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("button-request-extension"));
     expect(onRequest).toHaveBeenCalledWith(3);
+  });
+
+  it("a late borrow extension previews now + the chosen days, not a date in the past", async () => {
+    mocks.apiRequest.mockResolvedValue({ json: async () => quotes });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ExtensionDialog open onClose={() => {}} requestId={7} requestType="BORROW" currentEndDate="2020-01-01T00:00:00.000Z" itemName="Tent" isPending={false} onRequest={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByTestId("extension-days-2"));
+    expect(screen.getByText(format(new Date(Date.now() + 2 * 86_400_000), "MMM d"))).toBeInTheDocument();
   });
 });

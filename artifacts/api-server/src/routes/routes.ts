@@ -10956,7 +10956,15 @@ Respond with ONLY the category name, nothing else.`
         if (alreadyUsed) return { status: 400, error: "Extension already used for this transaction" };
         if (!borrow.endDate) return { status: 400, error: "Borrow has no end date" };
 
-        const newEnd = new Date(borrow.endDate);
+        // A rental can only be extended before its return deadline (the extra days are paid for, and they must continue the rental, not
+        // reopen one that is already due). A borrow can be extended before or after the due time: after it, the new date counts from now,
+        // so it is never in the past.
+        const nowAt = currentTime();
+        const pastDue = nowAt.getTime() >= new Date(borrow.endDate).getTime();
+        if (borrow.requestType === "RENT" && pastDue) {
+          return { status: 400, error: "A rental can only be extended before its return deadline." };
+        }
+        const newEnd = new Date(pastDue ? nowAt : borrow.endDate);
         newEnd.setUTCDate(newEnd.getUTCDate() + addDays);
 
         // A rental extension is paid (the item's daily rate x the extra days, plus the processing fee), charged only if the owner accepts;
@@ -11092,7 +11100,7 @@ Respond with ONLY the category name, nothing else.`
     const { action } = req.body; // "accept" | "decline"
     if (!["accept", "decline"].includes(action)) return res.status(400).json({ error: "action must be accept or decline" });
     try {
-      const out = await respondToExtension({ requestId, userId: req.user.id, action, stripe: extensionStripe() });
+      const out = await respondToExtension({ requestId, userId: req.user.id, action, stripe: extensionStripe(), now: currentTime() });
       deliverExtension(out.deliveries);
       if (!out.ok) return res.status(out.status).json({ error: out.error, ...(out.body ?? {}) });
       return res.json(out.body);
@@ -11108,7 +11116,7 @@ Respond with ONLY the category name, nothing else.`
     const requestId = parseInt(req.params.id);
     if (isNaN(requestId)) return res.status(400).json({ error: "Invalid id" });
     try {
-      const out = await retryExtensionPayment({ requestId, userId: req.user.id, stripe: extensionStripe() });
+      const out = await retryExtensionPayment({ requestId, userId: req.user.id, stripe: extensionStripe(), now: currentTime() });
       deliverExtension(out.deliveries);
       if (!out.ok) return res.status(out.status).json({ error: out.error, ...(out.body ?? {}) });
       return res.json(out.body);

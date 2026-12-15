@@ -292,4 +292,4 @@ Drop them with a numbered migration once no database holds such rows (production
 
 ## 25. Earnings on hold: quiet notice, extensions not covered
 
-The owner now gets a "Rental earnings on hold" in-app notification (and a push without sound, `quiet: true` in `push-notifications.ts`) when the renter's charge creates the held payout (`rental-earnings-held-notice.ts`). The payout an accepted **extension** creates is held the same way but the owner is not told; they accepted it themselves, so add it only if owners ask.
+The owner now gets a "Rental earnings on hold" in-app notification (and a push without sound, `quiet: true` in `push-notifications.ts`; text "Rental earnings $X for \"item\" is on hold") when the renter's charge creates the held payout (`rental-earnings-held-notice.ts`). The payout an accepted **extension** creates is held the same way but the owner is not told; they accepted it themselves, so add it only if owners ask.

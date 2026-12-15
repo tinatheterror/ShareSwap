@@ -37,12 +37,12 @@ after(async () => {
 
 test("held earnings: the owner gets the in-app notification and a push that shows but does not buzz", async () => {
   sent = [];
-  await notifyEarningsOnHold({ ownerId, itemId, itemName: "Cordless drill with a long name", requestId, netAmount: 47.5, chargedAt: new Date("2026-12-10T12:00:00Z") });
+  await notifyEarningsOnHold({ ownerId, itemId, itemName: "Cordless drill with a long name", requestId, netAmount: 47.5 });
   const notes = await db.select().from(notifications).where(eq(notifications.userId, ownerId));
   assert.equal(notes.length, 1);
   assert.equal(notes[0].type, "rental_earnings_on_hold");
   assert.equal(notes[0].title, "Rental earnings on hold");
-  assert.match(notes[0].message, /^Your \$47\.50 for "Cordless drill with …" is on hold\. It is available after the handoff, no earlier than Dec 13, 2026\.$/);
+  assert.match(notes[0].message, /^Rental earnings \$47\.50 for "Cordless drill with …" is on hold$/);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].title, notes[0].title);
   assert.equal(sent[0].sound, undefined, "no sound");

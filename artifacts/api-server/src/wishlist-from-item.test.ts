@@ -230,3 +230,50 @@ test("Add to Wishlist needs an item the person can see", async () => {
   const none = await borrower.post("/api/wishlists/from-item", {});
   assert.equal(none.status, 400);
 });
+
+const mineNamed = async (name: string) =>
+  ((await (await borrower.get("/api/my-wishlists")).json()) as { id: number; itemName: string }[]).filter((w) => w.itemName === name);
+
+test("adding the same item twice returns the existing entry: 201 the first time, 200 after, one row", async () => {
+  const { itemId, itemName } = await newRequest({}, { isAvailable: true });
+  const first = await borrower.post("/api/wishlists/from-item", { itemId });
+  assert.equal(first.status, 201);
+  const firstEntry = (await first.json()) as { id: number };
+  const second = await borrower.post("/api/wishlists/from-item", { itemId });
+  assert.equal(second.status, 200, await second.clone().text());
+  assert.equal(((await second.json()) as { id: number }).id, firstEntry.id);
+  const mine = await mineNamed(itemName);
+  assert.equal(mine.length, 1);
+});
+
+test("two taps at the same moment still make one entry", async () => {
+  const { itemId, itemName } = await newRequest({}, { isAvailable: true });
+  const results = await Promise.all([1, 2, 3].map(() => borrower.post("/api/wishlists/from-item", { itemId })));
+  const bodies = await Promise.all(results.map((r) => r.json() as Promise<{ id: number }>));
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 200, 201]);
+  assert.equal(new Set(bodies.map((b) => b.id)).size, 1);
+  assert.equal((await mineNamed(itemName)).length, 1);
+});
+
+test("an entry the person typed in themselves with the same name counts, however it is capitalised or spaced", async () => {
+  const { itemId, itemName } = await newRequest({}, { isAvailable: true });
+  const typed = await borrower.post("/api/wishlists", { itemName: `  ${itemName.toUpperCase().replace(/-/g, " - ")}  `.replace(/ - /g, "-") });
+  assert.equal(typed.status, 201, await typed.clone().text());
+  const typedEntry = (await typed.json()) as { id: number };
+  const added = await borrower.post("/api/wishlists/from-item", { itemId });
+  assert.equal(added.status, 200);
+  assert.equal(((await added.json()) as { id: number }).id, typedEntry.id);
+});
+
+test("different items and different people each get their own entry", async () => {
+  const a = await newRequest({}, { isAvailable: true });
+  const b = await newRequest({}, { isAvailable: true });
+  const first = (await (await borrower.post("/api/wishlists/from-item", { itemId: a.itemId })).json()) as { id: number };
+  const other = await borrower.post("/api/wishlists/from-item", { itemId: b.itemId });
+  assert.equal(other.status, 201);
+  assert.notEqual(((await other.json()) as { id: number }).id, first.id);
+  // The owner adding the same item is a different person: their own entry.
+  const ownersAdd = await owner.post("/api/wishlists/from-item", { itemId: a.itemId });
+  assert.equal(ownersAdd.status, 201);
+  assert.notEqual(((await ownersAdd.json()) as { id: number }).id, first.id);
+});

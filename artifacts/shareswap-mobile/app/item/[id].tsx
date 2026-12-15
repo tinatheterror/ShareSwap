@@ -25,7 +25,8 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { apiGet, apiPost, apiDelete } from "@/lib/api";
-import { invalidateWishlists } from "@/lib/wishlistCache";
+import { invalidateWishlists, isOnWishlist } from "@/lib/wishlistCache";
+import { WishlistButton } from "@/components/WishlistButton";
 import { fmtCalendarDate, fmtDate } from "@/lib/dateUtils";
 import { useAuth } from "@/context/AuthContext";
 import { borrowTrustDepositQuote } from "@/lib/deposit-calculator";
@@ -232,9 +233,19 @@ export default function ItemDetailScreen() {
     },
   });
 
+  // On the person's wishlist already (their list says so), or just added from this screen.
+  const [wishlistedItemId, setWishlistedItemId] = useState<number | null>(null);
+  const { data: myWishlist } = useQuery<{ itemName: string }[]>({
+    queryKey: ["/api/my-wishlists"],
+    queryFn: () => apiGet<{ itemName: string }[]>("/api/my-wishlists"),
+    enabled: !!user,
+  });
+  const onWishlist = wishlistedItemId === Number(id) || isOnWishlist(myWishlist, item?.name);
+
   const wishlistMutation = useMutation({
     mutationFn: () => apiPost("/api/wishlists/from-item", { itemId: Number(id) }),
     onSuccess: () => {
+      setWishlistedItemId(Number(id));
       void invalidateWishlists(qc);
       Alert.alert("Added to wishlist", "We'll notify you when something similar is listed.");
     },
@@ -641,14 +652,7 @@ export default function ItemDetailScreen() {
               <Text style={[styles.notifyHint, { color: colors.mutedForeground }]}>
                 Notified when it returns
               </Text>
-              <Pressable
-                style={[styles.wishlistBtn, { borderColor: colors.primary + "80" }]}
-                onPress={() => wishlistMutation.mutate()}
-                disabled={wishlistMutation.isPending}
-              >
-                <Feather name="bookmark" size={15} color={colors.primary} />
-                <Text style={[styles.wishlistBtnText, { color: colors.primary }]}>Add to Wishlist</Text>
-              </Pressable>
+              <WishlistButton onWishlist={onWishlist} pending={wishlistMutation.isPending} onAdd={() => wishlistMutation.mutate()} />
               <Text style={[styles.notifyHint, { color: colors.mutedForeground }]}>
                 Notified when <Text style={{ fontFamily: "Inter_600SemiBold" }}>anything similar</Text> is listed
               </Text>

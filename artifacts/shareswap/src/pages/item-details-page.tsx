@@ -11,7 +11,8 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
-import { invalidateWishlists } from "@/lib/wishlist-cache";
+import { invalidateWishlists, isOnWishlist } from "@/lib/wishlist-cache";
+import { WishlistButton } from "@/components/wishlist-button";
 import { useLocation, Link } from "wouter";
 import {
   Coins,
@@ -171,11 +172,17 @@ export default function ItemDetailsPage() {
     },
   });
 
+  // On the person's wishlist already (their list says so), or just added from this page.
+  const [wishlistedItemId, setWishlistedItemId] = useState<number | null>(null);
+  const { data: myWishlist } = useQuery<{ itemName: string }[]>({ queryKey: ["/api/my-wishlists"], enabled: !!user });
+  const onWishlist = wishlistedItemId === Number(itemId) || isOnWishlist(myWishlist, item?.name);
+
   const wishlistMutation = useMutation({
     mutationFn: async () => {
       return apiRequest("POST", "/api/wishlists/from-item", { itemId: Number(itemId) });
     },
     onSuccess: () => {
+      setWishlistedItemId(Number(itemId));
       void invalidateWishlists(queryClient);
       toast({ title: "Added to wishlist", description: "We'll notify you when something similar is listed." });
     },
@@ -610,15 +617,7 @@ export default function ItemDetailsPage() {
                           )}
                         </div>
                         <div className="flex-1 flex flex-col gap-0.5">
-                          <Button
-                            onClick={() => wishlistMutation.mutate()}
-                            disabled={wishlistMutation.isPending}
-                            variant="outline"
-                            className="w-full border-teal-300 text-teal-700 hover:bg-teal-50"
-                          >
-                            <BookmarkPlus className="h-4 w-4 mr-2" />
-                            Add to Wishlist
-                          </Button>
+                          <WishlistButton onWishlist={onWishlist} pending={wishlistMutation.isPending} onAdd={() => wishlistMutation.mutate()} />
                           <p className="text-[10px] text-muted-foreground text-center leading-tight px-1">
                             Notified when <span className="font-medium">anything similar</span> is listed
                           </p>

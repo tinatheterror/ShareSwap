@@ -97,6 +97,7 @@ import { createConnectDeleter, createStripeCleanup, type StripeCleanupClient } f
 import { createAppleCleanup } from "../account-deletion/apple-cleanup";
 import { minimumWaiverApplies } from "../account-deletion/retention";
 import { isEmailShaped, publicName, publicUsername } from "../public-identity";
+import { normalizeWishlistName } from "../wishlist-names";
 import { scrubEmailUsernames, usernameScrubMiddleware } from "../username-scrub";
 import { e2eTestModeEnabled } from "../e2e-mode";
 import { freezeRentalEarnings } from "../rental-earnings-freeze";
@@ -4706,7 +4707,7 @@ Respond with ONLY the category name, nothing else.`
     }
   });
 
-  // Create wishlist from an existing item (looks up name/category server-side)
+  // Create wishlist from an existing item (looks up name/category server-side). Adding the same item twice returns the existing entry (200).
   app.post("/api/wishlists/from-item", requireSignedInAnyEmail, csrfProtection, unverifiedWishlistLimiter, async (req: any, res) => {
     try {
       const { itemId } = req.body;
@@ -4715,17 +4716,31 @@ Respond with ONLY the category name, nothing else.`
       const [found] = await db.select().from(items).where(and(eq(items.id, Number(itemId)), publiclyVisibleItem(req.user.id))).limit(1);
       if (!found) return res.status(404).json({ error: "Item not found" });
 
-      const [newWishlist] = await db
-        .insert(wishlists)
-        .values({
-          userId: req.user.id,
-          itemName: found.name,
-          category: found.category ?? undefined,
-          needType: "borrow",
-        })
-        .returning();
+      // The same person adding the same item again gets the entry they already have (no duplicate). The lock makes two taps at
+      // once safe too: the second waits for the first, then finds its entry.
+      const nameKey = normalizeWishlistName(found.name);
+      const { entry: newWishlist, created } = await db.transaction(async (tx) => {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`wishlist:${req.user.id}:${nameKey}`}))`);
+        const [existing] = await tx
+          .select()
+          .from(wishlists)
+          .where(and(eq(wishlists.userId, req.user.id), sql`lower(regexp_replace(trim(${wishlists.itemName}), '[[:space:]]+', ' ', 'g')) = ${nameKey}`))
+          .orderBy(asc(wishlists.id))
+          .limit(1);
+        if (existing) return { entry: existing, created: false };
+        const [inserted] = await tx
+          .insert(wishlists)
+          .values({
+            userId: req.user.id,
+            itemName: found.name,
+            category: found.category ?? undefined,
+            needType: "borrow",
+          })
+          .returning();
+        return { entry: inserted, created: true };
+      });
 
-      res.status(201).json(newWishlist);
+      res.status(created ? 201 : 200).json(newWishlist);
     } catch (error) {
       console.error("Error creating wishlist from item:", error);
       res.status(500).json({ error: "Failed to add to wishlist" });

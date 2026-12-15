@@ -289,3 +289,7 @@ Handoff disputes, the auto-confirm and the earnings freeze are gone, with their 
 - the ShareCoin hold reasons `dispute_released`, `flag_rejected` and `dispute_settled` (allowed by the `sharecoin_holds_reason_check` constraint);
 - the wallet ledger kinds `rental_payout_freeze` and `rental_payout_unfreeze` and their labels in `wallet-summary.ts`.
 Drop them with a numbered migration once no database holds such rows (production has none: it launches from an empty database).
+
+## 25. Earnings on hold: quiet notice, extensions not covered
+
+The owner now gets a "Rental earnings on hold" in-app notification (and a push without sound, `quiet: true` in `push-notifications.ts`) when the renter's charge creates the held payout (`rental-earnings-held-notice.ts`). The payout an accepted **extension** creates is held the same way but the owner is not told; they accepted it themselves, so add it only if owners ask.

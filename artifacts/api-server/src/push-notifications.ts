@@ -34,6 +34,8 @@ export interface PushPayload {
   body: string;
   /** Deep-link data forwarded to the app when the user taps the notification */
   data?: Record<string, unknown>;
+  /** Delivered without a sound: it shows in the tray but does not buzz. */
+  quiet?: boolean;
 }
 
 /**
@@ -140,6 +142,7 @@ interface ExpoMessage {
   data?: Record<string, unknown>;
   sound?: "default";
   badge?: number;
+  quiet?: boolean;
 }
 
 interface ExpoTicket {
@@ -157,10 +160,7 @@ async function sendExpoMessages(messages: ExpoMessage[]): Promise<void> {
   // Expo allows up to 100 messages per request
   const BATCH = 100;
   for (let i = 0; i < messages.length; i += BATCH) {
-    const batch = messages.slice(i, i + BATCH).map((m) => ({
-      ...m,
-      sound: "default" as const,
-    }));
+    const batch = messages.slice(i, i + BATCH).map(({ quiet, ...m }) => (quiet ? m : { ...m, sound: "default" as const }));
 
     const res = await fetch("https://exp.host/--/api/v2/push/send", {
       method: "POST",

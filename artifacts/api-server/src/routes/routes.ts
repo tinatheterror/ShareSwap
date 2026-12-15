@@ -231,6 +231,7 @@ import {
 import { conditionRatingForCondition, normalizeListingCondition } from "../listing-condition";
 import { notifyReturnDisputeResolved } from "../dispute-resolved-notice";
 import { completeRequestsWithResolvedClaims } from "../request-claim-completion";
+import { notifyEarningsOnHold } from "../rental-earnings-held-notice";
 import { CLAIM_RESPONSE_REMINDER_EVERY_MS, pushClaimOpenedToBorrower, sendClaimResponseReminders } from "../claim-response-reminders";
 import { RETURN_AUTO_CONFIRM_EVERY_MS, RETURN_AUTO_CONFIRM_JOB, resolveReturnAutoConfirmEnvMode, runReturnAutoConfirmSweep } from "../return-auto-confirm";
 import { claimCeiling, retryAdditionalCharges } from "../non-return-recovery";
@@ -1590,6 +1591,7 @@ export async function confirmRentalDeposit({
   // The whole verify-charge-and-record sequence runs under the request row's lock so a
   // duplicate submission (client retry, double-tap, two tabs) cannot charge the rental
   // fee or create the escrow payout more than once for the same request.
+  let heldNetForOwner = 0;
   const result = await db.transaction(async (tx) => {
     await tx.execute(sql`
       SELECT 1 FROM ${itemRequests}
@@ -1802,6 +1804,7 @@ export async function confirmRentalDeposit({
 
       console.log(`💰 Platform fee $${actualPlatformFee.toFixed(2)} (${(commissionRate * 100).toFixed(0)}%) — owner receives $${netAmount.toFixed(2)}`);
 
+      heldNetForOwner = netAmount;
       // Create held payout record for the owner
       await tx.insert(rentalPayouts).values({
         userId: request.items.ownerId!,
@@ -1832,8 +1835,12 @@ export async function confirmRentalDeposit({
       mode: updated.depositMode, amount: updated.trustDepositAmount,
     }));
 
-    return { status: 200, request: updated };
+    return { status: 200, request: updated, heldNet: heldNetForOwner, ownerId: request.items.ownerId, itemId: request.items.id, itemName: request.items.name };
   });
+
+  if (result.status === 200 && "heldNet" in result && result.heldNet && result.ownerId) {
+    await notifyEarningsOnHold({ ownerId: result.ownerId, itemId: result.itemId, itemName: result.itemName, requestId, netAmount: result.heldNet });
+  }
 
   if (result.status !== 200) {
     return {

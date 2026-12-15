@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import { and, eq, inArray } from "drizzle-orm";
 import {
-  db, depositSettlementOperations, itemRequests, items, messages, notifications, pool, rentalPayouts, requestLifecycleEvents, securityClaims, users, walletTransactions,
+  db, depositSettlementOperations, itemRequests, items, messages, notifications, pool, rentalPayouts, requestLifecycleEvents, securityClaims, shareCoinHolds, shareCoinsTransactions, users, walletTransactions,
 } from "@workspace/db";
 import { claimDepositTerminalAction } from "./deposit-renewal-service.js";
 import { completeRequestsWithResolvedClaims } from "./request-claim-completion.js";
 import { releaseStrandedRentalPayouts } from "./rental-payout-service.js";
+import { placeHold, releaseHoldsOfEndedRequests, reservedBalance, settleRequestCoins, totalBalance } from "./sharecoin-funds.js";
 import { finalizeDisputeReleaseToBorrower, releaseRejectedClaim, settleApprovedClaim } from "./security-claims-service.js";
 
 const unique = `claim-completion-${Date.now()}`;
@@ -78,13 +79,15 @@ afterEach(async () => {
     await db.delete(depositSettlementOperations).where(inArray(depositSettlementOperations.requestId, requestIds));
     await db.delete(securityClaims).where(inArray(securityClaims.requestId, requestIds));
     await db.delete(rentalPayouts).where(inArray(rentalPayouts.requestId, requestIds));
+    await db.delete(shareCoinHolds).where(inArray(shareCoinHolds.requestId, requestIds));
     await db.delete(itemRequests).where(inArray(itemRequests.id, requestIds));
     requestIds.length = 0;
   }
-  await db.update(users).set({ rentalBalance: "0" }).where(eq(users.id, ownerId));
+  await db.update(users).set({ rentalBalance: "0", shareCoins: "0" }).where(inArray(users.id, [ownerId, borrowerId]));
 });
 after(async () => {
   await db.delete(walletTransactions).where(eq(walletTransactions.userId, ownerId));
+  await db.delete(shareCoinsTransactions).where(inArray(shareCoinsTransactions.userId, [ownerId, borrowerId]));
   await db.delete(items).where(eq(items.id, itemId));
   await db.delete(users).where(inArray(users.id, [ownerId, borrowerId]));
   await pool.end();
@@ -197,4 +200,32 @@ test("the admin's 'release the deposit to the borrower' decision still completes
   assert.deepEqual(await state(f.request.id, f.payout.id), { request: "COMPLETED", payout: "held" });
   assert.equal((await releaseStrandedRentalPayouts({ onlyRequestIds: [f.request.id] })).released, 1);
   assert.equal((await state(f.request.id, f.payout.id)).payout, "released");
+});
+
+test("a disputed borrow with a ShareCoin hold: the coins moved once at the handoff, and completing it after the claim moves, holds and releases nothing more", async () => {
+  await db.update(users).set({ shareCoins: "100" }).where(inArray(users.id, [ownerId, borrowerId]));
+  const f = await disputedRental({ claimStatus: "SETTLED", settlement: "SETTLED", requestType: "BORROW", noPayout: true });
+  // The borrow was accepted with 14 SC held on the borrower, and the handoff code settled that hold.
+  const placed = await db.transaction((tx) => placeHold(tx, f.request.id, { kind: "BORROW", amount: 14, payerId: borrowerId, receiverId: ownerId } as never));
+  assert.equal(placed.ok, true);
+  assert.equal(await reservedBalance(borrowerId), 14);
+  const settled = await db.transaction((tx) => settleRequestCoins(tx, { requestId: f.request.id, reason: "handoff_pin", itemName: "Drill" }));
+  assert.equal(settled.paid, 14);
+  const snapshot = async () => ({
+    borrower: await totalBalance(borrowerId), owner: await totalBalance(ownerId), reserved: [await reservedBalance(borrowerId), await reservedBalance(ownerId)],
+    holds: (await db.select().from(shareCoinHolds).where(eq(shareCoinHolds.requestId, f.request.id))).map((h) => [h.status, h.reason, h.amount]),
+    ledger: (await db.select().from(shareCoinsTransactions).where(inArray(shareCoinsTransactions.userId, [ownerId, borrowerId]))).length,
+  });
+  const afterHandoff = await snapshot();
+  assert.deepEqual(afterHandoff, { borrower: 86, owner: 114, reserved: [0, 0], holds: [["SETTLED", "handoff_pin", 14]], ledger: 2 });
+
+  // The return is reported damaged, the claim is resolved, and the borrow completes.
+  assert.deepEqual((await completeRequestsWithResolvedClaims({ onlyRequestIds: [f.request.id] })).completed, [f.request.id]);
+  assert.equal(await requestStatus(f.request.id), "COMPLETED");
+  // Anything that touches holds afterwards (the sweep for ended requests, a second settle at a late handoff step) finds nothing to do.
+  await db.transaction((tx) => releaseHoldsOfEndedRequests(tx));
+  const again = await db.transaction((tx) => settleRequestCoins(tx, { requestId: f.request.id, reason: "handoff_manual", itemName: "Drill" }));
+  assert.equal(again.settled, false);
+  await completeRequestsWithResolvedClaims({ onlyRequestIds: [f.request.id] });
+  assert.deepEqual(await snapshot(), afterHandoff, "balances, holds and ledger are exactly as the handoff left them");
 });

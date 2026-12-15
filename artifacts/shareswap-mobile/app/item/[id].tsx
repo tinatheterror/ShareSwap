@@ -231,6 +231,11 @@ export default function ItemDetailScreen() {
           : "You'll get a notification when this item becomes available again.",
       );
     },
+    onError: (e: any) => {
+      // The server says why: the item is available now (nothing to wait for), it is your own, or it is gone.
+      qc.invalidateQueries({ queryKey: [`/api/items/${id}`] });
+      Alert.alert("Couldn't set the notification", e?.message || "Please try again.");
+    },
   });
 
   // On the person's wishlist already (their list says so), or just added from this screen.

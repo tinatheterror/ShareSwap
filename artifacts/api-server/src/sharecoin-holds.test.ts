@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { and, eq, inArray } from "drizzle-orm";
-import { db, itemRequests, items, messages, notifications, pool, requestLifecycleEvents, shareCoinHolds, shareCoinsTransactions, users } from "@workspace/db";
+import { db, itemAvailabilitySubscribers, itemRequests, items, messages, notifications, pool, requestLifecycleEvents, shareCoinHolds, shareCoinsTransactions, users } from "@workspace/db";
 import app from "./app.js";
 import { hashPassword } from "./auth.js";
 import { registerRoutes } from "./routes/routes.js";
@@ -173,6 +173,7 @@ after(async () => {
       await pool.query("DELETE FROM reputation_activities WHERE user_id = ANY($1)", [userIds]);
     }
     if (itemIds.length) {
+      await pool.query("DELETE FROM item_availability_subscribers WHERE item_id = ANY($1)", [itemIds]);
       await pool.query("DELETE FROM farming_detections WHERE item_id = ANY($1)", [itemIds]);
       await db.delete(items).where(inArray(items.id, itemIds));
     }
@@ -417,9 +418,11 @@ test("a dispute keeps the hold while it is open; the handoff standing settles it
 test("a dispute decided for the borrower (the handoff did not happen) releases the hold and moves no coins", async () => {
   await setCoins(requesterId, 40);
   const borrow = await disputedBorrow();
+  const watched = await watchItem(borrow.id);
   const result = await resolveHandoffDispute({ requestId: borrow.id, decision: "borrower", adminId: null, stripe: { paymentIntents: {}, refunds: {} } as any });
   assert.equal(result.status, 200, JSON.stringify(result.body));
   assert.equal(await requestStatus(borrow.id), "CANCELLED");
+  await assertWatcherTold(watched);
   assert.deepEqual((await holdsOf(borrow.id)).map((h) => [h.status, h.reason]), [["RELEASED", "dispute_released"]]);
   assert.equal(await totalBalance(requesterId), 40, "nothing moved");
   assert.equal(await spendableBalance(requesterId), 40);
@@ -467,6 +470,21 @@ test("the 20 SC maximum offset counts extra owner items the requester asked for"
   void offered;
 });
 
+/** Someone waiting for this item ("Notify me when available") and what they were told: the migration and dispute paths free the item. */
+async function watchItem(requestId: number) {
+  const { items: item } = await loadRequest(requestId);
+  await db.insert(itemAvailabilitySubscribers).values({ itemId: item.id, userId: requesterId });
+  return item.id;
+}
+async function assertWatcherTold(itemId: number) {
+  const left = await db.select().from(itemAvailabilitySubscribers).where(eq(itemAvailabilitySubscribers.itemId, itemId));
+  assert.equal(left.length, 0, "the subscription is used up");
+  const told = await db.select().from(notifications).where(and(eq(notifications.itemId, itemId), eq(notifications.type, "item_available")));
+  assert.equal(told.length, 1);
+  assert.equal(told[0].userId, requesterId);
+  assert.match(told[0].message, /is now available\.$/);
+}
+
 // ── Migration and constraints ────────────────────────────────────────────────────
 
 test("the migration cancels accepted requests that owe coins without a hold, and leaves those that owe nothing or are held", async () => {
@@ -480,6 +498,7 @@ test("the migration cancels accepted requests that owe coins without a hold, and
   const charged = await pendingBorrow({ status: "DEPOSIT_CONFIRMED", shareCoinsCharged: true } as any);
 
   const mine = [unheldBorrow.id, unheldSwap.id, fairSwap.id, heldBorrow.id, rental.id, charged.id];
+  const watched = await watchItem(unheldBorrow.id);
   const outcome = await cancelAcceptedRequestsWithoutHolds();
   assert.ok(outcome.cancelled.includes(unheldBorrow.id) && outcome.cancelled.includes(unheldSwap.id));
   for (const id of [fairSwap.id, heldBorrow.id, rental.id, charged.id]) assert.ok(!outcome.cancelled.includes(id), `request ${id} was left alone`);
@@ -488,6 +507,7 @@ test("the migration cancels accepted requests that owe coins without a hold, and
   assert.deepEqual([await requestStatus(fairSwap.id), await requestStatus(heldBorrow.id), await requestStatus(rental.id), await requestStatus(charged.id)], ["ACCEPTED", "DEPOSIT_CONFIRMED", "ACCEPTED", "DEPOSIT_CONFIRMED"]);
   const told = await db.select().from(notifications).where(and(inArray(notifications.requestId, mine), eq(notifications.type, "request_cancelled")));
   assert.equal(told.length, 4, "both people on each cancelled request are told");
+  await assertWatcherTold(watched);
   assert.equal((await cancelAcceptedRequestsWithoutHolds()).cancelled.filter((id) => mine.includes(id)).length, 0, "running it again changes nothing");
 });
 

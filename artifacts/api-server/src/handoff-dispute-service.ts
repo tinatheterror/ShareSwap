@@ -14,6 +14,7 @@ import { closeChargeback, recordChargeback } from "./wallet-chargebacks";
 import { toCents } from "./wallet-ledger";
 import { releaseHold, settleRequestCoins } from "./sharecoin-funds";
 import { declineRequestsForGoneItems, involvedItemIds } from "./item-availability";
+import { notifyAvailabilitySubscribers } from "./availability-subscribers";
 
 /**
  * An admin's decision on a handoff dispute opened after an auto-confirm (status HANDOFF_DISPUTED).
@@ -204,6 +205,9 @@ export async function resolveHandoffDispute(input: {
     await releaseDepositTerminalClaim(claim).catch(() => {});
     return { status: 500, body: { code: "RESOLVE_FAILED", error: "The refunds went through but the dispute could not be recorded. Repeating the call is safe.", retryable: true } };
   }
+
+  // The request is cancelled and the item is free again: anyone waiting for it is told (after the cancellation committed).
+  await notifyAvailabilitySubscribers(item.id, item.name);
 
   // If the dispute was opened before the earnings could be frozen, they are still in the owner's wallet: take them back the
   // way a lost chargeback is taken (from the balance, never below zero; the rest becomes a debt paid by later earnings).

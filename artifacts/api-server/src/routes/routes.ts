@@ -180,27 +180,13 @@ import {
   runNonCriticalReviewSideEffect,
 } from "../review-persistence";
 
-// Notify all availability subscribers that an item is back
-async function notifyAvailabilitySubscribers(itemId: number, itemName: string) {
-  try {
-    const subs = await db.select({ userId: itemAvailabilitySubscribers.userId })
-      .from(itemAvailabilitySubscribers)
-      .where(eq(itemAvailabilitySubscribers.itemId, itemId));
-    if (subs.length === 0) return;
-    await db.insert(notifications).values(
-      subs.map(s => ({
-        userId: s.userId,
-        type: "item_available",
-        title: "Item Now Available",
-        message: `"${itemName.length > 22 ? itemName.slice(0, 22) + "…" : itemName}" is now available to borrow or rent.`,
-        itemId,
-      }))
-    );
-    await db.delete(itemAvailabilitySubscribers).where(eq(itemAvailabilitySubscribers.itemId, itemId));
-  } catch (e) {
-    console.error("[notifyAvailabilitySubscribers] error:", e);
-  }
-}
+import {
+  availabilitySubscribeCheck,
+  currentlyOutRequest,
+  notifyAvailabilitySubscribers,
+  notifyAvailabilitySubscribersIfFree,
+  sendMissedAvailabilityNotices,
+} from "../availability-subscribers";
 import { CooldownChecker } from "../cooldown-checker";
 import { csrfProtection, setCsrfToken } from "../csrf";
 import OpenAI from "openai";
@@ -2004,7 +1990,7 @@ export function registerRoutes(
     stripe: (options.stripe ?? stripe) as any,
     readPolicy: () => resolveReadExpiryPolicy(process.env),
     onReadCheck: (summary) => recordReadRun(summary),
-    onItemFreed: (itemId, itemName) => notifyAvailabilitySubscribers(itemId, itemName),
+    onItemFreed: async (itemId, itemName) => { await notifyAvailabilitySubscribers(itemId, itemName); },
     push: (userId, payload) => sendPushToUser(userId, payload, "requests"),
   };
 
@@ -5077,7 +5063,7 @@ Respond with ONLY the category name, nothing else.`
     if (isNaN(itemId)) return res.status(400).json({ error: "Invalid item ID" });
 
     try {
-      const [item] = await db.select({ ownerId: items.ownerId, moderationStatus: items.moderationStatus }).from(items).where(eq(items.id, itemId)).limit(1);
+      const [item] = await db.select({ ownerId: items.ownerId, moderationStatus: items.moderationStatus, name: items.name, isAvailable: items.isAvailable }).from(items).where(eq(items.id, itemId)).limit(1);
       if (!item) return res.status(404).json({ error: "Item not found" });
       if (item.ownerId !== req.user.id) return res.status(403).json({ error: "Not your item" });
       // Swapped away or given away: gone for good, it can never be listed again.
@@ -5092,6 +5078,8 @@ Respond with ONLY the category name, nothing else.`
       await db.update(items)
         .set({ isAvailable: true, listingExpiresAt: newExpiry, updatedAt: new Date() })
         .where(eq(items.id, itemId));
+      // The owner turned the listing back on: anyone waiting for it is told (unless a request still holds it).
+      if (!item.isAvailable) void notifyAvailabilitySubscribersIfFree(itemId, item.name, { now: currentTime() });
 
       res.json({ success: true, listingExpiresAt: newExpiry.toISOString() });
     } catch (err) {
@@ -5239,13 +5227,9 @@ Respond with ONLY the category name, nothing else.`
     }
 
     // Attach isCurrentlyOut — true when item is committed to a neighbour (ACCEPTED or physically out)
-    const activeHandoffSt = ['ACCEPTED','IN_PROGRESS','HANDOFF_CONFIRMED','DEPOSIT_CONFIRMED','AWAITING_HANDOFF_CONFIRM','HANDOFF_DISPUTED','DISPUTED'];
-    // Requests past their handoff cutoff no longer hold the item, even before they are marked EXPIRED.
-    const itemNow = currentTime();
-    const activeReq = (await db.select({ id: itemRequests.id, endDate: itemRequests.endDate, counterEndDate: itemRequests.counterEndDate, startDate: itemRequests.startDate, counterStartDate: itemRequests.counterStartDate, status: itemRequests.status, requestType: itemRequests.requestType }).from(itemRequests)
-      .where(and(eq(itemRequests.itemId, itemId), sql`${itemRequests.status} = ANY(ARRAY[${sql.raw(activeHandoffSt.map(s=>`'${s}'`).join(','))}])`)))
-      .filter((r) => !isDueForExpiry(r, itemNow))
-      .slice(0, 1);
+    // Requests past their handoff cutoff no longer hold the item, even before they are marked EXPIRED (availability-subscribers.ts).
+    const heldBy = await currentlyOutRequest(itemId, currentTime());
+    const activeReq = heldBy ? [heldBy] : [];
     const isCurrentlyOut = activeReq.length > 0;
     // Use counter-proposed end date if set (negotiated terms), falling back to original end date
     const activeRequestEndDate: string | null = (activeReq[0]?.counterEndDate ?? activeReq[0]?.endDate as any) ?? null;
@@ -5353,6 +5337,9 @@ Respond with ONLY the category name, nothing else.`
   app.post("/api/items/:itemId/notify-me", async (req: any, res) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
     const itemId = parseInt(req.params.itemId);
+    // 404 for an item that does not exist, 400 when it is not out right now, 403 for the owner's own item.
+    const blocked = await availabilitySubscribeCheck(itemId, req.user.id, currentTime());
+    if (blocked) return res.status(blocked.status).json({ error: blocked.error, code: blocked.code });
     await db.insert(itemAvailabilitySubscribers)
       .values({ itemId, userId: req.user.id })
       .onConflictDoNothing();
@@ -9012,7 +8999,7 @@ Respond with ONLY the category name, nothing else.`
             },
             {
               stripe: requestExpiryDeps.stripe,
-              onItemFreed: (itemId, itemName) => notifyAvailabilitySubscribers(itemId, itemName),
+              onItemFreed: async (itemId, itemName) => { await notifyAvailabilitySubscribers(itemId, itemName); },
               push: (userId, payload) => sendPushToUser(userId, payload, "requests"),
             },
             currentTime(),
@@ -11809,6 +11796,17 @@ Respond with ONLY the category name, nothing else.`
       });
       void runDepositPaymentReminders();
       backgroundJobs.setInterval(() => void runDepositPaymentReminders(), DEPOSIT_PAYMENT_REMINDER_EVERY_MS);
+
+      // Backstop for "Notify me when available": anyone still subscribed to an item that is back on the shelf and not held by a
+      // request is told now, so a path that frees an item without calling the notifier still delivers (availability-subscribers.ts).
+      const runMissedAvailabilityNotices = guardedJob({
+        name: "availability-notices",
+        envMode: "live",
+        supportsDryRun: false,
+        run: async () => `told=${await sendMissedAvailabilityNotices(currentTime())}`,
+      });
+      void runMissedAvailabilityNotices();
+      backgroundJobs.setInterval(() => void runMissedAvailabilityNotices(), 60_000);
 
       // Daily: members whose saved card expires within 30 days are told, and members whose card has expired lose the Verified badge and are
       // told (card-expiry-service.ts). The card is refreshed from Stripe first. A dry-run switch only counts; "off" skips the tick.

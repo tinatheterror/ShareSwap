@@ -4,6 +4,7 @@ import type { SHARECOIN_HOLD_RELEASE_REASONS, SHARECOIN_HOLD_SETTLE_REASONS } fr
 import { borrowLimitBody, BORROW_LIMIT_MESSAGE, monthlyBorrowSlotAvailable, takeMonthlyBorrowSlot } from "./borrow-allowance";
 import { sendPushToUser } from "./push-notifications";
 import { envFlagOn } from "./scheduled-job-options";
+import { notifyAvailabilitySubscribers } from "./availability-subscribers";
 
 // The one place that decides what a ShareCoin action costs, who pays it and whether they can. Every gate (sending a
 // request or counter, accepting one) goes through applyFundsGate; nothing else does its own balance arithmetic.
@@ -667,6 +668,7 @@ export async function cancelAcceptedRequestsWithoutHolds(exec: Executor = db): P
     .innerJoin(items, eq(items.id, itemRequests.itemId))
     .where(and(inArray(itemRequests.status, [...PRE_SETTLEMENT_STATUSES]), inArray(itemRequests.requestType, ["BORROW", "SWAP"])));
   const result = { cancelled: [] as number[], withCardDeposit: [] as number[] };
+  const freed: { id: number; name: string }[] = [];
   for (const row of rows) {
     const request = row.item_requests;
     if (request.shareCoinsCharged) continue;
@@ -686,7 +688,10 @@ export async function cancelAcceptedRequestsWithoutHolds(exec: Executor = db): P
     })) as any);
     result.cancelled.push(request.id);
     if (request.depositPaymentIntentId) result.withCardDeposit.push(request.id);
+    freed.push({ id: row.items.id, name: row.items.name });
   }
+  // The items are free again: anyone waiting for one is told.
+  for (const item of freed) await notifyAvailabilitySubscribers(item.id, item.name);
   return result;
 }
 

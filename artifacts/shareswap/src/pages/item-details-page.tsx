@@ -170,6 +170,11 @@ export default function ItemDetailsPage() {
           : "You'll get a notification when this item becomes available again.",
       });
     },
+    onError: (err: any) => {
+      // The server says why: the item is available now (nothing to wait for), it is your own, or it is gone.
+      queryClient.invalidateQueries({ queryKey: [`/api/items/${itemId}`] });
+      toast({ title: "Couldn't set the notification", description: err?.message || "Please try again.", variant: "destructive" });
+    },
   });
 
   // On the person's wishlist already (their list says so), or just added from this page.

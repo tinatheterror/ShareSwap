@@ -355,7 +355,7 @@ export function usePushNotificationNavigation() {
  *  3. `itemId` present     → open the item detail page
  *  4. Fallback             → open the notifications list
  */
-async function navigateFromPushData(
+export async function navigateFromPushData(
   data: Record<string, unknown>,
 ): Promise<void> {
   if (!data) return;

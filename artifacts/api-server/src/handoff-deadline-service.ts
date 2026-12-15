@@ -8,6 +8,7 @@ import {
 import { isHoldBorrow } from "./deposit-timing";
 import { and, eq, gte, inArray, lt } from "drizzle-orm";
 import * as depositCopy from "./deposit-copy";
+import { notifyAvailabilitySubscribers } from "./availability-subscribers";
 
 // Handoff deadline transition, shared by the web-polled endpoint
 // (POST /api/requests/check-handoff-deadlines) and the server interval:
@@ -165,7 +166,11 @@ export async function processHandoffDeadlines(
       return true;
     });
 
-    if (cancelled) result.depositExpiredCount++;
+    if (cancelled) {
+      result.depositExpiredCount++;
+      // The item is free again: anyone waiting for it is told (after the cancellation committed).
+      await notifyAvailabilitySubscribers(row.items.id, row.items.name);
+    }
   }
 
   return result;

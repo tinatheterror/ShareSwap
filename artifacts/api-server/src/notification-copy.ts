@@ -1,5 +1,8 @@
 const TITLE_LIMIT = 64;
 const BODY_LIMIT = 54;
+// A badge notice carries the coin credit and what the badge is for ("+1 ShareCoin earned. Completed 3 transactions in a single week."),
+// which is longer than an ordinary body, so it gets more room rather than being cut.
+const BADGE_BODY_LIMIT = 90;
 
 function shortenQuotedNames(text: string): string {
   return text.replace(/"([^"]+)"/g, (_match, name: string) => {
@@ -25,16 +28,16 @@ function fitAtWord(text: string, limit: number): string {
   const shortenedNames = shortenQuotedNames(clean);
   if (shortenedNames.length <= limit) return shortenedNames;
 
-  const slice = shortenedNames.slice(0, limit + 1);
-  const lastSpace = slice.lastIndexOf(" ");
-  const result = (lastSpace >= Math.floor(limit * 0.65)
-    ? slice.slice(0, lastSpace)
-    : shortenedNames.slice(0, limit))
-    .replace(/[\s,;:—–-]+$/g, "")
-    .trim();
-  return result.endsWith(".") || result.endsWith("!") || result.endsWith("?")
-    ? result
-    : `${result.slice(0, limit - 1).trimEnd()}.`;
+  // Too long even with the names shortened. Never cut a sentence short ("Completed 3 transactions in a."): keep whole sentences while they fit,
+  // and if the first one alone is over the limit, keep that one in full. A sentence is complete or it is not shown.
+  const sentences = shortenedNames.split(/(?<=[.!?])(?<!\b[A-Z]\.)\s+/).filter(Boolean);
+  let result = sentences[0] ?? shortenedNames;
+  for (const next of sentences.slice(1)) {
+    const candidate = `${result} ${next}`;
+    if (candidate.length > limit) break;
+    result = candidate;
+  }
+  return result;
 }
 
 function isOwnerOverdueMessage(message?: string | null): boolean {
@@ -68,15 +71,22 @@ function rewriteTitle(title: string, message?: string | null): string {
     );
 }
 
+/** A badge description without its flourish after the dash ("Completed 3 transactions in a single week — on a roll!" -> "Completed 3 transactions in a single week."). */
+function badgeDescription(description: string): string {
+  const trimmed = description.replace(/\s+—\s+.+$/, "").trim();
+  return trimmed && !/[.!?]$/.test(trimmed) ? `${trimmed}.` : trimmed;
+}
+
 function rewriteBody(message: string, isBadge = false): string {
   // Legacy badge messages put the confirmed coin credit after a long
   // description. Move it before fitting, or the API/push response drops it
   // before clients have a chance to preserve it.
   const badgeReward = /\+1\s+ShareCoin\s+(?:awarded!|earned[.!]?)(?=\s|$)/i;
   if (isBadge && badgeReward.test(message)) {
-    const description = message.replace(badgeReward, "").trim()
-      .replace(/^(Completed \d+ exchanges) — .+$/, "$1.");
+    const description = badgeDescription(message.replace(badgeReward, "").trim());
     message = `+1 ShareCoin earned.${description ? ` ${description}` : ""}`;
+  } else if (isBadge) {
+    message = badgeDescription(message);
   }
   return message
     .replace(
@@ -152,6 +162,9 @@ const FULL_BODY_TYPES = new Set([
   "return_auto_confirm_reminder", "return_auto_confirmed", "security_claim_response_reminder",
 ]);
 
+const isBadgeNotice = (n: { type?: string | null; title?: string | null }) =>
+  n.type === "badge_earned" || /\bBadge Unlocked:/i.test(n.title ?? "");
+
 export function compactNotificationCopy<T extends { title?: string | null; message?: string | null; type?: string | null }>(
   notification: T,
 ): T {
@@ -165,8 +178,8 @@ export function compactNotificationCopy<T extends { title?: string | null; messa
       : notification.message
       ? fitAtWord(rewriteBody(
           notification.message,
-          notification.type === "badge_earned" || /\bBadge Unlocked:/i.test(notification.title ?? ""),
-        ), BODY_LIMIT)
+          isBadgeNotice(notification),
+        ), isBadgeNotice(notification) ? BADGE_BODY_LIMIT : BODY_LIMIT)
       : notification.message,
   };
 }

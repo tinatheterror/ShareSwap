@@ -14,15 +14,18 @@ test("serious overdue owner copy fits the mobile notification card", () => {
   assert.doesNotMatch(copy.message, /…|\.\.\./);
 });
 
-test("dynamic notification copy is shortened at a word boundary without ellipsis", () => {
-  const copy = compactNotificationCopy({
-    title: "Deposit authorization needs attention",
-    message: "A very long dynamic notification body that cannot fit inside the compact mobile notification card without truncation.",
-  });
+test("a long dynamic notification is never cut mid-sentence: whole sentences are kept, with no ellipsis", () => {
+  const long = "A very long dynamic notification body that cannot fit inside the compact mobile notification card without truncation.";
+  const one = compactNotificationCopy({ title: "Deposit authorization needs attention", message: long });
+  assert.ok(one.title.length <= notificationCopyLimits.title);
+  assert.equal(one.message, long, "a single long sentence is shown whole, not cut");
+  assert.doesNotMatch(`${one.title}${one.message}`, /…|\.\.\./);
 
-  assert.ok(copy.title.length <= notificationCopyLimits.title);
-  assert.ok(copy.message.length <= notificationCopyLimits.body);
-  assert.doesNotMatch(`${copy.title}${copy.message}`, /…|\.\.\./);
+  // Two sentences that do not fit together: the second is dropped whole, never cut.
+  const two = compactNotificationCopy({ title: "Update", message: "Your request was updated by the owner. Please open the chat to see what changed and reply." });
+  assert.equal(two.message, "Your request was updated by the owner.");
+  const three = compactNotificationCopy({ title: "Update", message: "Owner replied. Open the chat to read it. Thanks for sharing!" });
+  assert.equal(three.message, "Owner replied. Open the chat to read it.");
 });
 
 test("renames existing trust score notifications", () => {
@@ -110,4 +113,34 @@ test("charge, refund and hold-release notices keep their full wording", () => {
   const copy = compactNotificationCopy({ type: "security_deposit_charged", title: "Claim opened — deposit charged", message: body });
   assert.equal(copy.message, body);
   assert.equal(copy.title, "Claim opened — deposit charged");
+});
+
+test("a badge notice is never cut mid-sentence (the Weekly Warrior notice used to end 'Completed 3 transactions in a.')", () => {
+  const weekly = compactNotificationCopy({
+    type: "badge_earned", title: "🏅 Badge Unlocked: Weekly Warrior",
+    message: "+1 ShareCoin earned. Completed 3 transactions in a single week — on a roll!",
+  });
+  assert.equal(weekly.message, "+1 ShareCoin earned. Completed 3 transactions in a single week.");
+
+  const descriptions = [
+    "You completed your first transaction on ShareSwap!",
+    "Maintained a 4.8+ star rating across 5+ reviews — consistently excellent.",
+    "One of the founding members of the ShareSwap community — thank you for being here early!",
+    "Stepped up when a neighbour needed something urgently — thank you!",
+    "Completed a transaction with a user who joined in the last 30 days — welcome them warmly!",
+    "Reached 500 trust score and lent 20+ items — a true legend of the community.",
+  ];
+  for (const d of descriptions) {
+    const copy = compactNotificationCopy({ type: "badge_earned", title: "🏅 Badge Unlocked: X", message: `+1 ShareCoin earned. ${d}` });
+    assert.ok(copy.message.startsWith("+1 ShareCoin earned. "), d);
+    assert.match(copy.message, /[.!?]$/, d);
+    const sentence = copy.message.slice("+1 ShareCoin earned. ".length);
+    assert.ok(d.startsWith(sentence.replace(/\.$/, "")) || d.startsWith(sentence), `the description is whole, not cut: ${copy.message}`);
+    assert.ok(copy.message.length <= 90, copy.message);
+  }
+});
+
+test("compacting is idempotent for the new badge and long-sentence results", () => {
+  const once = compactNotificationCopy({ type: "badge_earned", title: "🏅 Badge Unlocked: Weekly Warrior", message: "+1 ShareCoin earned. Completed 3 transactions in a single week — on a roll!" });
+  assert.equal(compactNotificationCopy(once).message, once.message);
 });

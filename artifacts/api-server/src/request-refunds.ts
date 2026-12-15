@@ -78,7 +78,12 @@ export async function upfrontRefundTargets(request: RefundableRequest, payoutSta
   const payouts = await db
     .select({ paymentIntentId: rentalPayouts.stripePaymentIntentId, rentalAmount: rentalPayouts.rentalAmount })
     .from(rentalPayouts)
-    .where(and(eq(rentalPayouts.requestId, request.id), inArray(rentalPayouts.status, [...payoutStatuses])));
+    .where(and(
+      eq(rentalPayouts.requestId, request.id),
+      inArray(rentalPayouts.status, [...payoutStatuses]),
+      // A paid extension is not refunded by a cancel, an expiry or a handoff dispute: once applied it stays charged (only a claim or admin reverses it).
+      eq(rentalPayouts.kind, "rental"),
+    ));
   for (const payout of payouts) add("rental_refund", payout.paymentIntentId, Math.round(Number(payout.rentalAmount ?? 0) * 100) || undefined);
 
   add("platform_fee_refund", request.platformFeeChargeId);

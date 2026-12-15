@@ -24,6 +24,12 @@ export interface RentalPricingResult {
   days: number;
 }
 
+/** The weekly rate of a rental: the lender's own rate when set, otherwise the default for the item's value and category. */
+export function rentalWeeklyRate(item: RentalPricingItemInput): number {
+  const lenderWeeklyRate = item.dollarsPrice != null ? parseFloat(item.dollarsPrice.toString()) : NaN;
+  return Number.isFinite(lenderWeeklyRate) && lenderWeeklyRate > 0 ? lenderWeeklyRate : defaultWeeklyRate(Number(item.replacementValue), item.category || "Home & Kitchen");
+}
+
 /**
  * Computes the deposit, rental fee, and processing fee for a rental request, using
  * only server-held data (the item's own pricing fields and the request's finalized
@@ -46,8 +52,7 @@ export function computeAuthoritativeRentalPricing(
   const lenderDeposit = item.securityDeposit != null ? parseFloat(item.securityDeposit.toString()) : NaN;
   const depositAmount = Number.isFinite(lenderDeposit) && lenderDeposit > 0 ? capDepositAtValue(lenderDeposit, itemValue) : defaultRentalDeposit(itemValue);
 
-  const lenderWeeklyRate = item.dollarsPrice != null ? parseFloat(item.dollarsPrice.toString()) : NaN;
-  const weeklyRate = Number.isFinite(lenderWeeklyRate) && lenderWeeklyRate > 0 ? lenderWeeklyRate : defaultWeeklyRate(itemValue, item.category || "Home & Kitchen");
+  const weeklyRate = rentalWeeklyRate(item);
 
   const rawDays = startDate && endDate
     ? Math.ceil((new Date(endDate).getTime() - new Date(startDate).getTime()) / (1000 * 60 * 60 * 24))

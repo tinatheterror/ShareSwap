@@ -623,6 +623,24 @@ export async function ensureReferralRewardColumns() {
   await runMigrationFile(REFERRAL_REWARDS_FILE);
 }
 
+const PAID_EXTENSIONS_FILE = "lib/db/scripts/0048_paid_extensions.sql";
+
+/** extension_requests payment columns and rental_payouts.kind (0048): the extension and payout queries select every column; the file is idempotent. */
+export async function ensurePaidExtensionColumns() {
+  const { rows } = await pool.query(
+    `SELECT count(*)::int AS present FROM information_schema.columns
+      WHERE table_schema = current_schema()
+        AND ((table_name = 'extension_requests' AND column_name IN ('rental_amount', 'processing_fee', 'payment_status', 'payment_attempts', 'payment_intent_id', 'payment_error', 'charged_at'))
+          OR (table_name = 'rental_payouts' AND column_name = 'kind'))`,
+  );
+  if (rows[0]?.present === 8) return;
+  try {
+    await runMigrationFile(PAID_EXTENSIONS_FILE);
+  } catch (err) {
+    if ((err as { code?: string }).code !== "42701") throw err;
+  }
+}
+
 const MEMBER_ENTITLEMENTS_FILE = "lib/db/scripts/0047_member_entitlements.sql";
 
 /** users.stripe_tier and iap_subscriptions (0047): every plan check reads them, so a missing one would fail them; the file is idempotent. */
@@ -881,6 +899,7 @@ export async function applyStartupMigrations() {
   await ensureOnboardingTutorialColumn();
   await ensureReferralRewardColumns();
   await ensureMemberEntitlements();
+  await ensurePaidExtensionColumns();
   await ensurePostalAreas();
   await repairLocationsToPostalAreas();
   await snapListingsToPostalAreas();

@@ -11,6 +11,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { fmtCalendarDate } from "@/lib/dateUtils";
+import { extensionPriceLine, type ExtensionQuote } from "@/lib/extensionPrice";
 
 const PRIMARY = "#0DCEA1";
 
@@ -21,6 +22,8 @@ interface Props {
   isPending: boolean;
   currentEndDate: string | null;
   itemName: string;
+  /** A rental extension is paid: the price of 1-3 extra days. Null for a free borrow extension. */
+  quotes?: ExtensionQuote[] | null;
 }
 
 export default function ExtensionSheet({
@@ -30,6 +33,7 @@ export default function ExtensionSheet({
   isPending,
   currentEndDate,
   itemName,
+  quotes = null,
 }: Props) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -46,6 +50,8 @@ export default function ExtensionSheet({
           new Date(currentEndDate).getTime() + days * 86_400_000
         ).toISOString()
       : null;
+
+  const quote = days && quotes ? quotes.find((q) => q.days === days) ?? null : null;
 
   function handleClose() {
     setDays(null);
@@ -164,6 +170,13 @@ export default function ExtensionSheet({
           </Text>
         )}
 
+        {/* The price, before sending: a rental extension is charged only if the owner accepts */}
+        {quotes && (
+          <Text testID="extension-price" style={[styles.newDate, { color: colors.foreground }]}>
+            {quote ? extensionPriceLine(quote) : "Pick the extra days to see the price. You'll only be charged if the owner accepts."}
+          </Text>
+        )}
+
         {/* Submit */}
         <Pressable
           style={[
@@ -174,7 +187,7 @@ export default function ExtensionSheet({
             },
           ]}
           onPress={handleSubmit}
-          disabled={!days || isPending}
+          disabled={!days || isPending || (!!quotes && !quote)}
         >
           {isPending ? (
             <ActivityIndicator size="small" color="#fff" />

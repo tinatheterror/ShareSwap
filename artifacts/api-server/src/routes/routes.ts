@@ -75,6 +75,7 @@ import { AI_CONSENT_REQUIRED_CODE, AI_FEATURES, aiConsentRequiredMessage, hasAiC
 import { BIOMETRIC_CONSENT_REQUIRED_CODE, BIOMETRIC_CONSENT_REQUIRED_MESSAGE, hasBiometricConsent, registerBiometricConsentRoutes } from "../biometric-consent";
 import { refuseIfPersonaSandboxInProduction } from "../persona-key-guard";
 import { computeAuthoritativeRentalPricing } from "../rental-pricing";
+import { EXTENSION_EXPIRY_INTERVAL_MS, autoDeclineExpiredExtensions, extensionQuote, respondToExtension, retryExtensionPayment, type ExtensionDelivery } from "../rental-extensions";
 import { platformConfig, calculateCommission } from "../platform-config";
 import { AntiFarmingSystem } from "../anti-farming-system";
 import { sendPushToUser, sendPushToUsers } from "../push-notifications";
@@ -10930,6 +10931,11 @@ Respond with ONLY the category name, nothing else.`
             status: itemRequests.status,
             endDate: itemRequests.endDate,
             itemName: items.name,
+            requestType: itemRequests.requestType,
+            replacementValue: items.replacementValue,
+            category: items.category,
+            securityDeposit: items.securityDeposit,
+            dollarsPrice: items.dollarsPrice,
           })
           .from(itemRequests)
           .innerJoin(items, eq(items.id, itemRequests.itemId))
@@ -10953,12 +10959,17 @@ Respond with ONLY the category name, nothing else.`
         const newEnd = new Date(borrow.endDate);
         newEnd.setUTCDate(newEnd.getUTCDate() + addDays);
 
+        // A rental extension is paid (the item's daily rate x the extra days, plus the processing fee), charged only if the owner accepts;
+        // a borrow extension stays free.
+        const quote = borrow.requestType === "RENT" ? extensionQuote(borrow, addDays) : null;
+        if (borrow.requestType === "RENT" && !quote) return { status: 400, error: "This rental has no rate to price an extension" };
+
         // A new request replaces an unanswered request; the row lock ensures
         // that the owner cannot accept the replaced request concurrently.
         await tx
           .update(extensionRequests)
           .set({ status: "declined", respondedAt: new Date() })
-          .where(and(eq(extensionRequests.requestId, requestId), eq(extensionRequests.status, "pending")));
+          .where(and(eq(extensionRequests.requestId, requestId), inArray(extensionRequests.status, ["pending", "payment_failed"])));
 
         const [ext] = await tx
           .insert(extensionRequests)
@@ -10970,6 +10981,7 @@ Respond with ONLY the category name, nothing else.`
             previousEndDate: borrow.endDate,
             status: "pending",
             message: `+${addDays} day${addDays > 1 ? "s" : ""}`,
+            ...(quote ? { rentalAmount: quote.rentalAmount.toFixed(2), processingFee: quote.processingFee.toFixed(2) } : {}),
           })
           .returning();
 
@@ -10988,14 +11000,14 @@ Respond with ONLY the category name, nothing else.`
           userId: borrow.ownerId,
           type: "extension_requested",
           title: "Short Extension Requested",
-          message: `${borrowerName.slice(0, 15)} wants +${addDays}d for "${borrow.itemName.length > 18 ? borrow.itemName.slice(0, 18) + "…" : borrow.itemName}" (due ${newEnd.toLocaleDateString("en-US", { month: "short", day: "numeric" })}).`,
+          message: `${borrowerName.slice(0, 15)} wants +${addDays}d for "${borrow.itemName.length > 18 ? borrow.itemName.slice(0, 18) + "…" : borrow.itemName}" (due ${newEnd.toLocaleDateString("en-US", { month: "short", day: "numeric" })})${quote ? `: $${quote.rentalAmount.toFixed(quote.rentalAmount % 1 === 0 ? 0 : 2)} to earn` : ""}.`,
           itemId: borrow.itemId,
           requestId,
           isRead: false,
         }).returning();
 
         const [extensionMessage] = await tx.insert(messages).values({
-          content: `⏳ Extension requested: +${addDays} day${addDays > 1 ? "s" : ""} (new return date: ${newEnd.toLocaleDateString("en-US", { month: "short", day: "numeric" })})`,
+          content: `⏳ Extension requested: +${addDays} day${addDays > 1 ? "s" : ""} (new return date: ${newEnd.toLocaleDateString("en-US", { month: "short", day: "numeric" })})${quote ? `, $${quote.rentalAmount.toFixed(quote.rentalAmount % 1 === 0 ? 0 : 2)}` : ""}`,
           senderId: req.user.id,
           receiverId: borrow.ownerId,
           requestId,
@@ -11005,6 +11017,7 @@ Respond with ONLY the category name, nothing else.`
             days: addDays,
             requestedEndDate: newEnd.toISOString(),
             extensionId: ext.id,
+            ...(quote ? { amount: quote.rentalAmount, processingFee: quote.processingFee } : {}),
           },
         }).returning();
 
@@ -11037,135 +11050,71 @@ Respond with ONLY the category name, nothing else.`
     }
   });
 
-  // POST owner responds to extension (accept / decline)
+  // GET the price of 1, 2 and 3 extra days (rentals only; a borrow extension is free)
+  app.get("/api/requests/:id/extension-quote", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    const requestId = parseInt(req.params.id);
+    if (isNaN(requestId)) return res.status(400).json({ error: "Invalid id" });
+    try {
+      const [row] = await db
+        .select({
+          requesterId: itemRequests.requesterId, ownerId: items.ownerId, requestType: itemRequests.requestType,
+          replacementValue: items.replacementValue, category: items.category, securityDeposit: items.securityDeposit, dollarsPrice: items.dollarsPrice,
+        })
+        .from(itemRequests)
+        .innerJoin(items, eq(items.id, itemRequests.itemId))
+        .where(eq(itemRequests.id, requestId))
+        .limit(1);
+      if (!row) return res.status(404).json({ error: "Request not found" });
+      if (row.requesterId !== req.user.id && row.ownerId !== req.user.id) return res.status(403).json({ error: "Not your request" });
+      if (row.requestType !== "RENT") return res.json({ paid: false, quotes: [] });
+      return res.json({ paid: true, quotes: [1, 2, 3].map((d) => extensionQuote(row, d)).filter(Boolean) });
+    } catch (error) {
+      return res.status(500).json({ error: "Failed to price the extension" });
+    }
+  });
+
+  // Delivers what a committed extension step produced: the live frames and the pushes.
+  const deliverExtension = (deliveries: ExtensionDelivery[]) => {
+    for (const d of deliveries) {
+      if (d.message) sendFrame(d.userId, { type: "new_message", message: d.message });
+      if (d.notification) sendFrame(d.userId, { type: "new_notification", notification: d.notification });
+      if (d.push) sendPushToUser(d.userId, { title: d.push.title, body: d.push.body, data: d.push.data }, "requests").catch(() => {});
+    }
+  };
+  const extensionStripe = () => (options.stripe ?? stripe) as any;
+
+  // POST owner responds to extension (accept / decline). Accepting a rental extension charges the renter's saved card first.
   app.post("/api/requests/:id/extension/respond", csrfProtection, async (req, res) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
     const requestId = parseInt(req.params.id);
     if (isNaN(requestId)) return res.status(400).json({ error: "Invalid id" });
     const { action } = req.body; // "accept" | "decline"
     if (!["accept", "decline"].includes(action)) return res.status(400).json({ error: "action must be accept or decline" });
-
     try {
-      const result = await db.transaction(async (tx) => {
-        await tx.execute(sql`
-          SELECT 1 FROM ${itemRequests}
-          WHERE ${itemRequests.id} = ${requestId}
-          FOR UPDATE
-        `);
-
-        const [pending] = await tx
-          .select()
-          .from(extensionRequests)
-          .where(and(eq(extensionRequests.requestId, requestId), eq(extensionRequests.status, "pending")))
-          .orderBy(desc(extensionRequests.createdAt))
-          .limit(1);
-        if (!pending) return { status: 404, error: "No pending extension request" };
-        if (pending.ownerId !== req.user.id) return { status: 403, error: "Not your item" };
-
-        const [requestRow] = await tx
-          .select({ status: itemRequests.status })
-          .from(itemRequests)
-          .where(eq(itemRequests.id, requestId))
-          .limit(1);
-        if (requestRow?.status !== "IN_PROGRESS") {
-          return {
-            status: 400,
-            error: "This item is being returned, so the extension can no longer be approved.",
-          };
-        }
-
-        if (action === "accept") {
-          const [alreadyAccepted] = await tx
-            .select({ id: extensionRequests.id })
-            .from(extensionRequests)
-            .where(and(eq(extensionRequests.requestId, requestId), eq(extensionRequests.status, "accepted")))
-            .limit(1);
-          if (alreadyAccepted) {
-            return { status: 400, error: "An extension has already been used for this transaction." };
-          }
-        }
-
-        if (action === "accept") {
-          const [updatedRequest] = await tx
-            .update(itemRequests)
-          .set({
-            endDate: pending.requestedEndDate,
-            returnDeadlineAt: pending.requestedEndDate,
-            status: "IN_PROGRESS",
-            overdueStage: "ACTIVE",
-            overdueStageChangedAt: new Date(),
-            // An extension must be reviewed if it outlives an authorization;
-            // it never creates/replaces a hold.
-            depositRenewalStatus: sql`CASE WHEN ${itemRequests.depositMode} = 'authorization'
-              AND ${itemRequests.depositAuthorizationExpiresAt} < ${pending.requestedEndDate}
-              THEN 'protection_review_required' ELSE ${itemRequests.depositRenewalStatus} END`,
-          })
-          .where(and(eq(itemRequests.id, requestId), inArray(itemRequests.status, ["IN_PROGRESS", "RETURN_DUE", "OVERDUE_GRACE", "OVERDUE", "SERIOUSLY_OVERDUE"])))
-            .returning({ id: itemRequests.id });
-          if (!updatedRequest) {
-            throw Object.assign(
-              new Error("The item is already being returned, so the extension cannot be approved."),
-              { status: 409 },
-            );
-          }
-        }
-
-        const newStatus = action === "accept" ? "accepted" : "declined";
-        const [updatedExtension] = await tx
-          .update(extensionRequests)
-          .set({
-            status: newStatus, respondedAt: new Date(),
-            approvedEndDate: action === "accept" ? pending.requestedEndDate : null,
-            approvedBy: action === "accept" ? req.user.id : null,
-            depositProtectionReviewRequired: action === "accept",
-          })
-          .where(and(eq(extensionRequests.id, pending.id), eq(extensionRequests.status, "pending")))
-          .returning({ id: extensionRequests.id });
-        if (!updatedExtension) {
-          throw Object.assign(new Error("This extension request was already handled."), { status: 409 });
-        }
-
-        const [borrowRow] = await tx
-          .select({ itemName: items.name })
-          .from(itemRequests)
-          .innerJoin(items, eq(items.id, itemRequests.itemId))
-          .where(eq(itemRequests.id, requestId))
-          .limit(1);
-
-        await tx.insert(notifications).values({
-          userId: pending.borrowerId,
-          type: action === "accept" ? "extension_accepted" : "extension_declined",
-          title: action === "accept" ? "Extension accepted!" : "Extension declined",
-          message: action === "accept"
-            ? `Your return date for "${borrowRow?.itemName}" has been extended to ${pending.requestedEndDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}.`
-            : `Your extension request for "${borrowRow?.itemName}" was declined.`,
-          requestId,
-          isRead: false,
-        });
-
-        const newDateStr = pending.requestedEndDate.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-        await tx.insert(messages).values({
-          content: action === "accept"
-            ? `✅ Extension accepted — new return date: ${newDateStr}`
-            : `❌ Extension declined`,
-          senderId: req.user.id,
-          receiverId: pending.borrowerId,
-          requestId,
-          messageType: "event",
-          metadata: {
-            eventType: action === "accept" ? "extension_accepted" : "extension_declined",
-            requestedEndDate: pending.requestedEndDate.toISOString(),
-          },
-        });
-
-        return { status: 200, newStatus };
-      });
-
-      if ("error" in result) return res.status(result.status).json({ error: result.error });
-      res.json({ success: true, status: result.newStatus });
+      const out = await respondToExtension({ requestId, userId: req.user.id, action, stripe: extensionStripe() });
+      deliverExtension(out.deliveries);
+      if (!out.ok) return res.status(out.status).json({ error: out.error, ...(out.body ?? {}) });
+      return res.json(out.body);
     } catch (error: any) {
       console.error("Extension respond error:", error);
-      res.status(error.status || 500).json({ error: error.message || "Failed to respond to extension" });
+      return res.status(error.status || 500).json({ error: error.message || "Failed to respond to extension" });
+    }
+  });
+
+  // POST renter retries the payment of an accepted rental extension whose payment failed (after changing their card, or with the same one)
+  app.post("/api/requests/:id/extension/retry-payment", csrfProtection, async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    const requestId = parseInt(req.params.id);
+    if (isNaN(requestId)) return res.status(400).json({ error: "Invalid id" });
+    try {
+      const out = await retryExtensionPayment({ requestId, userId: req.user.id, stripe: extensionStripe() });
+      deliverExtension(out.deliveries);
+      if (!out.ok) return res.status(out.status).json({ error: out.error, ...(out.body ?? {}) });
+      return res.json(out.body);
+    } catch (error: any) {
+      console.error("Extension payment retry error:", error);
+      return res.status(error.status || 500).json({ error: error.message || "Failed to retry the extension payment" });
     }
   });
 
@@ -11180,7 +11129,10 @@ Respond with ONLY the category name, nothing else.`
           and(
             or(
               eq(extensionRequests.status, "pending"),
-              eq(extensionRequests.status, "accepted")
+              eq(extensionRequests.status, "accepted"),
+              // An accepted rental extension whose payment is being taken or failed: the renter can retry it, the owner sees it is unpaid.
+              eq(extensionRequests.status, "charging"),
+              eq(extensionRequests.status, "payment_failed")
             ),
             or(
               eq(extensionRequests.borrowerId, req.user.id),
@@ -11733,6 +11685,19 @@ Respond with ONLY the category name, nothing else.`
       // Rental earnings are released to the owner at handoff or EARNINGS_HOLD_DAYS after the renter's charge, whichever is later.
       // This job credits the ones whose hold has passed. It is not behind the handoff sweep's switch (which defaults to dry-run):
       // without it, held earnings would never reach the owner.
+      // Extension requests nobody answered by the return deadline they were asked before are declined (and nobody is charged).
+      const runExtensionExpiry = async () => {
+        try {
+          const { declined, deliveries } = await autoDeclineExpiredExtensions(currentTime());
+          deliverExtension(deliveries);
+          if (declined > 0) console.log(`[extension-expiry] declined=${declined}`);
+        } catch (error) {
+          console.error("[extension-expiry] run failed:", error);
+        }
+      };
+      void runExtensionExpiry();
+      backgroundJobs.setInterval(() => void runExtensionExpiry(), EXTENSION_EXPIRY_INTERVAL_MS);
+
       void runRentalEarningsRelease(undefined, undefined, stripe as any);
       backgroundJobs.setInterval(() => void runRentalEarningsRelease(undefined, undefined, stripe as any), EARNINGS_RELEASE_INTERVAL_MS);
 

@@ -249,13 +249,17 @@ export async function releaseHeldRentalPayout(args: {
     // requests from before the move to CAD) are never added to a CAD balance: the payout goes to admin review ('needs_review',
     // listed by GET /api/admin/payouts-needing-review) to be paid out by hand, and the owner is told it is being processed.
     const creditable = currency === PLATFORM_CURRENCY;
+    // One payout per call: a rental has its own payout and, once an extension is paid, one more per extension, each released on its own hold
+    // (the release job finds every held payout, so a second one is simply the next call).
+    const eligibleSince = new Date(now.getTime() - EARNINGS_HOLD_MS);
     const [row] = await tx
       .update(rentalPayouts)
       .set(creditable ? { status: "released", releasedAt: now } : { status: "needs_review" })
       .where(and(
         eq(rentalPayouts.requestId, requestId),
         eq(rentalPayouts.status, "held"),
-        lte(rentalPayouts.createdAt, new Date(now.getTime() - EARNINGS_HOLD_MS)),
+        lte(rentalPayouts.createdAt, eligibleSince),
+        sql`${rentalPayouts.id} = (SELECT MIN(p.id) FROM rental_payouts p WHERE p.request_id = ${requestId} AND p.status = 'held' AND p.created_at <= ${eligibleSince})`,
       ))
       .returning({ id: rentalPayouts.id, netAmount: rentalPayouts.netAmount });
     if (!row) return null;

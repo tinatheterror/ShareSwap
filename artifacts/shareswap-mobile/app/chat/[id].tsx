@@ -37,6 +37,7 @@ import { conditionPhotosKey } from "@/lib/conditionPhotos";
 import { PostReturnReviewSheet } from "@/components/PostReturnReviewSheet";
 import CounterProposalSheet, { type CounterPayload } from "@/components/CounterProposalSheet";
 import ExtensionSheet from "@/components/ExtensionSheet";
+import { extensionAcceptLabel, extensionMoney, type ExtensionQuote } from "@/lib/extensionPrice";
 import { ClaimSheet } from "@/components/ClaimSheet";
 import { ConditionPhotosRow, type ConditionPhotoItem } from "@/components/ConditionPhotosRow";
 import { ClaimResponseSheet } from "@/components/ClaimResponseSheet";
@@ -157,6 +158,10 @@ interface ExtensionRequest {
   requestedEndDate: string;
   status: string;
   message: string | null;
+  /** A rental extension is paid (null for a free borrow extension). */
+  rentalAmount?: string | number | null;
+  processingFee?: string | number | null;
+  paymentStatus?: string | null;
 }
 interface SecurityClaim {
   id: number;
@@ -432,9 +437,9 @@ export default function ChatScreen() {
     enabled: !!user && !!requestId && hasClaim,
   });
 
-  // Extension queries — only active during an in-progress borrow
+  // Extension queries: active during any in-progress borrow or rental (a rental extension is paid, a borrow's is free)
   const isInProgressBorrow =
-    ["IN_PROGRESS", "RETURN_DUE", "OVERDUE_GRACE", "OVERDUE", "SERIOUSLY_OVERDUE"].includes(request?.status ?? "") && request?.requestType === "BORROW";
+    ["IN_PROGRESS", "RETURN_DUE", "OVERDUE_GRACE", "OVERDUE", "SERIOUSLY_OVERDUE"].includes(request?.status ?? "");
 
   const { data: pendingExtension } = useQuery<ExtensionRequest | null>({
     queryKey: [`/api/requests/${requestId}/extension`],
@@ -451,6 +456,8 @@ export default function ChatScreen() {
   });
 
   const hasPendingExtension = !!pendingExtension;
+  // The owner accepted a rental extension but the renter's card was declined: the date has not moved, and the renter can retry.
+  const failedExtension = activeExtensions?.find((e) => e.requestId === reqId && e.status === "payment_failed") ?? null;
   const hasAcceptedExtension = !!(
     reqId && activeExtensions?.some((e) => e.requestId === reqId && e.status === "accepted")
   );
@@ -509,6 +516,12 @@ export default function ChatScreen() {
   const isBorrower =
     lifecycle?.lifecycle.role === "borrower" ||
     !!(request && request.requesterId === user?.id);
+  // The price of 1-3 extra days, for the extension sheet (rentals only; the server prices it).
+  const { data: extensionQuotes } = useQuery<{ paid: boolean; quotes: ExtensionQuote[] }>({
+    queryKey: [`/api/requests/${requestId}/extension-quote`],
+    queryFn: () => apiGet<{ paid: boolean; quotes: ExtensionQuote[] }>(`/api/requests/${requestId}/extension-quote`),
+    enabled: !!user && !!requestId && showExtensionSheet && request?.requestType === "RENT" && isBorrower,
+  });
   // One accepted request at a time: while another request on this item is accepted, the owner's Accept is disabled.
   const acceptBlockedByOther = !!request && isOwner && acceptBlockedByAcceptedRequest(request, allRequests);
   // Counter proposed to ME (I must respond)
@@ -715,6 +728,20 @@ export default function ChatScreen() {
     },
     onError: (e: any) =>
       Alert.alert("Error", e.message || "Could not respond to extension"),
+  });
+
+  const retryExtensionPaymentMutation = useMutation({
+    mutationFn: () => apiPost(`/api/requests/${requestId}/extension/retry-payment`, {}),
+    onSuccess: () => {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      qc.invalidateQueries({ queryKey: [`/api/requests/${requestId}/extension`] });
+      qc.invalidateQueries({ queryKey: ["/api/extensions/active"] });
+      invalidateAll();
+    },
+    onError: (e: any) => {
+      qc.invalidateQueries({ queryKey: ["/api/extensions/active"] });
+      Alert.alert("Payment failed. Extension not applied.", e.message || "Please check your card and try again.");
+    },
   });
 
   const notReceivedMutation = useMutation({
@@ -1086,7 +1113,7 @@ export default function ChatScreen() {
                     <Text style={[card.counterBannerText, { color: "#78350f" }]}>Requested return: {fmtCalendarDate(pendingExtension.requestedEndDate)}</Text>
                     <View style={[card.btnRow, { marginTop: 5 }]}>
                       <Pressable testID="approve-overdue-extension" style={[card.btn, { flex: 1, backgroundColor: PRIMARY, borderColor: PRIMARY }]} disabled={respondExtensionMutation.isPending} onPress={() => respondExtensionMutation.mutate("accept")}>
-                        <Text style={[card.btnLabel, { color: "#fff" }]}>Approve</Text>
+                        <Text style={[card.btnLabel, { color: "#fff" }]}>{extensionAcceptLabel(pendingExtension?.rentalAmount).replace("Accept", "Approve")}</Text>
                       </Pressable>
                       <Pressable testID="decline-overdue-extension" style={[card.btn, { flex: 1, borderColor: colors.border }]} disabled={respondExtensionMutation.isPending} onPress={() => respondExtensionMutation.mutate("decline")}>
                         <Text style={[card.btnLabel, { color: colors.foreground }]}>Decline</Text>
@@ -1186,7 +1213,7 @@ export default function ChatScreen() {
                       >
                         {acceptMutation.isPending
                           ? <ActivityIndicator size="small" color="#fff" />
-                          : <Text style={[card.btnLabel, { color: "#fff" }]}>Accept</Text>
+                          : <Text style={[card.btnLabel, { color: "#fff" }]}>{extensionAcceptLabel(pendingExtension?.rentalAmount)}</Text>
                         }
                       </Pressable>
                     )}
@@ -1409,6 +1436,33 @@ export default function ChatScreen() {
                         Extension pending owner approval
                       </Text>
                     )}
+                    {failedExtension && (
+                      <View testID="extension-payment-failed" style={[card.counterBanner, { backgroundColor: "#fef2f2", borderColor: "#fca5a5" }]}>
+                        <Text style={[card.counterBannerTitle, { color: "#991b1b" }]}>Payment failed. Extension not applied.</Text>
+                        <Text style={[card.counterBannerText, { color: "#7f1d1d" }]}>
+                          Your return date is unchanged. Retry the payment, or change your card first.
+                        </Text>
+                        <View style={[card.btnRow, { marginTop: 6 }]}>
+                          <Pressable
+                            testID="retry-extension-payment"
+                            style={[card.btn, { backgroundColor: PRIMARY, borderColor: PRIMARY, flex: 1 }]}
+                            disabled={retryExtensionPaymentMutation.isPending}
+                            onPress={() => retryExtensionPaymentMutation.mutate()}
+                          >
+                            {retryExtensionPaymentMutation.isPending
+                              ? <ActivityIndicator size="small" color="#fff" />
+                              : <Text style={[card.btnLabel, { color: "#fff" }]}>Retry payment</Text>}
+                          </Pressable>
+                          <Pressable
+                            testID="change-extension-card"
+                            style={[card.btn, { borderColor: colors.border, flex: 1 }]}
+                            onPress={() => router.push("/payment-methods" as never)}
+                          >
+                            <Text style={[card.btnLabel, { color: colors.foreground }]}>Change card</Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    )}
                     {hasAcceptedExtension && (
                       <Text style={[{ fontSize: 12, fontFamily: "Inter_400Regular", textAlign: "center" as const }, { color: colors.mutedForeground }]}>
                         Extension approved — the revised date is now your due date.
@@ -1464,6 +1518,12 @@ export default function ChatScreen() {
                     The item is with the borrower. You'll be notified when they initiate a return.
                   </Text>
                 </View>
+
+                {failedExtension && (
+                  <View style={[card.infoBanner, { backgroundColor: "#fef2f2", borderColor: "#fca5a5" }]}>
+                    <Text style={[card.infoBannerText, { color: "#7f1d1d" }]}>Payment failed, return date unchanged.</Text>
+                  </View>
+                )}
 
                 {/* Pending extension request from borrower */}
                 {hasPendingExtension && pendingExtension && (
@@ -1759,13 +1819,16 @@ export default function ChatScreen() {
                 et === "counter_proposed" ? null :
                 msg.content;
 
-              // Extension-requested cards are a read-only history entry. The
-              // one active Accept / Decline control pair lives in the request
-              // card above, so owners never see duplicate actions.
+              // The extension-requested card: the history entry, and for the owner, while it is the pending request, Accept / Decline right here
+              // (a rental extension shows its price: "Accept ($20)"; accepting charges the renter's saved card).
               const extensionCard = et === "extension_requested" && msg.metadata
                 ? (() => {
                     const days = msg.metadata.days as number | undefined;
                     const reqEndDate = msg.metadata.requestedEndDate as string | undefined;
+                    const amount = Number(msg.metadata.amount ?? 0);
+                    const fee = Number(msg.metadata.processingFee ?? 0);
+                    const isPendingHere = !!pendingExtension && pendingExtension.id === (msg.metadata.extensionId as number | undefined);
+                    const canAnswer = isOwner && !isBorrower && isPendingHere;
                     return (
                       <View style={[card.counterBanner, { backgroundColor: "#fffbeb", borderColor: "#fcd34d", marginTop: 6 }]}>
                         <Text style={[card.counterBannerTitle, { color: "#92400e" }]}>
@@ -1775,6 +1838,35 @@ export default function ChatScreen() {
                           <Text style={[card.counterBannerText, { color: "#78350f" }]}>
                             New return date: {fmtCalendarDate(reqEndDate)}
                           </Text>
+                        )}
+                        {amount > 0 && (
+                          <Text style={[card.counterBannerText, { color: "#78350f" }]}>
+                            {iActor
+                              ? `${extensionMoney(amount)} + $${fee.toFixed(2)} fee, charged only if the owner accepts`
+                              : `${extensionMoney(amount)} for the extra days, charged to the renter when you accept`}
+                          </Text>
+                        )}
+                        {canAnswer && (
+                          <View style={[card.btnRow, { marginTop: 6 }]}>
+                            <Pressable
+                              testID="chat-card-accept-extension"
+                              style={[card.btn, { backgroundColor: PRIMARY, borderColor: PRIMARY, flex: 1 }]}
+                              disabled={respondExtensionMutation.isPending}
+                              onPress={() => respondExtensionMutation.mutate("accept")}
+                            >
+                              {respondExtensionMutation.isPending
+                                ? <ActivityIndicator size="small" color="#fff" />
+                                : <Text style={[card.btnLabel, { color: "#fff" }]}>{extensionAcceptLabel(amount)}</Text>}
+                            </Pressable>
+                            <Pressable
+                              testID="chat-card-decline-extension"
+                              style={[card.btn, { borderColor: colors.border, flex: 1 }]}
+                              disabled={respondExtensionMutation.isPending}
+                              onPress={() => respondExtensionMutation.mutate("decline")}
+                            >
+                              <Text style={[card.btnLabel, { color: colors.foreground }]}>Decline</Text>
+                            </Pressable>
+                          </View>
                         )}
                       </View>
                     );
@@ -2067,6 +2159,7 @@ export default function ChatScreen() {
           isPending={requestExtensionMutation.isPending}
           currentEndDate={request.endDate}
           itemName={request.item?.name ?? "Item"}
+          quotes={extensionQuotes?.paid ? extensionQuotes.quotes : null}
         />
       )}
       {request && (

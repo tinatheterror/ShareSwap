@@ -52,6 +52,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { format } from "date-fns";
+import { ExtensionDialog } from "@/components/extension-dialog";
+import { ExtensionRequestCard } from "@/components/extension-request-card";
 import { usePricingBands } from "@/lib/pricing-bands";
 import { formatMoney } from "@/lib/money";
 import { sumTierShareCoins, calculateMultiSwap } from "@/lib/swap-calculator";
@@ -578,16 +580,18 @@ export function ChatWidget() {
     if (pending.sheet === "rental") setShowRentalDepositModal(true); else setShowTrustDepositModal(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location, requests]);
+  const [extensionDialogFor, setExtensionDialogFor] = useState<any | null>(null);
   const overdueExtensionMutation = useMutation({
-    mutationFn: async (requestId: number) => {
-      const res = await apiRequest("POST", `/api/requests/${requestId}/extension`, { days: 1 });
+    mutationFn: async ({ requestId, days }: { requestId: number; days: 1 | 2 | 3 }) => {
+      const res = await apiRequest("POST", `/api/requests/${requestId}/extension`, { days });
       if (!res.ok) throw new Error((await res.json()).error || "Could not request an extension");
       return res.json();
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/requests"] });
       qc.invalidateQueries({ queryKey: ["/api/extensions/active"] });
-      toast({ title: "Extension requested", description: "The owner has been notified of your one-day extension request." });
+      setExtensionDialogFor(null);
+      toast({ title: "Extension requested", description: "The owner has been notified of your extension request." });
     },
     onError: (error: Error) => toast({ title: "Could not request extension", description: error.message, variant: "destructive" }),
   });
@@ -974,6 +978,28 @@ export function ChatWidget() {
   const pendingExtByRequestId = Object.fromEntries(
     activeExtensions.filter((e) => e.status === "pending").map((e) => [e.requestId, e])
   );
+
+  // An accepted rental extension whose payment was declined: the date has not moved and the renter can retry.
+  const failedExtByRequestId = Object.fromEntries(
+    activeExtensions.filter((e) => e.status === "payment_failed").map((e) => [e.requestId, e])
+  );
+  const retryExtensionPaymentMutation = useMutation({
+    mutationFn: async (requestId: number) => {
+      const res = await apiRequest("POST", `/api/requests/${requestId}/extension/retry-payment`, {});
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Please check your card and try again.");
+      return res.json();
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["/api/extensions/active"] });
+      qc.invalidateQueries({ queryKey: ["/api/requests"] });
+      qc.invalidateQueries({ queryKey: ["/api/messages"] });
+      toast({ title: "Extension applied", description: "Your payment went through and your return date has moved." });
+    },
+    onError: (error: Error) => {
+      qc.invalidateQueries({ queryKey: ["/api/extensions/active"] });
+      toast({ title: "Payment failed. Extension not applied.", description: error.message, variant: "destructive" });
+    },
+  });
 
   const acceptedExtByRequestId = Object.fromEntries(
     activeExtensions.filter((e) => e.status === "accepted").map((e) => [e.requestId, e])
@@ -2091,8 +2117,29 @@ export function ChatWidget() {
                             requestStatus={partnerRequest.status}
                             onContact={() => messageInputRef.current?.focus()}
                             onReturn={partnerRequest.requesterId === user?.id ? () => { setSelectedRequest(partnerRequest); setShowReturnModal(true); } : undefined}
-                            onExtension={partnerRequest.requesterId === user?.id ? () => overdueExtensionMutation.mutate(partnerRequest.id) : undefined}
+                            onExtension={partnerRequest.requesterId === user?.id ? () => setExtensionDialogFor(partnerRequest) : undefined}
                           />
+                        )}
+                        {partnerRequest.requesterId === user?.id && partnerRequest.status === "IN_PROGRESS" && !pendingExtByRequestId[partnerRequest.id] && !acceptedExtByRequestId[partnerRequest.id]
+                          && ((partnerRequest as any).overdueStage ?? "ACTIVE") === "ACTIVE" && (
+                          <Button size="sm" variant="ghost" className="mt-2 text-muted-foreground" data-testid="button-need-more-time" onClick={() => setExtensionDialogFor(partnerRequest)}>
+                            Need more time?
+                          </Button>
+                        )}
+                        {partnerRequest.requesterId === user?.id && failedExtByRequestId[partnerRequest.id] && (
+                          <div className="mt-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm" data-testid="extension-payment-failed">
+                            <p className="font-semibold text-red-800">Payment failed. Extension not applied.</p>
+                            <p className="text-red-700 text-xs mt-0.5">Your return date is unchanged. Retry the payment, or change your card first.</p>
+                            <div className="flex gap-2 mt-2">
+                              <Button size="sm" disabled={retryExtensionPaymentMutation.isPending} data-testid="button-retry-extension-payment" onClick={() => retryExtensionPaymentMutation.mutate(partnerRequest.id)}>
+                                {retryExtensionPaymentMutation.isPending ? "Retrying…" : "Retry payment"}
+                              </Button>
+                              <Button size="sm" variant="outline" data-testid="button-change-extension-card" onClick={() => navigate("/payment-methods")}>Change card</Button>
+                            </div>
+                          </div>
+                        )}
+                        {partnerRequest.item?.ownerId === user?.id && failedExtByRequestId[partnerRequest.id] && (
+                          <p className="mt-2 text-xs text-red-700" data-testid="extension-payment-failed-owner">Payment failed, return date unchanged.</p>
                         )}
                         {partnerRequest.requesterId === user?.id && partnerRequest.status === "IN_PROGRESS" && acceptedExtByRequestId[partnerRequest.id] && (
                           <Button
@@ -2173,7 +2220,13 @@ export function ChatWidget() {
                       const extReqDateFmt = extReqDate
                         ? formatCalendarDate(extReqDate, "MMM d, yyyy")
                         : null;
-                      const isPendingExt = !!(msg.requestId && pendingExtByRequestId[msg.requestId]);
+                      const pendingExtHere = msg.requestId ? pendingExtByRequestId[msg.requestId] : undefined;
+                      // The buttons are on the card of the request that is pending now (older cards are history); the owner is whoever the request names.
+                      const extMeta = (msg.metadata ?? {}) as Record<string, any>;
+                      const isPendingExt = !!pendingExtHere && (!extMeta.extensionId || pendingExtHere.id === extMeta.extensionId);
+                      const iAmExtOwner = !!iAmOwner || pendingExtHere?.ownerId === user.id;
+                      const extAmount = Number(extMeta.amount ?? 0);
+                      const extFee = Number(extMeta.processingFee ?? 0);
 
                       return (
                         <React.Fragment key={msg.id}>
@@ -2183,35 +2236,19 @@ export function ChatWidget() {
                                 🔄 {actor} proposed new terms
                               </span>
                             ) : et === "extension_requested" ? (
-                              <div className="w-full max-w-xs mx-auto rounded-lg border border-amber-200 bg-amber-50 p-3 text-center">
-                                <p className="text-xs font-semibold text-amber-800">
-                                  ⏳ {iActor ? "You requested" : `${actor} requested`} +{extReqDays} day{extReqDays !== 1 ? "s" : ""}
-                                </p>
-                                {extReqDateFmt && (
-                                  <p className="text-xs text-amber-700 mt-0.5">New return date: {extReqDateFmt}</p>
-                                )}
-                                {iAmOwner && isPendingExt && msg.requestId && (
-                                  <div className="flex gap-2 mt-2 justify-center">
-                                    <button
-                                      className="px-3 py-1 text-xs rounded bg-green-600 text-white font-medium hover:bg-green-700 disabled:opacity-50"
-                                      disabled={respondExtensionMutation.isPending}
-                                      onClick={() => respondExtensionMutation.mutate({ requestId: msg.requestId!, action: "accept" })}
-                                    >
-                                      Accept
-                                    </button>
-                                    <button
-                                      className="px-3 py-1 text-xs rounded border border-gray-300 text-gray-700 font-medium hover:bg-gray-50 disabled:opacity-50"
-                                      disabled={respondExtensionMutation.isPending}
-                                      onClick={() => respondExtensionMutation.mutate({ requestId: msg.requestId!, action: "decline" })}
-                                    >
-                                      Decline
-                                    </button>
-                                  </div>
-                                )}
-                                {iAmOwner && !isPendingExt && (
-                                  <p className="text-xs text-muted-foreground mt-1">Already responded</p>
-                                )}
-                              </div>
+                              <ExtensionRequestCard
+                                actorLabel={iActor ? "You requested" : `${actor} requested`}
+                                days={extReqDays}
+                                newReturnDate={extReqDateFmt}
+                                amount={extAmount}
+                                processingFee={extFee}
+                                iRequested={iActor}
+                                canAnswer={iAmExtOwner && !iActor && isPendingExt && !!msg.requestId}
+                                answered={iAmExtOwner && !iActor && !isPendingExt}
+                                busy={respondExtensionMutation.isPending}
+                                onAccept={() => respondExtensionMutation.mutate({ requestId: msg.requestId!, action: "accept" })}
+                                onDecline={() => respondExtensionMutation.mutate({ requestId: msg.requestId!, action: "decline" })}
+                              />
                             ) : (
                               eventLabel ? <span className="text-xs text-muted-foreground font-semibold">{eventLabel}</span> : null
                             )}
@@ -2826,6 +2863,19 @@ export function ChatWidget() {
             setShowCourierHandoffModal(false);
             setSelectedRequest(null);
           }}
+        />
+      )}
+
+      {extensionDialogFor && (
+        <ExtensionDialog
+          open
+          onClose={() => setExtensionDialogFor(null)}
+          requestId={extensionDialogFor.id}
+          requestType={extensionDialogFor.requestType}
+          currentEndDate={extensionDialogFor.endDate ?? null}
+          itemName={extensionDialogFor.item?.name ?? "this item"}
+          isPending={overdueExtensionMutation.isPending}
+          onRequest={(days) => overdueExtensionMutation.mutate({ requestId: extensionDialogFor.id, days })}
         />
       )}
 

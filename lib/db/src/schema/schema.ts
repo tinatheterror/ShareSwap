@@ -811,6 +811,7 @@ export const rentalPayouts = pgTable("rental_payouts", {
   processingFee: decimal("processing_fee", { precision: 10, scale: 2 }).default("0.00"),
   netAmount: decimal("net_amount", { precision: 10, scale: 2 }).notNull(),
   status: text("status").default("pending"), // 'pending', 'held', 'released', 'paid_out', 'disputed'
+  kind: text("kind").default("rental").notNull(), // 'rental' | 'extension' (a paid extension's earnings; never refunded automatically)
   stripePaymentIntentId: text("stripe_payment_intent_id"),
   stripeTransferId: text("stripe_transfer_id"),
   releasedAt: timestamp("released_at"),
@@ -1182,8 +1183,16 @@ export const extensionRequests = pgTable("extension_requests", {
   approvedEndDate: timestamp("approved_end_date"),
   approvedBy: integer("approved_by").references(() => users.id),
   depositProtectionReviewRequired: boolean("deposit_protection_review_required").default(false).notNull(),
-  status: text("status").default("pending").notNull(), // pending | accepted | declined
+  status: text("status").default("pending").notNull(), // pending | accepted | declined | payment_failed
   message: text("message"),
+  // A rental extension is paid: the extra days' rental price and the processing fee, charged to the renter when the owner accepts.
+  rentalAmount: decimal("rental_amount", { precision: 10, scale: 2 }),
+  processingFee: decimal("processing_fee", { precision: 10, scale: 2 }),
+  paymentStatus: text("payment_status"), // charging | charged | failed (null: a free borrow extension)
+  paymentAttempts: integer("payment_attempts").default(0).notNull(),
+  paymentIntentId: text("payment_intent_id"),
+  paymentError: text("payment_error"),
+  chargedAt: timestamp("charged_at"),
   respondedAt: timestamp("responded_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });

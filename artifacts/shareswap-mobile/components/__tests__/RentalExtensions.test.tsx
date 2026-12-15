@@ -1,0 +1,198 @@
+import React from "react";
+import { act } from "react";
+import renderer from "react-test-renderer";
+import ChatScreen from "../../app/chat/[id]";
+import { apiGet } from "@/lib/api";
+
+const mockReturnSheet = jest.fn((_props: object) => null);
+const mockMutate = jest.fn();
+let mockUserId = 1;
+let mockExtension: Record<string, unknown> | null = null;
+let mockActive: Record<string, unknown>[] = [];
+const mockQueryEnabled: Record<string, unknown> = {};
+let mockRequestsUnavailable = false;
+let mockRequestQueryFn: (() => unknown) | undefined;
+
+jest.mock("expo-router", () => ({
+  useLocalSearchParams: () => ({ id: "2", requestId: "42" }),
+  useRouter: () => ({ back: jest.fn(), push: jest.fn() }),
+  useFocusEffect: () => {},
+}));
+
+jest.mock("@/context/AuthContext", () => ({
+  useAuth: () => ({ user: { id: mockUserId, shareCoins: 10 } }),
+}));
+
+jest.mock("@/hooks/useColors", () => ({
+  useColors: () => ({
+    primary: "#0DCEA1", foreground: "#111", mutedForeground: "#666",
+    card: "#fff", muted: "#f5f5f5", border: "#ddd", background: "#fff",
+  }),
+}));
+
+jest.mock("@/lib/api", () => ({
+  apiGet: jest.fn(),
+  apiPost: jest.fn(),
+  apiPatch: jest.fn(),
+  photoUrl: jest.fn(),
+}));
+
+jest.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
+  useMutation: () => ({ mutate: mockMutate, isPending: false }),
+  useQuery: ({ queryKey, queryFn, enabled }: { queryKey: unknown[]; queryFn?: () => unknown; enabled?: boolean }) => {
+    const key = queryKey[0];
+    mockQueryEnabled[String(key)] = enabled;
+    if (key === "/api/requests/42/extension") return { data: mockExtension, isLoading: false };
+    if (key === "/api/extensions/active") return { data: mockActive, isLoading: false };
+    if (key === "/api/requests") mockRequestQueryFn = queryFn;
+    if (key === "/api/requests" && mockRequestsUnavailable) {
+      return { data: undefined, isLoading: false, error: new Error("Request feed unavailable"), refetch: jest.fn() };
+    }
+    if (key === "/api/inbox") return { data: [{
+      requestId: 42, partnerId: 2, itemId: 9, itemName: "Tent", itemPhoto: null,
+      requestStatus: "IN_PROGRESS",
+    }], isLoading: false };
+    if (key === "/api/requests") return { data: [{
+      id: 42, requestType: "RENT", status: "IN_PROGRESS", requesterId: 2,
+      startDate: "2026-08-01", endDate: "2026-08-08", depositMethod: "in_app",
+      deliveryMethod: "in_person", negotiationStatus: "terms_accepted",
+      counterProposedBy: null, counterStartDate: null, counterEndDate: null,
+      counterDepositMethod: null, counterRound: 0, swapOfferedItemIds: null,
+      counterSwapOwnerItemIds: null, counterSwapRequesterItemIds: null,
+      counterNote: null, trustDepositAmount: 25, trustDepositBaseAmount: 25,
+      trustDiscountPercentage: 0, shareCoinAmount: 1, depositStatus: "held",
+      handoffConfirmedAt: "2026-08-01", actualHandoffAt: "2026-08-01",
+      returnDelayNotifiedAt: null, returnDelayFollowUpNotifiedAt: null,
+      depositAuthorizationExpiresAt: null, ownerConfirmedHandoff: true,
+      borrowerConfirmedHandoff: true,
+      item: { id: 9, name: "Tent", photos: [], ownerId: 1 },
+    }] };
+    if (key === "/api/requests/42/lifecycle") return { data: {
+      lifecycle: {
+        requestId: 42, stage: "ACTIVE", deadline: "2026-08-08",
+        lateHours: 0, role: mockUserId === 1 ? "owner" : "borrower", actions: [],
+        deposit: { mode: "authorization", status: "held", amount: 25,
+          expiresAt: null, protectionReviewRequired: false },
+      },
+      claims: [], events: [],
+    }, isLoading: false, error: null };
+    if (key === "/api/users/2/public-profile") return { data: {
+      id: 2, username: "borrower", displayName: "Borrower", profilePhoto: null,
+      isVerified: true, trustScore: 5, lastActiveAt: null, reviewCount: 0,
+      averageRating: null, responseTime: null,
+    } };
+    if (key === "/api/messages/2") return { data: [{
+      id: 900, senderId: 2, receiverId: 1, requestId: 42, messageType: "event", isRead: true,
+      content: "Extension requested", createdAt: "2026-08-02T10:00:00.000Z",
+      metadata: { eventType: "extension_requested", days: 2, requestedEndDate: "2026-08-10T00:00:00.000Z", extensionId: 7, amount: 20, processingFee: 1.15 },
+    }], isLoading: false };
+    return { data: undefined, isLoading: false, error: null };
+  },
+}));
+
+jest.mock("@/components/ReturnConfirmationSheet", () => ({
+  ReturnConfirmationSheet: (props: object) => mockReturnSheet(props),
+}));
+
+jest.mock("@/components/InsufficientShareCoinsModal", () => ({ InsufficientShareCoinsModal: () => null }));
+jest.mock("@/components/PayDepositSheet", () => ({ PayDepositSheet: () => null }));
+jest.mock("@/components/PayRentalSheet", () => ({ PayRentalSheet: () => null }));
+jest.mock("@/components/HandoffSheet", () => ({ HandoffSheet: () => null }));
+jest.mock("@/components/PostReturnReviewSheet", () => ({ PostReturnReviewSheet: () => null }));
+jest.mock("@/components/CounterProposalSheet", () => ({ __esModule: true, default: () => null }));
+jest.mock("@/components/ExtensionSheet", () => ({ __esModule: true, default: () => null }));
+jest.mock("@/components/ClaimSheet", () => ({ ClaimSheet: () => null }));
+jest.mock("react-native-keyboard-controller", () => {
+  const { View } = require("react-native");
+  return { KeyboardAvoidingView: View };
+});
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
+jest.mock("@expo/vector-icons", () => {
+  const React = require("react");
+  const { View } = require("react-native");
+  return {
+    Feather: (props: object) => React.createElement(View, props),
+    MaterialCommunityIcons: (props: object) => React.createElement(View, props),
+  };
+});
+jest.mock("lucide-react-native", () => {
+  const React = require("react");
+  const { View } = require("react-native");
+  return new Proxy({}, { get: () => (props: object) => React.createElement(View, props) });
+});
+jest.mock("expo-haptics", () => ({
+  notificationAsync: jest.fn(),
+  NotificationFeedbackType: { Success: "success", Error: "error" },
+}));
+
+
+const texts = (tree: renderer.ReactTestRenderer) =>
+  tree.root.findAll((n) => typeof n.type === "string" && n.type === "Text").map((n) => n.children.flat().join(""));
+
+const pending = { id: 7, requestId: 42, borrowerId: 2, ownerId: 1, requestedEndDate: "2026-08-10T00:00:00.000Z", status: "pending", message: "+2d", rentalAmount: "20.00", processingFee: "1.15" };
+
+beforeEach(() => {
+  mockMutate.mockClear();
+  mockUserId = 1;
+  mockExtension = pending;
+  mockActive = [pending];
+});
+
+test("the extension queries run for a RENTAL too (they used to run for borrows only, so a rental owner never saw Accept / Decline)", () => {
+  act(() => { renderer.create(<ChatScreen />); });
+  expect(mockQueryEnabled["/api/requests/42/extension"]).toBe(true);
+  expect(mockQueryEnabled["/api/extensions/active"]).toBe(true);
+});
+
+test("the owner's chat card has Accept ($20) and Decline for the pending rental extension", () => {
+  let tree!: renderer.ReactTestRenderer;
+  act(() => { tree = renderer.create(<ChatScreen />); });
+  const accept = tree.root.findByProps({ testID: "chat-card-accept-extension" });
+  expect(texts(tree)).toContain("Accept ($20)");
+  expect(texts(tree).some((t) => t.includes("$20 for the extra days"))).toBe(true);
+  act(() => accept.props.onPress());
+  expect(mockMutate).toHaveBeenCalledWith("accept");
+  act(() => tree.root.findByProps({ testID: "chat-card-decline-extension" }).props.onPress());
+  expect(mockMutate).toHaveBeenCalledWith("decline");
+});
+
+test("an answered request has no buttons on its card", () => {
+  mockExtension = null;
+  mockActive = [];
+  let tree!: renderer.ReactTestRenderer;
+  act(() => { tree = renderer.create(<ChatScreen />); });
+  expect(tree.root.findAllByProps({ testID: "chat-card-accept-extension" })).toHaveLength(0);
+});
+
+test("the renter sees the price on their own card and no Accept", () => {
+  mockUserId = 2;
+  let tree!: renderer.ReactTestRenderer;
+  act(() => { tree = renderer.create(<ChatScreen />); });
+  expect(tree.root.findAllByProps({ testID: "chat-card-accept-extension" })).toHaveLength(0);
+  expect(texts(tree).some((t) => t === "$20 + $1.15 fee, charged only if the owner accepts")).toBe(true);
+});
+
+test("after a failed extension payment the renter gets 'Payment failed. Extension not applied.' with Retry payment and Change card", () => {
+  mockUserId = 2;
+  mockExtension = null;
+  mockActive = [{ ...pending, status: "payment_failed", paymentStatus: "failed" }];
+  let tree!: renderer.ReactTestRenderer;
+  act(() => { tree = renderer.create(<ChatScreen />); });
+  const banner = tree.root.findByProps({ testID: "extension-payment-failed" });
+  expect(banner).toBeTruthy();
+  expect(texts(tree)).toContain("Payment failed. Extension not applied.");
+  act(() => tree.root.findByProps({ testID: "retry-extension-payment" }).props.onPress());
+  expect(mockMutate).toHaveBeenCalled();
+  expect(tree.root.findByProps({ testID: "change-extension-card" })).toBeTruthy();
+});
+
+test("the owner is told 'Payment failed, return date unchanged.'", () => {
+  mockExtension = null;
+  mockActive = [{ ...pending, status: "payment_failed", paymentStatus: "failed" }];
+  let tree!: renderer.ReactTestRenderer;
+  act(() => { tree = renderer.create(<ChatScreen />); });
+  expect(texts(tree)).toContain("Payment failed, return date unchanged.");
+});

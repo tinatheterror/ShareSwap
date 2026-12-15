@@ -1,4 +1,4 @@
-import { and, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, extensionRequests, itemRequests, items, messages, notifications, rentalPayouts, users } from "@workspace/db";
 import { holdsEnabled, processingFeeFor } from "./deposit-bands";
 import { recordCurrency } from "./payment-currency";
@@ -342,15 +342,24 @@ export async function retryExtensionPayment(args: { requestId: number; userId: n
   return finishCharge(args.stripe, phase.charge.ext, phase.charge.request, result, phase.charge.ext.ownerId, now);
 }
 
+/** A request sent after the return deadline is declined if the owner has not answered within this long. */
+export const LATE_EXTENSION_ANSWER_MS = 24 * 3_600_000;
+
 /**
- * Declines the extension requests nobody answered (or whose payment never went through) by the return deadline they were asked before.
- * A request made after the deadline (the overdue "one more day") is not touched: it has no deadline ahead of it to expire at.
+ * Declines the extension requests nobody answered (or whose payment never went through):
+ * - one asked before the return deadline, when that deadline passes;
+ * - one asked after the deadline, 24 hours after it was sent (an unpaid, accepted one: 24 hours after the payment failed).
+ * Nobody is charged for a declined request.
  */
 export async function autoDeclineExpiredExtensions(now: Date = new Date()): Promise<{ declined: number; deliveries: ExtensionDelivery[] }> {
+  const lateCutoff = new Date(now.getTime() - LATE_EXTENSION_ANSWER_MS);
   const due = await db.select().from(extensionRequests).where(and(
     inArray(extensionRequests.status, ["pending", "payment_failed"]),
-    lte(extensionRequests.previousEndDate, now),
-    sql`${extensionRequests.createdAt} < ${extensionRequests.previousEndDate}`,
+    sql`(
+      (${extensionRequests.createdAt} < ${extensionRequests.previousEndDate} AND ${extensionRequests.previousEndDate} <= ${now})
+      OR (${extensionRequests.createdAt} >= ${extensionRequests.previousEndDate}
+          AND COALESCE(CASE WHEN ${extensionRequests.status} = 'payment_failed' THEN ${extensionRequests.respondedAt} END, ${extensionRequests.createdAt}) <= ${lateCutoff})
+    )`,
   ));
   const deliveries: ExtensionDelivery[] = [];
   let declined = 0;
@@ -364,17 +373,18 @@ export async function autoDeclineExpiredExtensions(now: Date = new Date()): Prom
         const request = await loadRequest(tx, ext.requestId);
         if (!request) return null;
         const unpaid = ext.status === "payment_failed";
+        const late = !!ext.previousEndDate && ext.createdAt.getTime() >= ext.previousEndDate.getTime();
         const name = shortName(request.itemName);
         const renterNote = await note(tx, {
           userId: ext.borrowerId, type: "extension_declined", title: "Extension request expired",
           message: unpaid
-            ? `Your extension for "${name}" was not applied: the payment did not go through before the return date.`
-            : `Your extension request for "${name}" was not answered before the return date, so it was declined. You were not charged.`,
+            ? `Your extension for "${name}" was not applied: the payment did not go through${late ? " within 24 hours" : " before the return date"}.`
+            : `Your extension request for "${name}" was not answered ${late ? "within 24 hours" : "before the return date"}, so it was declined. You were not charged.`,
           itemId: request.itemId, requestId: request.id, isRead: false,
         });
         const ownerNote = await note(tx, {
           userId: ext.ownerId, type: "extension_declined", title: "Extension request expired",
-          message: `The extension request for "${name}" expired at the return date. The return date is unchanged.`,
+          message: `The extension request for "${name}" expired ${late ? "after 24 hours without an answer" : "at the return date"}. The return date is unchanged.`,
           itemId: request.itemId, requestId: request.id, isRead: false,
         });
         const msg = await event(tx, {

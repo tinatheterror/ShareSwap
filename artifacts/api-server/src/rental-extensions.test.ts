@@ -369,3 +369,24 @@ test("the overdue 'one more day' request on a rental is charged the same way (da
   assert.equal((await owner.post(`/api/requests/${borrow.id}/extension/respond`, { action: "accept" })).status, 200);
   assert.equal(charges.length, 1, "no second charge");
 });
+
+test("a request sent after the return deadline is declined when the owner has not answered within 24 hours", async () => {
+  const mk = async (createdAt: string, extra: Partial<typeof extensionRequests.$inferInsert> = {}) => {
+    const rent = await rentalInProgress({ end: "2026-10-01T19:00:00.000Z", request: { overdueStage: "OVERDUE" } });
+    const [row] = await db.insert(extensionRequests).values({
+      requestId: rent.id, borrowerId: renterId, ownerId, requestedEndDate: new Date("2026-10-02T19:00:00.000Z"), previousEndDate: rent.end,
+      status: "pending", message: "+1d", rentalAmount: "10.00", processingFee: "0.60", createdAt: new Date(createdAt), ...extra,
+    }).returning();
+    return { rent, row };
+  };
+  const fresh = await mk("2026-10-02T21:00:00.000Z"); // 22h old at CLOCK
+  const stale = await mk("2026-10-02T18:00:00.000Z"); // 25h old
+  const unpaid = await mk("2026-10-02T10:00:00.000Z", { status: "payment_failed", respondedAt: new Date("2026-10-02T17:00:00.000Z") }); // failed 26h ago
+  await autoDeclineExpiredExtensions(CLOCK);
+  const status = async (id: number) => (await db.select().from(extensionRequests).where(eq(extensionRequests.id, id)))[0].status;
+  assert.equal(await status(fresh.row.id), "pending");
+  assert.equal(await status(stale.row.id), "declined");
+  assert.equal(await status(unpaid.row.id), "declined");
+  assert.match((await noteFor(renterId, stale.rent.id, "extension_declined")).message, /not answered within 24 hours.*not charged/);
+  assert.equal((await load(stale.rent.id)).endDate!.toISOString(), stale.rent.end.toISOString());
+});

@@ -2117,11 +2117,10 @@ export function ChatWidget() {
                             requestStatus={partnerRequest.status}
                             onContact={() => messageInputRef.current?.focus()}
                             onReturn={partnerRequest.requesterId === user?.id ? () => { setSelectedRequest(partnerRequest); setShowReturnModal(true); } : undefined}
-                            onExtension={partnerRequest.requesterId === user?.id ? () => setExtensionDialogFor(partnerRequest) : undefined}
                           />
                         )}
                         {partnerRequest.requesterId === user?.id && partnerRequest.status === "IN_PROGRESS" && !pendingExtByRequestId[partnerRequest.id] && !acceptedExtByRequestId[partnerRequest.id]
-                          && ((partnerRequest as any).overdueStage ?? "ACTIVE") === "ACTIVE" && (
+                          && ["ACTIVE", "RETURN_DUE", "OVERDUE_GRACE", "OVERDUE", "SERIOUSLY_OVERDUE"].includes((partnerRequest as any).overdueStage ?? "ACTIVE") && (
                           <Button size="sm" variant="ghost" className="mt-2 text-muted-foreground" data-testid="button-need-more-time" onClick={() => setExtensionDialogFor(partnerRequest)}>
                             Need more time?
                           </Button>

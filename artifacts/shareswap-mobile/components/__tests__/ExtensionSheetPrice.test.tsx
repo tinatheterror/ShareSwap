@@ -19,7 +19,7 @@ const quotes = [
   { days: 3, rentalAmount: 30, processingFee: 1.7, total: 31.7 },
 ];
 const texts = (tree: renderer.ReactTestRenderer) =>
-  tree.root.findAll((n) => typeof n.type === "string" && n.type === "Text").map((n) => n.children.flat().join(""));
+  tree.root.findAll((n) => (n.type as unknown) === "Text").map((n) => n.children.flat().join(""));
 const open = (q: typeof quotes | null) => {
   let tree!: renderer.ReactTestRenderer;
   act(() => {

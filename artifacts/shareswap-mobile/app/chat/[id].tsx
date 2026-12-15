@@ -796,7 +796,34 @@ export default function ChatScreen() {
     const returnDeadline = lifecycleDetails?.deadline ?? null;
     const lateBy = lifecycleDetails ? formatLate(lifecycleDetails) : null;
     const claim = lifecycle?.claims?.[0] ?? null;
-    const isReturnLifecycle = ["RETURN_DUE", "OVERDUE_GRACE", "OVERDUE", "SERIOUSLY_OVERDUE", "NON_RETURN_REVIEW", "RETURNED_PENDING_REVIEW"].includes(overdueStage);
+    const failedExtensionBanner = failedExtension ? (
+<View testID="extension-payment-failed" style={[card.counterBanner, { backgroundColor: "#fef2f2", borderColor: "#fca5a5" }]}>
+                        <Text style={[card.counterBannerTitle, { color: "#991b1b" }]}>Payment failed. Extension not applied.</Text>
+                        <Text style={[card.counterBannerText, { color: "#7f1d1d" }]}>
+                          Your return date is unchanged. Retry the payment, or change your card first.
+                        </Text>
+                        <View style={[card.btnRow, { marginTop: 6 }]}>
+                          <Pressable
+                            testID="retry-extension-payment"
+                            style={[card.btn, { backgroundColor: PRIMARY, borderColor: PRIMARY, flex: 1 }]}
+                            disabled={retryExtensionPaymentMutation.isPending}
+                            onPress={() => retryExtensionPaymentMutation.mutate()}
+                          >
+                            {retryExtensionPaymentMutation.isPending
+                              ? <ActivityIndicator size="small" color="#fff" />
+                              : <Text style={[card.btnLabel, { color: "#fff" }]}>Retry payment</Text>}
+                          </Pressable>
+                          <Pressable
+                            testID="change-extension-card"
+                            style={[card.btn, { borderColor: colors.border, flex: 1 }]}
+                            onPress={() => router.push("/payment-methods" as never)}
+                          >
+                            <Text style={[card.btnLabel, { color: colors.foreground }]}>Change card</Text>
+                          </Pressable>
+                        </View>
+                      </View>
+  ) : null;
+  const isReturnLifecycle = ["RETURN_DUE", "OVERDUE_GRACE", "OVERDUE", "SERIOUSLY_OVERDUE", "NON_RETURN_REVIEW", "RETURNED_PENDING_REVIEW"].includes(overdueStage);
     const mayOpenClaim = isOwner && !claim && !!lifecycleDetails?.actions.includes("open_claim");
     const mayRespondToClaim = isBorrower && !!lifecycleDetails?.actions.includes("respond_to_claim");
     const mayConfirmReturn =
@@ -807,8 +834,8 @@ export default function ChatScreen() {
     const depositIsRefundable = depositInfo?.mode === "refundable_charge";
     const lifecycleCopy: Record<string, { title: string; borrower: string; owner: string; color: string; bg: string }> = {
       RETURN_DUE: { title: "Return due", borrower: "Your item is due back now. Please arrange the return.", owner: "The item is due back. Contact the borrower to arrange return.", color: "#b45309", bg: "#fffbeb" },
-      OVERDUE_GRACE: { title: "Overdue grace", borrower: "Please arrange return or request an eligible extension.", owner: "The item has not yet been returned. Contact the borrower to arrange return, or open a non-return claim.", color: "#b45309", bg: "#fffbeb" },
-      OVERDUE: { title: "Overdue", borrower: "Please arrange return. You may request an eligible extension.", owner: "The item remains overdue. Request return or arrange a handoff.", color: "#c2410c", bg: "#fff7ed" },
+      OVERDUE_GRACE: { title: "Overdue grace", borrower: "Please arrange return, or tap “Need more time?”.", owner: "The item has not yet been returned. Contact the borrower to arrange return, or open a non-return claim.", color: "#b45309", bg: "#fffbeb" },
+      OVERDUE: { title: "Overdue", borrower: "Please arrange return. You can tap “Need more time?”.", owner: "The item remains overdue. Request return or arrange a handoff.", color: "#c2410c", bg: "#fff7ed" },
       SERIOUSLY_OVERDUE: { title: "Final return warning", borrower: "Return the item now. The owner may open a non-return claim if it is not returned.", owner: "The item is seriously overdue. You may report an issue for review.", color: "#b91c1c", bg: "#fef2f2" },
       NON_RETURN_REVIEW: { title: "Not returned", borrower: depositPhase === "charged" || depositPhase === "resolved" ? "Return the item or respond to the claim. Your deposit was charged because a claim was opened." : "You have not been charged. Return the item or respond if a claim is opened.", owner: "The return is under review. You may report an issue / open a claim.", color: "#b91c1c", bg: "#fef2f2" },
       RETURNED_PENDING_REVIEW: { title: "Returned — pending review", borrower: "The return is awaiting owner review. Lateness alone never charges your deposit.", owner: "Review the returned item. Report an issue if there is damage or loss.", color: "#0369a1", bg: "#eff6ff" },
@@ -1133,10 +1160,21 @@ export default function ChatScreen() {
                   </Pressable>
                 )}
                 {isBorrower && ["RETURN_DUE", "OVERDUE_GRACE", "OVERDUE", "SERIOUSLY_OVERDUE"].includes(overdueStage) && !hasPendingExtension && !hasAcceptedExtension && (
-                  <Pressable testID="overdue-extension" style={[card.btn, { borderColor: colors.border }]} onPress={() => setShowExtensionSheet(true)}>
-                    <Feather name="clock" size={14} color={colors.foreground} /><Text style={[card.btnLabel, { color: colors.foreground }]}>Request eligible extension</Text>
+                  <Pressable
+                    testID="need-more-time"
+                    style={{ alignItems: "center", paddingVertical: 2 }}
+                    disabled={requestExtensionMutation.isPending}
+                    onPress={() => setShowExtensionSheet(true)}
+                  >
+                    <Text style={{ color: colors.mutedForeground, fontSize: 12, fontFamily: "Inter_700Bold" }}>Need more time?</Text>
                   </Pressable>
                 )}
+                {isBorrower && hasPendingExtension && (
+                  <Text style={[{ fontSize: 12, fontFamily: "Inter_400Regular", textAlign: "center" as const }, { color: "#92400e" }]}>
+                    Extension pending owner approval
+                  </Text>
+                )}
+                {isBorrower && failedExtensionBanner}
               </View>
             )}
 
@@ -1436,33 +1474,7 @@ export default function ChatScreen() {
                         Extension pending owner approval
                       </Text>
                     )}
-                    {failedExtension && (
-                      <View testID="extension-payment-failed" style={[card.counterBanner, { backgroundColor: "#fef2f2", borderColor: "#fca5a5" }]}>
-                        <Text style={[card.counterBannerTitle, { color: "#991b1b" }]}>Payment failed. Extension not applied.</Text>
-                        <Text style={[card.counterBannerText, { color: "#7f1d1d" }]}>
-                          Your return date is unchanged. Retry the payment, or change your card first.
-                        </Text>
-                        <View style={[card.btnRow, { marginTop: 6 }]}>
-                          <Pressable
-                            testID="retry-extension-payment"
-                            style={[card.btn, { backgroundColor: PRIMARY, borderColor: PRIMARY, flex: 1 }]}
-                            disabled={retryExtensionPaymentMutation.isPending}
-                            onPress={() => retryExtensionPaymentMutation.mutate()}
-                          >
-                            {retryExtensionPaymentMutation.isPending
-                              ? <ActivityIndicator size="small" color="#fff" />
-                              : <Text style={[card.btnLabel, { color: "#fff" }]}>Retry payment</Text>}
-                          </Pressable>
-                          <Pressable
-                            testID="change-extension-card"
-                            style={[card.btn, { borderColor: colors.border, flex: 1 }]}
-                            onPress={() => router.push("/payment-methods" as never)}
-                          >
-                            <Text style={[card.btnLabel, { color: colors.foreground }]}>Change card</Text>
-                          </Pressable>
-                        </View>
-                      </View>
-                    )}
+                    {failedExtensionBanner}
                     {hasAcceptedExtension && (
                       <Text style={[{ fontSize: 12, fontFamily: "Inter_400Regular", textAlign: "center" as const }, { color: colors.mutedForeground }]}>
                         Extension approved — the revised date is now your due date.

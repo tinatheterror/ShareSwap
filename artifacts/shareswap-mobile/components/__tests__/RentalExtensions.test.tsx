@@ -7,6 +7,7 @@ import { apiGet } from "@/lib/api";
 const mockReturnSheet = jest.fn((_props: object) => null);
 const mockMutate = jest.fn();
 let mockUserId = 1;
+let mockStage = "ACTIVE";
 let mockExtension: Record<string, unknown> | null = null;
 let mockActive: Record<string, unknown>[] = [];
 const mockQueryEnabled: Record<string, unknown> = {};
@@ -70,7 +71,7 @@ jest.mock("@tanstack/react-query", () => ({
     }] };
     if (key === "/api/requests/42/lifecycle") return { data: {
       lifecycle: {
-        requestId: 42, stage: "ACTIVE", deadline: "2026-08-08",
+        requestId: 42, stage: mockStage, deadline: "2026-08-08",
         lateHours: 0, role: mockUserId === 1 ? "owner" : "borrower", actions: [],
         deposit: { mode: "authorization", status: "held", amount: 25,
           expiresAt: null, protectionReviewRequired: false },
@@ -130,13 +131,14 @@ jest.mock("expo-haptics", () => ({
 
 
 const texts = (tree: renderer.ReactTestRenderer) =>
-  tree.root.findAll((n) => typeof n.type === "string" && n.type === "Text").map((n) => n.children.flat().join(""));
+  tree.root.findAll((n) => (n.type as unknown) === "Text").map((n) => n.children.flat().join(""));
 
 const pending = { id: 7, requestId: 42, borrowerId: 2, ownerId: 1, requestedEndDate: "2026-08-10T00:00:00.000Z", status: "pending", message: "+2d", rentalAmount: "20.00", processingFee: "1.15" };
 
 beforeEach(() => {
   mockMutate.mockClear();
   mockUserId = 1;
+  mockStage = "ACTIVE";
   mockExtension = pending;
   mockActive = [pending];
 });
@@ -195,4 +197,28 @@ test("the owner is told 'Payment failed, return date unchanged.'", () => {
   let tree!: renderer.ReactTestRenderer;
   act(() => { tree = renderer.create(<ChatScreen />); });
   expect(texts(tree)).toContain("Payment failed, return date unchanged.");
+});
+
+test("one 'Need more time?' button, before and after the due time; the separate 'Request eligible extension' is gone", () => {
+  mockUserId = 2;
+  mockExtension = null;
+  mockActive = [];
+  for (const stage of ["ACTIVE", "RETURN_DUE", "OVERDUE_GRACE", "OVERDUE", "SERIOUSLY_OVERDUE"]) {
+    mockStage = stage;
+    let tree!: renderer.ReactTestRenderer;
+    act(() => { tree = renderer.create(<ChatScreen />); });
+    expect(tree.root.findAllByProps({ testID: "need-more-time" }).filter((n) => typeof n.type !== "string" || true).length).toBeGreaterThan(0);
+    expect(tree.root.findAllByProps({ testID: "overdue-extension" })).toHaveLength(0);
+    expect(texts(tree)).not.toContain("Request eligible extension");
+    expect(texts(tree).filter((t) => t === "Need more time?")).toHaveLength(1);
+  }
+});
+
+test("after the due time, a pending request shows 'Extension pending owner approval' instead of the button", () => {
+  mockUserId = 2;
+  mockStage = "OVERDUE";
+  let tree!: renderer.ReactTestRenderer;
+  act(() => { tree = renderer.create(<ChatScreen />); });
+  expect(tree.root.findAllByProps({ testID: "need-more-time" })).toHaveLength(0);
+  expect(texts(tree)).toContain("Extension pending owner approval");
 });

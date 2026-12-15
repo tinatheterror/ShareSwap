@@ -328,7 +328,7 @@ export const AUTH_EXPIRY_ALERT_TYPE = "admin_dispute_auth_expiring";
  * The stamp is claimed with an UPDATE ... WHERE it is null, so two sweeps running at once cannot alert twice. Called from the
  * durable reminder sweep; returns how many alerts it made.
  */
-export async function alertDisputeDeadlines(now: Date = new Date()): Promise<{ evidence: number; authorization: number }> {
+export async function alertDisputeDeadlines(now: Date = new Date(), push: typeof sendPushToUsers = sendPushToUsers): Promise<{ evidence: number; authorization: number }> {
   const horizon = new Date(now.getTime() + DISPUTE_ALERT_WINDOW_MS);
   const counts = { evidence: 0, authorization: 0 };
   const day = (d: Date) => d.toISOString().slice(0, 16).replace("T", " ") + " UTC";
@@ -337,6 +337,8 @@ export async function alertDisputeDeadlines(now: Date = new Date()): Promise<{ e
     eq(platformDisputes.outcome, "open"), isNull(platformDisputes.evidenceSubmittedToStripeAt), isNull(platformDisputes.evidenceDueAlertSentAt),
     gt(platformDisputes.evidenceDueBy, now), lte(platformDisputes.evidenceDueBy, horizon),
   ));
+  // The evidence-due alerts, pushed to the admins once their notifications are committed (same title and text; "payments" category).
+  const evidencePushes: { userIds: number[]; title: string; body: string; requestId: number | null }[] = [];
   for (const d of evidenceDue) {
     const sent = await db.transaction(async (tx) => {
       const [claimed] = await tx.update(platformDisputes).set({ evidenceDueAlertSentAt: now })
@@ -344,15 +346,19 @@ export async function alertDisputeDeadlines(now: Date = new Date()): Promise<{ e
       if (!claimed) return false;
       const admins = await adminUserIds(tx);
       if (admins.length) {
+        const title = "Dispute evidence is due within 48 hours";
+        const message = `Stripe needs the evidence for dispute ${d.disputeId} by ${day(d.evidenceDueBy!)}. It has not been marked as sent. The bundle is at /api/admin/chargebacks/${d.disputeId}/evidence.`;
         await tx.insert(notifications).values(admins.map((userId) => ({
-          userId, type: EVIDENCE_DUE_ALERT_TYPE, requestId: d.requestId, isRead: false,
-          title: "Dispute evidence is due within 48 hours",
-          message: `Stripe needs the evidence for dispute ${d.disputeId} by ${day(d.evidenceDueBy!)}. It has not been marked as sent. The bundle is at /api/admin/chargebacks/${d.disputeId}/evidence.`,
+          userId, type: EVIDENCE_DUE_ALERT_TYPE, requestId: d.requestId, isRead: false, title, message,
         })));
+        evidencePushes.push({ userIds: admins, title, body: message, requestId: d.requestId });
       }
       return true;
     });
     if (sent) counts.evidence++;
+  }
+  for (const p of evidencePushes) {
+    await Promise.resolve(push(p.userIds, { title: p.title, body: p.body, data: { type: EVIDENCE_DUE_ALERT_TYPE, ...(p.requestId ? { requestId: p.requestId } : {}) } }, "payments")).catch(() => {});
   }
 
   const expiring = await db.select({ d: platformDisputes, expires: itemRequests.depositAuthorizationExpiresAt }).from(platformDisputes)

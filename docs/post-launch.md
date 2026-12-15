@@ -245,3 +245,32 @@ Before June 1, 2027: add an admin report of platform fees (from rental_payouts.p
 ## 21. Auto-approve unanswered claims
 
 Consider auto-approving claims when the borrower/renter doesn't respond within 48h, once claim volume grows.
+
+## 22. Push for every in-app notification: one shared helper, then the rest
+
+**The gap.** Notifications are written to the `notifications` table in about 95 places, and each place has to remember to send its own push (`sendPushToUser`). Many forgot: "Rental Payment Ready" was one (fixed), and the list below is the rest. Nothing ties the two together, so a new notification silently ships without a push.
+
+**Already pushed (done).** Rental Payment Ready (and "Rental payment being processed"), Return initiated, Return not received, Return Confirmed, New Terms Proposed, Terms Declined, Dispute Opened, Dispute Resolved (admin resolves in the borrower's favour), Dispute evidence due (to admins), Earnings on hold.
+
+**Proposed helper.** One function, for example `notifyMember({ userId, type, title, message, itemId, requestId, category, data })`, that writes the notification row and sends the push with the same title and text, and that:
+- takes the push **category** (`messages`, `requests`, `payments`, `achievements`, `sharecoins`) as a required argument, so every call decides it and the member's settings apply;
+- accepts the open transaction and sends the push only **after it commits** (a push for a rolled-back notification is a lie);
+- never throws (a failed push must not undo the notification) and takes an injectable `push`, as the services already do for tests;
+- handles the "one event, one push" cases: a caller can pass `push: false` where another push already covers the event (see "Don't push twice" below).
+Then replace the direct `insert(notifications)` calls one area at a time, and add a test that fails when a new `insert(notifications)` appears outside the helper.
+
+**Still without a push** (file, then the notice). Decide for each whether it should push; most should, a few are admin or low-value.
+- *Payments and wallet:* `rental-earnings-freeze.ts` is done; `wallet-chargebacks.ts` "A payment was disputed" (member copy; admins are pushed from `platform-disputes.ts`), "Dispute decided in your favour / against you", "An amount was recorded as owed to ShareSwap"; `security-claims-service.ts` "Payment reconciliation in progress", the hold-expired notice and four untitled ones; `non-return-recovery.ts` (two); ShareCoin earned or paid in `routes.ts` (+1 ShareCoin earned, swap offset coins).
+- *Requests, handoff and returns:* "Offer Withdrawn" (check it is not already covered by the cancel push), "Handoff Confirmed" (PIN handoff), "Delivery Confirmed", "Gift Completed / Received", "How did the return go?" (the review ask, `return-recovery-service.ts`), "Transaction Expired" (`handoff-deadline-service.ts`), "Handoff decided" (`handoff-dispute-service.ts`, two), "Request cancelled" on account deletion (`account-deletion/service.ts`).
+- *Disputes and reports:* "Dispute won / lost" (`platform-disputes.ts`), the admin alerts "deposit hold expired" and "deposit hold expires within 48 hours" (`platform-disputes.ts`), "We reviewed your report" (`reports-service.ts`, two).
+- *Trust, reviews, badges and growth:* Trust score changes (gift, swap, rental, borrow return, penalties in `routes.ts`), "Level up" (`trust-score-service.ts`: pushed by the verification flow but not by the route path), New review received, Badge Unlocked (`achievement-awards.ts`), "Your Referral Paid Off!" / "Welcome Bonus!" (pushed by the verification path, not by the scheduled `payPendingReferrals`), "New Match For Your Wishlist", "Swap Match", "Verification Failed".
+- *Admin only, probably leave:* `account-deletion/persona-redaction.ts` redaction-failed alert.
+
+**Don't push twice.** These already have a push for the same event, so the helper must be able to skip one:
+- *Dispute Opened.* A damage report with a deposit opens a claim, and the borrower is already pushed "A claim was opened — you can respond" (`claim-response-reminders.ts`). The "Dispute Opened" push is sent only when no claim was opened (no deposit).
+- *Cancelled requests* push "Request Cancelled" through the cancel service's `deps.push`; expiry and extension-expiry use the same pattern (`deliveries`).
+- *Terms Accepted* and *Request Accepted/Declined* are already pushed.
+
+**Found while doing this.**
+- **`freezeRentalEarnings` is never called** by the app (it is imported in `routes.ts` and used only by tests), so "Earnings on hold" is never created in production today and its new push cannot fire. Decide where the freeze belongs (a handoff dispute opened after an auto-confirm, per the comment in `rental-earnings-freeze.ts`) and call it there.
+- "Return Confirmed" is pushed when the return completes. The earlier "Deposit released" / "Return Confirmation Pending" notices written by `updatePendingNotice` share the `return_confirmed` type but are not pushed (they are interim and are replaced by the final notice).

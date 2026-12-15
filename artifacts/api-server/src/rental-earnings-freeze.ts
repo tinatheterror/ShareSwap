@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db, itemRequests, items, notifications, rentalPayouts, requestLifecycleEvents, users, walletTransactions } from "@workspace/db";
 import { recordCurrency } from "./payment-currency";
+import { sendPushToUser } from "./push-notifications";
 import { recordWalletEntry, rentalFreezeKey, rentalUnfreezeKey, toCents } from "./wallet-ledger";
 
 /**
@@ -16,8 +17,9 @@ import { recordWalletEntry, rentalFreezeKey, rentalUnfreezeKey, toCents } from "
  */
 export interface FreezeResult { payoutId: number; ownerId: number; netCents: number; frozenCents: number; shortfallCents: number }
 
-export async function freezeRentalEarnings(requestId: number): Promise<FreezeResult | null> {
-  return db.transaction(async (tx) => {
+export async function freezeRentalEarnings(requestId: number, push: typeof sendPushToUser = sendPushToUser): Promise<FreezeResult | null> {
+  let heldNotice: { userId: number; title: string; body: string; requestId: number; itemId: number | null } | null = null;
+  const result = await db.transaction(async (tx) => {
     const [claimed] = await tx.update(rentalPayouts).set({ status: "frozen" })
       .where(and(eq(rentalPayouts.requestId, requestId), eq(rentalPayouts.status, "released")))
       .returning({ id: rentalPayouts.id, userId: rentalPayouts.userId, netAmount: rentalPayouts.netAmount });
@@ -44,13 +46,21 @@ export async function freezeRentalEarnings(requestId: number): Promise<FreezeRes
     }).onConflictDoNothing();
     const itemRows = request?.itemId ? await tx.select({ name: items.name }).from(items).where(eq(items.id, request.itemId)).limit(1) : [];
     const item = itemRows[0];
+    const heldMessage = `${frozenCents > 0 ? `$${(frozenCents / 100).toFixed(2)}` : "The earnings"} from "${item?.name ?? "your rental"}" ${frozenCents > 0 ? "are" : "were paid out before and are"} on hold while the handoff dispute is decided. The rest of your wallet is not affected.`;
     await tx.insert(notifications).values({
       userId: claimed.userId, type: "rental_earnings_frozen", title: "Earnings on hold",
-      message: `${frozenCents > 0 ? `$${(frozenCents / 100).toFixed(2)}` : "The earnings"} from "${item?.name ?? "your rental"}" ${frozenCents > 0 ? "are" : "were paid out before and are"} on hold while the handoff dispute is decided. The rest of your wallet is not affected.`,
+      message: heldMessage,
       requestId, isRead: false,
     } as any);
+    heldNotice = { userId: claimed.userId, title: "Earnings on hold", body: heldMessage, requestId, itemId: request?.itemId ?? null };
     return { payoutId: claimed.id, ownerId: claimed.userId, netCents, frozenCents, shortfallCents };
   });
+  // After the commit, and only for the run that froze them (a repeat finds nothing to claim): the same words as a push, "payments" category.
+  const notice = heldNotice as { userId: number; title: string; body: string; requestId: number; itemId: number | null } | null;
+  if (result && notice) {
+    Promise.resolve(push(notice.userId, { title: notice.title, body: notice.body, data: { screen: "notifications", requestId: notice.requestId, ...(notice.itemId ? { itemId: notice.itemId } : {}) } }, "payments")).catch(() => {});
+  }
+  return result;
 }
 
 export type FreezeOutcome = "owner" | "borrower";

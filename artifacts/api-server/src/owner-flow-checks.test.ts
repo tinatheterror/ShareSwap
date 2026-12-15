@@ -16,7 +16,7 @@ import {
 import { hashPassword } from "./auth.js";
 import { registerRoutes } from "./routes/routes.js";
 import { ensureCancellationRecord, ensureJobSwitchesTable, ensureScheduledJobRunsTable } from "./startup-migrations.js";
-import { depositSettlementOperations, evidenceUploads, requestLifecycleEvents, securityClaims, shareCoinsTransactions } from "@workspace/db";
+import { depositSettlementOperations, evidenceUploads, requestLifecycleEvents, securityClaims, shareCoinsTransactions, userNotificationPrefs, userPushTokens } from "@workspace/db";
 import { fakeStripe, noStripeCalls } from "./test-fixtures/fake-stripe.js";
 
 const CLOCK = new Date("2026-10-03T19:00:00.000Z"); // Oct 3, noon in Vancouver
@@ -305,4 +305,127 @@ test("a claim is not allowed before the item is 24 hours overdue", async () => {
   const response = await owner.post(`/api/requests/${id}/claims`, { requestedAmount: 20, reason: "Late", claimType: "non_return", evidence: ["https://example.test/photo.jpg"] });
   assert.equal(response.status, 409);
   assert.equal((await claimsFor(id)).length, 0);
+});
+
+// ── Pushes that go with the in-app notifications (same title and text, the "requests" category, never twice) ──
+
+type SentPush = { to: string; title: string; body: string; data?: Record<string, unknown> };
+const sentPushes: SentPush[] = [];
+const realFetch = globalThis.fetch;
+let ownerToken = "";
+let borrowerToken = "";
+
+let pushSetup: Promise<void> | null = null;
+/** Fakes the Expo push API (every message is recorded, the tests' own calls to the app go through) and gives both people a device. */
+function withPushes() {
+  pushSetup ??= (async () => {
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (!url.startsWith("https://exp.host/")) return realFetch(input, init);
+      const batch = JSON.parse(String(init?.body)) as SentPush[];
+      sentPushes.push(...batch);
+      return new Response(JSON.stringify({ data: batch.map(() => ({ status: "ok" })) }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    ownerToken = `ExponentPushToken[${UNIQUE}-owner]`;
+    borrowerToken = `ExponentPushToken[${UNIQUE}-borrower]`;
+    await db.insert(userPushTokens).values([{ userId: ownerId, token: ownerToken }, { userId: borrowerId, token: borrowerToken }]);
+  })();
+  return pushSetup;
+}
+
+after(async () => {
+  globalThis.fetch = realFetch;
+  await db.delete(userPushTokens).where(inArray(userPushTokens.userId, userIds)).catch(() => undefined);
+  await db.delete(userNotificationPrefs).where(inArray(userNotificationPrefs.userId, userIds)).catch(() => undefined);
+});
+
+const pushesTo = (token: string, title: string) => sentPushes.filter((m) => m.to === token && m.title === title);
+/** Pushes are sent without the request waiting for them: wait for it to arrive. */
+async function pushArrived(token: string, title: string, minimum = 1) {
+  for (let i = 0; i < 60 && pushesTo(token, title).length < minimum; i += 1) await new Promise((r) => setTimeout(r, 50));
+  return pushesTo(token, title);
+}
+/** Gives a push that should NOT be sent time to show up. */
+const settle = () => new Promise((r) => setTimeout(r, 400));
+const noticeFor = async (requestId: number, userId: number, type: string) =>
+  (await db.select().from(notifications).where(and(eq(notifications.requestId, requestId), eq(notifications.userId, userId), eq(notifications.type, type))))[0];
+
+test("the borrower marking an item returned pushes the owner with the notification's own words; the owner's settings are respected", async () => {
+  await withPushes();
+  const sent = await newRequest(hold({ status: "IN_PROGRESS", startDate: new Date("2026-10-01T00:00:00.000Z"), endDate: new Date("2026-10-08T00:00:00.000Z") }));
+  const response = await borrower.post(`/api/requests/${sent.id}/return`);
+  assert.equal(response.status, 200, await response.clone().text());
+  const notice = await noticeFor(sent.id, ownerId, "return_initiated");
+  const pushes = await pushArrived(ownerToken, notice.title);
+  assert.equal(pushes.length, 1, "one push");
+  assert.equal(pushes[0].body, notice.message);
+  assert.equal(pushes[0].data?.requestId, sent.id);
+  assert.equal(pushesTo(borrowerToken, notice.title).length, 0, "the borrower is not pushed about their own return");
+
+  await db.insert(userNotificationPrefs).values({ userId: ownerId, requests: false });
+  try {
+    const muted = await newRequest(hold({ status: "IN_PROGRESS", startDate: new Date("2026-10-01T00:00:00.000Z"), endDate: new Date("2026-10-08T00:00:00.000Z") }));
+    assert.equal((await borrower.post(`/api/requests/${muted.id}/return`)).status, 200);
+    const mutedNotice = await noticeFor(muted.id, ownerId, "return_initiated");
+    assert.ok(mutedNotice, "the in-app notification is still written");
+    await settle();
+    assert.equal(pushesTo(ownerToken, mutedNotice.title).length, 1, "still only the first push: Requests is switched off");
+  } finally {
+    await db.delete(userNotificationPrefs).where(eq(userNotificationPrefs.userId, ownerId));
+  }
+});
+
+test("the owner saying the item was not received pushes the borrower", async () => {
+  await withPushes();
+  const { id } = await newRequest(hold({ status: "RETURN_REQUESTED", returnRequestedAt: new Date("2026-10-02T00:00:00.000Z") }));
+  assert.equal((await owner.post(`/api/requests/${id}/return-not-received`)).status, 200);
+  const notice = await noticeFor(id, borrowerId, "return_not_received");
+  const pushes = await pushArrived(borrowerToken, "Return not received");
+  assert.equal(pushes.filter((m) => m.body === notice.message).length, 1);
+});
+
+test("proposing new terms, countering back and declining terms each push the other person once", async () => {
+  await withPushes();
+  // The owner counters a pending request.
+  const first = await newRequest({ status: "PENDING", requestType: "BORROW" });
+  const proposed = await owner.post(`/api/requests/${first.id}/counter-proposal`, { depositMethod: "in_app" });
+  assert.equal(proposed.status, 200, await proposed.clone().text());
+  const proposedNotice = await noticeFor(first.id, borrowerId, "terms_counter_proposed");
+  assert.equal((await pushArrived(borrowerToken, "New Terms Proposed")).filter((m) => m.body === proposedNotice.message).length, 1);
+
+  // The borrower declines them.
+  const declined = await borrower.post(`/api/requests/${first.id}/respond-to-counter`, { accept: false });
+  assert.equal(declined.status, 200, await declined.clone().text());
+  const declinedNotice = await noticeFor(first.id, ownerId, "terms_declined");
+  const declinedPushes = await pushArrived(ownerToken, "Terms Declined");
+  assert.equal(declinedPushes.filter((m) => m.body === declinedNotice.message).length, 1);
+
+  // Another request: the borrower counters back, and the owner is pushed.
+  const second = await newRequest({ status: "PENDING", requestType: "BORROW" });
+  assert.equal((await owner.post(`/api/requests/${second.id}/counter-proposal`, { depositMethod: "in_app" })).status, 200);
+  const before = pushesTo(ownerToken, "New Terms Proposed").length;
+  const back = await borrower.post(`/api/requests/${second.id}/respond-to-counter`, { counter: { depositMethod: "in_app" } });
+  assert.equal(back.status, 200, await back.clone().text());
+  const pushes = await pushArrived(ownerToken, "New Terms Proposed", before + 1);
+  assert.equal(pushes.length, before + 1);
+  assert.equal(pushes[pushes.length - 1].body, (await noticeFor(second.id, ownerId, "terms_counter_proposed")).message);
+});
+
+test("a damage report that opens a claim pushes the borrower about the claim only; with no deposit there is no claim, so 'Dispute Opened' is pushed", async () => {
+  await withPushes();
+  const withDeposit = await newRequest(hold({ status: "RETURN_REQUESTED", returnRequestedAt: new Date("2026-10-02T00:00:00.000Z") }));
+  const photo = await ownerReturnPhoto();
+  const claimed = await owner.post(`/api/requests/${withDeposit.id}/confirm-return`, { triggerDispute: true, conditionRating: 1, conditionNotes: "Cracked screen", sameCondition: false, disputePhotoUrl: photo });
+  assert.equal(claimed.status, 200, await claimed.clone().text());
+  assert.equal((await claimsFor(withDeposit.id)).length, 1);
+  await pushArrived(borrowerToken, "A claim was opened — you can respond");
+  await settle();
+  assert.equal(sentPushes.filter((m) => m.to === borrowerToken && m.title === "Dispute Opened").length, 0, "the claim push is the one push; not a second one for the same event");
+
+  const noDeposit = await newRequest(hold({ status: "RETURN_REQUESTED", returnRequestedAt: new Date("2026-10-02T00:00:00.000Z"), depositPaymentIntentId: null, depositStatus: null, depositMode: null, trustDepositAmount: "0.00" }));
+  const opened = await owner.post(`/api/requests/${noDeposit.id}/confirm-return`, { triggerDispute: true, conditionRating: 1, conditionNotes: "Smashed", sameCondition: false, disputePhotoUrl: await ownerReturnPhoto() });
+  assert.equal(opened.status, 200, await opened.clone().text());
+  assert.equal((await claimsFor(noDeposit.id)).length, 0, "no deposit, no claim");
+  const notice = await noticeFor(noDeposit.id, borrowerId, "dispute_opened");
+  assert.equal((await pushArrived(borrowerToken, "Dispute Opened")).filter((m) => m.body === notice.message).length, 1);
 });

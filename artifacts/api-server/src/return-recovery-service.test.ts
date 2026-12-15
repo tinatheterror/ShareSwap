@@ -298,6 +298,26 @@ test("a normal return sends only the merged return stamp, in hold mode and charg
   }
 });
 
+test("a completed return pushes the borrower 'Return Confirmed' once, with the notification's words; a repeat pushes nothing", async (t) => {
+  const pushes: { userId: number; title: string; body: string; data: Record<string, unknown> | undefined; category: string | undefined }[] = [];
+  const push = (async (userId: number, payload: { title: string; body: string; data?: Record<string, unknown> }, category?: string) => {
+    pushes.push({ userId, title: payload.title, body: payload.body, data: payload.data, category });
+  }) as never;
+  const { request, stripe } = await fixture(t, { mode: "authorization" });
+  const args = { requestId: request.id, conditionRating: 5, conditionNotes: "", sameCondition: true, stripeClient: stripe, push };
+
+  const first = await confirmApprovedReturn(args);
+  assert.equal(first.status, "completed");
+  const [notice] = await db.select().from(notifications).where(and(eq(notifications.requestId, request.id), eq(notifications.type, "return_confirmed")));
+  assert.equal(notice.title, "Return Confirmed");
+  assert.deepEqual(pushes.map((p) => [p.userId, p.title, p.body, p.category]), [[request.requesterId, "Return Confirmed", notice.message, "requests"]]);
+  assert.equal(pushes[0].data?.requestId, request.id);
+
+  const again = await confirmApprovedReturn(args);
+  assert.equal(again.status, "completed");
+  assert.equal(pushes.length, 1, "an already-completed return is not announced again");
+});
+
 test("an in-person return with a deposit says the in-person deposit can be returned; without one it is the plain stamp", async (t) => {
   const withDeposit = await fixture(t, { inPerson: true });
   const first = await confirmApprovedReturn({

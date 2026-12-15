@@ -230,6 +230,7 @@ import {
   valuationColumns, ValuationBudgetError, valueItemCached,
 } from "../valuation-service";
 import { conditionRatingForCondition, normalizeListingCondition } from "../listing-condition";
+import { notifyReturnDisputeResolved } from "../dispute-resolved-notice";
 import { CLAIM_RESPONSE_REMINDER_EVERY_MS, pushClaimOpenedToBorrower, sendClaimResponseReminders } from "../claim-response-reminders";
 import { RETURN_AUTO_CONFIRM_EVERY_MS, RETURN_AUTO_CONFIRM_JOB, resolveReturnAutoConfirmEnvMode, runReturnAutoConfirmSweep } from "../return-auto-confirm";
 import { claimCeiling, retryAdditionalCharges } from "../non-return-recovery";
@@ -7685,6 +7686,11 @@ Respond with ONLY the category name, nothing else.`
       itemId: request.items.id,
       requestId,
     });
+    sendPushToUser(otherUserId!, {
+      title: "New Terms Proposed",
+      body: `For ${isSwap ? "swap" : _cpType1} request on "${_cpItemShort1}"`,
+      data: { screen: "chat", chatUserId: req.user.id, requestId, itemId: request.items.id },
+    }, "requests").catch(() => {});
 
     res.json({ success: true, request: updated, message: "Counter-proposal sent" });
   });
@@ -7844,6 +7850,11 @@ Respond with ONLY the category name, nothing else.`
         itemId: request.items.id,
         requestId,
       });
+      sendPushToUser(otherUserId!, {
+        title: "New Terms Proposed",
+        body: `For ${isSwap ? "swap" : _cpType2} request on "${_cpItemShort2}"`,
+        data: { screen: "chat", chatUserId: req.user.id, requestId, itemId: request.items.id },
+      }, "requests").catch(() => {});
 
       return res.json({ success: true, request: updated, message: "Counter-proposal sent" });
     }
@@ -8074,6 +8085,11 @@ Respond with ONLY the category name, nothing else.`
         itemId: request.items.id,
         requestId,
       });
+      sendPushToUser(otherUserId!, {
+        title: "Terms Declined",
+        body: "The other party declined. The request has been cancelled.",
+        data: { screen: "chat", chatUserId: req.user.id, requestId, itemId: request.items.id },
+      }, "requests").catch(() => {});
 
       return res.json({ success: true, request: updated, message: "Request cancelled" });
     }
@@ -9764,13 +9780,15 @@ Respond with ONLY the category name, nothing else.`
         }
 
         const ownerId = request.items.ownerId!;
+        const returnInitiatedTitle = isEarlyReturn ? "EARLY RETURN INITIATED" : "Return initiated";
+        const returnInitiatedMessage = isEarlyReturn
+          ? `"${request.items.name}" is being returned early. Confirm receipt in chat.`
+          : `"${request.items.name}" has been returned. Confirm receipt in chat.`;
         await tx.insert(notifications).values({
           userId: ownerId,
           type: "return_initiated",
-          title: isEarlyReturn ? "EARLY RETURN INITIATED" : "Return initiated",
-          message: isEarlyReturn
-            ? `"${request.items.name}" is being returned early. Confirm receipt in chat.`
-            : `"${request.items.name}" has been returned. Confirm receipt in chat.`,
+          title: returnInitiatedTitle,
+          message: returnInitiatedMessage,
           itemId: request.items.id,
           requestId,
           isRead: false,
@@ -9786,7 +9804,13 @@ Respond with ONLY the category name, nothing else.`
           requestId,
         }).returning();
 
-        return { updated, isEarlyReturn, ownerId, returnMsg };
+        return {
+          updated, isEarlyReturn, ownerId, returnMsg,
+          ownerPush: {
+            title: returnInitiatedTitle, body: returnInitiatedMessage,
+            data: { screen: "chat", chatUserId: request.item_requests.requesterId, requestId, itemId: request.items.id },
+          },
+        };
       });
 
       if ("error" in result) return res.status(result.status).json({ error: result.error });
@@ -9794,6 +9818,8 @@ Respond with ONLY the category name, nothing else.`
       // Push via WebSocket so the owner's client immediately invalidates /api/requests
       // and shows the Confirm Return button without waiting for the 20s poll cycle.
       sendFrame(result.ownerId, { type: "new_message", message: result.returnMsg });
+      // Native push, same words as the notification, so the owner hears about it with the app closed.
+      sendPushToUser(result.ownerId, result.ownerPush, "requests").catch(() => {});
 
       res.json({
         success: true,
@@ -9873,15 +9899,21 @@ Respond with ONLY the category name, nothing else.`
       if (!updated) {
         return res.status(409).json({ error: "The return changed. Refresh and try again." });
       }
+      const notReceivedMessage = `The owner hasn't received "${request.items.name}". Please arrange the return and mark it returned again.`;
       await db.insert(notifications).values({
         userId: request.item_requests.requesterId,
         type: "return_not_received",
         title: "Return not received",
-        message: `The owner hasn't received "${request.items.name}". Please arrange the return and mark it returned again.`,
+        message: notReceivedMessage,
         itemId: request.items.id,
         requestId,
         isRead: false,
       });
+      sendPushToUser(request.item_requests.requesterId!, {
+        title: "Return not received",
+        body: notReceivedMessage,
+        data: { screen: "chat", chatUserId: req.user.id, requestId, itemId: request.items.id },
+      }, "requests").catch(() => {});
       return res.json({ success: true });
     } catch (error) {
       console.error("return-not-received error:", error);
@@ -10041,6 +10073,14 @@ Respond with ONLY the category name, nothing else.`
           requestId: request.item_requests.id,
           itemId: request.items.id,
         });
+        // A damage report with a deposit opens a claim, and the borrower was already pushed about that claim above: one push, not two.
+        if (!disputeClaimId) {
+          sendPushToUser(request.item_requests.requesterId!, {
+            title: "Dispute Opened",
+            body: depositCopy.disputeOpenedNotice(request.items.name.length > 20 ? request.items.name.slice(0, 20) + "…" : request.items.name),
+            data: { screen: "chat", chatUserId: request.items.ownerId, requestId, itemId: request.items.id },
+          }, "requests").catch(() => {});
+        }
 
         // System message scoped to the request thread
         const ownerId_disp = request.items.ownerId!;
@@ -13907,10 +13947,7 @@ Respond with ONLY the category name, nothing else.`
       await db.update(items).set({ isAvailable: true }).where(eq(items.id, request.items.id));
       notifyAvailabilitySubscribers(request.items.id, request.items.name).catch(() => {});
       // Notify both parties
-      await db.insert(notifications).values([
-        { userId: borrowerId, type: "dispute_resolved", title: "Dispute Resolved", message: `"${request.items.name.length > 20 ? request.items.name.slice(0, 20) + "…" : request.items.name}" return reviewed. No claim was upheld; you were not charged.`, itemId: request.items.id, requestId },
-        { userId: ownerId, type: "dispute_resolved", title: "Dispute Resolved", message: `"${request.items.name.length > 20 ? request.items.name.slice(0, 20) + "…" : request.items.name}" return reviewed. No claim was upheld; the borrower's hold was released.`, itemId: request.items.id, requestId },
-      ]);
+      await notifyReturnDisputeResolved({ borrowerId, ownerId, itemId: request.items.id, itemName: request.items.name, requestId });
 
       res.json({ success: true, decision });
     } catch (err) {

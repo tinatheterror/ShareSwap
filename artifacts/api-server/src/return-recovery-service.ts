@@ -14,6 +14,7 @@ import {
 import { drizzle } from "drizzle-orm/node-postgres";
 import { and, asc, eq, inArray, isNull, like, lte, or, sql } from "drizzle-orm";
 import * as depositCopy from "./deposit-copy";
+import { sendPushToUser } from "./push-notifications";
 import { DISPUTE_HOLD_MESSAGE, holdForDisputeReview } from "./platform-disputes";
 
 const RETURN_OPERATION_TYPE = "return_release";
@@ -83,6 +84,9 @@ export type ReturnRecoveryResult =
   | { status: "not_found"; error: string };
 
 type CompletionCallback = (context: ReturnRecoveryContext) => Promise<void>;
+
+/** The "Return Confirmed" notice written for the borrower when a return completes; pushed once the completion has committed. */
+export interface ReturnConfirmedNotice { userId: number; title: string; message: string; itemId: number; requestId: number; ownerId: number }
 
 type OperationSnapshot = {
   paymentIntentIds: string[];
@@ -864,7 +868,7 @@ async function finalizeReturn(
   key: string,
   expectedToken: string,
 ): Promise<
-  | { status: "completed"; request: typeof itemRequests.$inferSelect; context: ReturnRecoveryContext }
+  | { status: "completed"; request: typeof itemRequests.$inferSelect; context: ReturnRecoveryContext; returnNotice: ReturnConfirmedNotice }
   | { status: "blocked"; reason: string }
 > {
   return database.transaction(async (tx) => {
@@ -1014,6 +1018,7 @@ async function finalizeReturn(
       status: "completed" as const,
       request: updated,
       context: { request: row.request, item: row.item },
+      returnNotice: { userId: row.request.requesterId!, title: "Return Confirmed", message: finalNoticeMessage, itemId: row.item.id, requestId, ownerId: row.item.ownerId! },
     };
   });
 }
@@ -1063,6 +1068,7 @@ export async function confirmApprovedReturn({
   stripeClient,
   onCompleted,
   beforeFinalization,
+  push = sendPushToUser,
 }: {
   requestId: number;
   conditionRating?: number;
@@ -1071,6 +1077,8 @@ export async function confirmApprovedReturn({
   stripeClient: ReturnRecoveryStripeClient;
   onCompleted?: CompletionCallback;
   beforeFinalization?: () => void | Promise<void>;
+  /** Sends the "Return Confirmed" push; tests inject a fake. */
+  push?: typeof sendPushToUser;
 }): Promise<ReturnRecoveryResult> {
   const lock = await acquireRequestLock(requestId);
   if (!lock) {
@@ -1208,6 +1216,11 @@ export async function confirmApprovedReturn({
       // application pool; never invoke it while this client holds the advisory
       // lock or a reserved connection.
       await lock.release();
+      // Only the run that completed the return gets here (an already-completed return returned earlier), so the borrower is pushed once.
+      const notice = finalized.returnNotice;
+      Promise.resolve(push(notice.userId, {
+        title: notice.title, body: notice.message, data: { screen: "chat", chatUserId: notice.ownerId, requestId: notice.requestId, itemId: notice.itemId },
+      }, "requests")).catch(() => {});
       if (onCompleted) {
         try {
           await onCompleted(finalized.context);

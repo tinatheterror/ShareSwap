@@ -380,7 +380,9 @@ test("admins are alerted once, 48 hours before Stripe's evidence deadline and be
   await handleDisputeEvent(evt("charge.dispute.created", payload(sentId, sent.pi, { evidence_details: { due_by: Math.floor(hours(10).getTime() / 1000) } })));
   await markDisputeReviewed({ disputeId: sentId, adminId, note: "Evidence already sent to Stripe", evidenceSubmittedToStripe: true });
 
-  const first = await alertDisputeDeadlines(now);
+  const pushed: { userIds: number[]; title: string; body: string; category?: string }[] = [];
+  const push = (async (userIds: number[], payload: { title: string; body: string }, category?: string) => { pushed.push({ userIds, title: payload.title, body: payload.body, category }); }) as never;
+  const first = await alertDisputeDeadlines(now, push);
   assert.ok(first.evidence >= 1 && first.authorization >= 1);
   const typesFor = async (requestId: number) => (await db.select().from(notifications).where(and(eq(notifications.userId, adminId), eq(notifications.requestId, requestId)))).map((n) => n.type).sort();
   assert.deepEqual(await typesFor(near.requestId), ["admin_dispute_auth_expiring", "admin_dispute_evidence_due", "admin_dispute_review"]);
@@ -389,8 +391,18 @@ test("admins are alerted once, 48 hours before Stripe's evidence deadline and be
   const message = (await db.select().from(notifications).where(and(eq(notifications.userId, adminId), eq(notifications.type, "admin_dispute_auth_expiring"), eq(notifications.requestId, near.requestId))))[0].message;
   assert.match(message, new RegExp(`request #${near.requestId}`));
 
-  const second = await alertDisputeDeadlines(now);
+  // The evidence-due alert is also pushed to the admins (Payments), with the notification's own words, and only that alert is.
+  const evidenceNotice = (await db.select().from(notifications).where(and(eq(notifications.userId, adminId), eq(notifications.type, "admin_dispute_evidence_due"), eq(notifications.requestId, near.requestId))))[0];
+  const evidencePush = pushed.filter((p) => p.title === "Dispute evidence is due within 48 hours" && p.body === evidenceNotice.message);
+  assert.equal(evidencePush.length, 1);
+  assert.ok(evidencePush[0].userIds.includes(adminId));
+  assert.equal(evidencePush[0].category, "payments");
+  assert.ok(pushed.every((p) => p.title === "Dispute evidence is due within 48 hours"), "the deposit-hold alert is not part of this push");
+  const pushedBefore = pushed.length;
+
+  const second = await alertDisputeDeadlines(now, push);
   assert.deepEqual(second, { evidence: 0, authorization: 0 }, "once each");
+  assert.equal(pushed.length, pushedBefore, "and pushed once each");
   assert.equal((await typesFor(near.requestId)).length, 3);
   // Five days later the far one is inside the window and is alerted once.
   const later = await alertDisputeDeadlines(hours(24 * 4));

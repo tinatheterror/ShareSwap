@@ -72,6 +72,18 @@ test("freezing holds only that rental's earnings: the rest of the wallet stays a
   assert.deepEqual(await wallet(), { balance: 5500, pending: 9500 });
 });
 
+test("freezing pushes the owner 'Earnings on hold' once, with the notification's words (Payments); freezing again pushes nothing", async () => {
+  await db.delete(walletTransactions).where(eq(walletTransactions.userId, ownerId));
+  const sent: { userId: number; title: string; body: string; category?: string }[] = [];
+  const push = (async (userId: number, payload: { title: string; body: string }, category?: string) => { sent.push({ userId, title: payload.title, body: payload.body, category }); }) as never;
+  const { requestId } = await releasedRental("95.00", "150.00");
+  assert.ok(await freezeRentalEarnings(requestId, push));
+  const [notice] = await db.select().from(notifications).where(and(eq(notifications.requestId, requestId), eq(notifications.type, "rental_earnings_frozen")));
+  assert.deepEqual(sent, [{ userId: ownerId, title: "Earnings on hold", body: notice.message, category: "payments" }]);
+  assert.equal(await freezeRentalEarnings(requestId, push), null);
+  assert.equal(sent.length, 1, "nothing was frozen the second time, so nothing is pushed");
+});
+
 test("if part of the earnings was already withdrawn, only what is left is frozen and the shortfall is recorded", async () => {
   await db.delete(walletTransactions).where(eq(walletTransactions.userId, ownerId));
   const { requestId } = await releasedRental("95.00", "40.00");

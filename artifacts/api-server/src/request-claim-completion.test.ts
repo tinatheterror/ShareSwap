@@ -5,7 +5,7 @@ import {
   db, depositSettlementOperations, itemRequests, items, messages, notifications, pool, rentalPayouts, requestLifecycleEvents, securityClaims, users, walletTransactions,
 } from "@workspace/db";
 import { claimDepositTerminalAction } from "./deposit-renewal-service.js";
-import { completeRentalsWithResolvedClaims } from "./rental-claim-completion.js";
+import { completeRequestsWithResolvedClaims } from "./request-claim-completion.js";
 import { releaseStrandedRentalPayouts } from "./rental-payout-service.js";
 import { finalizeDisputeReleaseToBorrower, releaseRejectedClaim, settleApprovedClaim } from "./security-claims-service.js";
 
@@ -25,7 +25,7 @@ function fakeStripe(paymentIntentId: string) {
 }
 
 /** A rental whose return was reported damaged: DISPUTED, its payout held, the claim the report opened in the given state. */
-async function disputedRental(opts: { claimStatus?: string; settlement?: string; chargedDaysAgo?: number; requestType?: string; extra?: Partial<typeof itemRequests.$inferInsert> } = {}) {
+async function disputedRental(opts: { claimStatus?: string; settlement?: string; chargedDaysAgo?: number; requestType?: string; noPayout?: boolean; extra?: Partial<typeof itemRequests.$inferInsert> } = {}) {
   const pi = `pi_${unique}_${requestIds.length}`;
   const [request] = await db.insert(itemRequests).values({
     itemId, requesterId: borrowerId, requestType: opts.requestType ?? "RENT", status: "DISPUTED", paymentCurrency: "cad",
@@ -41,7 +41,7 @@ async function disputedRental(opts: { claimStatus?: string; settlement?: string;
     evidence: ["https://example.invalid/evidence.jpg"], borrowerNotifiedAt: new Date(), requestedAmount: "100.00",
     approvedAmount: claimStatus === "APPROVED" ? "40.00" : "0.00", ...(opts.settlement ? { settlementStatus: opts.settlement } : {}),
   }).returning();
-  const [payout] = await db.insert(rentalPayouts).values({
+  const [payout] = opts.noPayout ? [undefined as never] : await db.insert(rentalPayouts).values({
     userId: ownerId, requestId: request.id, amount: "50.00", rentalAmount: "50.00", platformFee: "5.00", processingFee: "1.00", netAmount: "44.00",
     status: "held", kind: "rental", createdAt: new Date(Date.now() - (opts.chargedDaysAgo ?? 4) * DAY),
   } as any).returning();
@@ -52,6 +52,9 @@ const state = async (requestId: number, payoutId: number) => ({
   request: (await db.select().from(itemRequests).where(eq(itemRequests.id, requestId)))[0].status,
   payout: (await db.select().from(rentalPayouts).where(eq(rentalPayouts.id, payoutId)))[0].status,
 });
+const requestStatus = async (requestId: number) => (await db.select({ s: itemRequests.status }).from(itemRequests).where(eq(itemRequests.id, requestId)))[0].s;
+const itemAvailable = async () => (await db.select({ a: items.isAvailable }).from(items).where(eq(items.id, itemId)))[0].a;
+const everyoneNotes = async (requestId: number) => db.select().from(notifications).where(eq(notifications.requestId, requestId));
 const ownerNotes = async (requestId: number) => (await db.select().from(notifications).where(and(eq(notifications.requestId, requestId), eq(notifications.userId, ownerId)))).sort((a, b) => a.id - b.id);
 const ownerBalance = async () => Number((await db.select({ b: users.rentalBalance }).from(users).where(eq(users.id, ownerId)))[0].b ?? 0);
 const fakePush = () => {
@@ -94,7 +97,7 @@ test("owner wins: a settled claim completes the disputed rental, pays the owner 
   assert.deepEqual(await state(f.request.id, f.payout.id), { request: "DISPUTED", payout: "held" }, "settling the claim alone does not move the rental");
 
   const before = await ownerBalance();
-  const result = await completeRentalsWithResolvedClaims({ onlyRequestIds: [f.request.id] });
+  const result = await completeRequestsWithResolvedClaims({ onlyRequestIds: [f.request.id] });
   assert.deepEqual([result.completed, result.released], [[f.request.id], [f.request.id]]);
   assert.deepEqual(await state(f.request.id, f.payout.id), { request: "COMPLETED", payout: "released" });
   assert.equal(Math.round((await ownerBalance() - before) * 100), 4400, "the owner's net earnings reached the wallet");
@@ -110,7 +113,7 @@ test("renter wins: a rejected claim whose deposit was returned completes the ren
   assert.equal((await db.select().from(securityClaims).where(eq(securityClaims.id, f.claim.id)))[0].settlementStatus, "SETTLED");
   assert.deepEqual(await state(f.request.id, f.payout.id), { request: "DISPUTED", payout: "held" });
 
-  await completeRentalsWithResolvedClaims({ onlyRequestIds: [f.request.id] });
+  await completeRequestsWithResolvedClaims({ onlyRequestIds: [f.request.id] });
   assert.deepEqual(await state(f.request.id, f.payout.id), { request: "COMPLETED", payout: "released" });
   assert.equal(Math.round((await ownerBalance() - before) * 100), 4400);
   assert.equal((await ownerNotes(f.request.id)).filter((n) => n.title === "Rental Payment Ready").length, 1);
@@ -119,7 +122,7 @@ test("renter wins: a rejected claim whose deposit was returned completes the ren
 test("while the earnings hold is still running the rental is completed, the payout stays held, the owner is told the date, and the release job pays it later", async () => {
   const f = await disputedRental({ claimStatus: "SETTLED", settlement: "SETTLED", chargedDaysAgo: 1 });
   const { sent, push } = fakePush();
-  const result = await completeRentalsWithResolvedClaims({ onlyRequestIds: [f.request.id], push });
+  const result = await completeRequestsWithResolvedClaims({ onlyRequestIds: [f.request.id], push });
   assert.deepEqual([result.completed, result.released, result.told], [[f.request.id], [], [f.request.id]]);
   assert.deepEqual(await state(f.request.id, f.payout.id), { request: "COMPLETED", payout: "held" });
   const [note] = (await ownerNotes(f.request.id)).filter((n) => n.type === "rental_claim_resolved");
@@ -136,7 +139,7 @@ test("a claim that is still open keeps the rental disputed and the payout held; 
   const open = await disputedRental({ claimStatus: "UNDER_REVIEW" });
   const rejectedButNotReleased = await disputedRental({ claimStatus: "REJECTED", settlement: "PENDING" });
   const inFlight = await disputedRental({ claimStatus: "SETTLED", settlement: "SETTLED", extra: { depositOperationToken: "someone-is-mid-operation" } });
-  const result = await completeRentalsWithResolvedClaims({ onlyRequestIds: [open.request.id, rejectedButNotReleased.request.id, inFlight.request.id] });
+  const result = await completeRequestsWithResolvedClaims({ onlyRequestIds: [open.request.id, rejectedButNotReleased.request.id, inFlight.request.id] });
   assert.deepEqual(result.completed, []);
   for (const f of [open, rejectedButNotReleased, inFlight]) assert.deepEqual(await state(f.request.id, f.payout.id), { request: "DISPUTED", payout: "held" });
 });
@@ -147,21 +150,43 @@ test("with two claims the rental completes only when both are resolved", async (
     requestId: f.request.id, ownerId, borrowerId, claimType: "damage", status: "CUSTOMER_RESPONSE_PENDING", reason: "Another problem",
     evidence: ["https://example.invalid/b.jpg"], borrowerNotifiedAt: new Date(), requestedAmount: "10.00",
   }).returning();
-  assert.deepEqual((await completeRentalsWithResolvedClaims({ onlyRequestIds: [f.request.id] })).completed, []);
+  assert.deepEqual((await completeRequestsWithResolvedClaims({ onlyRequestIds: [f.request.id] })).completed, []);
   await db.update(securityClaims).set({ status: "SETTLED", settlementStatus: "SETTLED" }).where(eq(securityClaims.id, second.id));
-  assert.deepEqual((await completeRentalsWithResolvedClaims({ onlyRequestIds: [f.request.id] })).completed, [f.request.id]);
+  assert.deepEqual((await completeRequestsWithResolvedClaims({ onlyRequestIds: [f.request.id] })).completed, [f.request.id]);
 });
 
-test("repeating it changes nothing and tells the owner once; a borrow, which has no earnings, is left alone", async () => {
+test("repeating it changes nothing and tells the owner once", async () => {
   const f = await disputedRental({ claimStatus: "SETTLED", settlement: "SETTLED" });
-  await completeRentalsWithResolvedClaims({ onlyRequestIds: [f.request.id] });
-  const again = await completeRentalsWithResolvedClaims({ onlyRequestIds: [f.request.id] });
+  await completeRequestsWithResolvedClaims({ onlyRequestIds: [f.request.id] });
+  const again = await completeRequestsWithResolvedClaims({ onlyRequestIds: [f.request.id] });
   assert.deepEqual(again.completed, []);
   assert.equal((await ownerNotes(f.request.id)).filter((n) => n.title === "Rental Payment Ready").length, 1);
   assert.equal(Math.round((await ownerBalance()) * 100), 4400, "paid once");
+});
 
-  const borrow = await disputedRental({ claimStatus: "SETTLED", settlement: "SETTLED", requestType: "BORROW" });
-  assert.deepEqual((await completeRentalsWithResolvedClaims({ onlyRequestIds: [borrow.request.id] })).completed, []);
+test("a disputed borrow whose claim was settled is completed and its item listed again, with no earnings and no notification", async () => {
+  for (const claim of [{ claimStatus: "SETTLED", settlement: "SETTLED" }, { claimStatus: "REJECTED", settlement: "SETTLED" }]) {
+    await db.update(items).set({ isAvailable: false }).where(eq(items.id, itemId));
+    const f = await disputedRental({ ...claim, requestType: "BORROW", noPayout: true });
+    const result = await completeRequestsWithResolvedClaims({ onlyRequestIds: [f.request.id] });
+    assert.deepEqual([result.completed, result.released, result.told], [[f.request.id], [], []], claim.claimStatus);
+    assert.equal(await requestStatus(f.request.id), "COMPLETED", claim.claimStatus);
+    assert.equal(await itemAvailable(), true, `${claim.claimStatus}: the item is listed again`);
+    assert.deepEqual(await everyoneNotes(f.request.id), [], "nobody is notified");
+    const [event] = await db.select().from(requestLifecycleEvents).where(eq(requestLifecycleEvents.idempotencyKey, `request-completed-after-claim-${f.request.id}`));
+    assert.equal((event.details as { requestType: string }).requestType, "BORROW");
+    assert.deepEqual((await completeRequestsWithResolvedClaims({ onlyRequestIds: [f.request.id] })).completed, [], "once");
+  }
+});
+
+test("a disputed borrow with a claim still open, or a deposit release unfinished, stays disputed and unavailable", async () => {
+  await db.update(items).set({ isAvailable: false }).where(eq(items.id, itemId));
+  const open = await disputedRental({ claimStatus: "UNDER_REVIEW", requestType: "BORROW", noPayout: true });
+  const unreleased = await disputedRental({ claimStatus: "REJECTED", settlement: "PENDING", requestType: "BORROW", noPayout: true });
+  const result = await completeRequestsWithResolvedClaims({ onlyRequestIds: [open.request.id, unreleased.request.id] });
+  assert.deepEqual(result.completed, []);
+  assert.deepEqual([await requestStatus(open.request.id), await requestStatus(unreleased.request.id)], ["DISPUTED", "DISPUTED"]);
+  assert.equal(await itemAvailable(), false);
 });
 
 test("the admin's 'release the deposit to the borrower' decision still completes the rental and the release job still pays the owner", async () => {

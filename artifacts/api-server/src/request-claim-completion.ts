@@ -6,17 +6,18 @@ import { earningsNotBefore } from "./rental-earnings-hold";
 import { releaseHeldRentalPayout, type PayoutReadinessStripe } from "./rental-payout-service";
 
 /**
- * A rental whose return was reported damaged is DISPUTED, and its earnings stay held while that lasts (the release job skips it).
- * The claim the report opened is decided in the claims queue, and neither deciding it nor settling it moves the request, so without
- * this the rental stayed DISPUTED for good, its earnings held for good and its item unavailable for good.
+ * A borrow or rental whose return was reported damaged is DISPUTED, and a rental's earnings stay held while that lasts (the release job
+ * skips it). The claim the report opened is decided in the claims queue, and neither deciding it nor settling it moves the request, so
+ * without this the request stayed DISPUTED for good, a rental's earnings held for good and the item unavailable for good.
  *
- * Once every claim on the rental is resolved, whichever way it went, the rental is COMPLETED (the same end state the admin's "release the
- * deposit to the borrower" decision gives it), the item is listed again and the owner's held earnings are released. The rental took place
- * either way: a claim decides who gets the deposit, not whether the owner is paid for the rental. The owner is told: "Rental Payment
- * Ready" when the money is released, or a notice with the date when the earnings hold since the renter's charge is still running.
+ * Once every claim on the request is resolved, whichever way it went, it is COMPLETED (the same end state the admin's "release the
+ * deposit to the borrower" decision gives it) and the item is listed again. A rental's held earnings are also released: the rental took
+ * place either way, and a claim decides who gets the deposit, not whether the owner is paid for the rental. The owner is told: "Rental
+ * Payment Ready" when the money is released, or a notice with the date when the earnings hold since the renter's charge is still running.
+ * A borrow has no earnings, so nothing else happens to it (its ShareCoin hold was settled by the handoff code), and nobody is notified.
  *
- * A claim is resolved when it is SETTLED, or REJECTED with its deposit release finished. A rental with a deposit operation in flight is
- * left alone. Safe to repeat (the status change claims each rental once), and it never throws.
+ * A claim is resolved when it is SETTLED, or REJECTED with its deposit release finished. A request with a deposit operation in flight is
+ * left alone. Safe to repeat (the status change claims each request once), and it never throws.
  */
 const CLAIMS_RESOLVED = sql`EXISTS (SELECT 1 FROM security_claims c WHERE c.request_id = ${itemRequests.id})
   AND NOT EXISTS (
@@ -26,7 +27,7 @@ const CLAIMS_RESOLVED = sql`EXISTS (SELECT 1 FROM security_claims c WHERE c.requ
 
 export interface ClaimCompletionResult { completed: number[]; released: number[]; told: number[] }
 
-export async function completeRentalsWithResolvedClaims(options: {
+export async function completeRequestsWithResolvedClaims(options: {
   onlyRequestIds?: number[];
   now?: Date;
   stripe?: PayoutReadinessStripe;
@@ -38,12 +39,12 @@ export async function completeRentalsWithResolvedClaims(options: {
   const result: ClaimCompletionResult = { completed: [], released: [], told: [] };
   try {
     const rows = await db
-      .select({ id: itemRequests.id, early: itemRequests.isEarlyReturn, ownerId: items.ownerId, itemId: items.id, itemName: items.name })
+      .select({ id: itemRequests.id, type: itemRequests.requestType, early: itemRequests.isEarlyReturn, ownerId: items.ownerId, itemId: items.id, itemName: items.name })
       .from(itemRequests)
       .innerJoin(items, eq(items.id, itemRequests.itemId))
       .where(and(
         eq(itemRequests.status, "DISPUTED"),
-        eq(itemRequests.requestType, "RENT"),
+        inArray(itemRequests.requestType, ["RENT", "BORROW"]),
         isNull(itemRequests.depositOperationToken),
         CLAIMS_RESOLVED,
         ...(options.onlyRequestIds ? [inArray(itemRequests.id, options.onlyRequestIds)] : []),
@@ -57,15 +58,16 @@ export async function completeRentalsWithResolvedClaims(options: {
             .returning({ id: itemRequests.id });
           if (!moved) return false;
           await tx.insert(requestLifecycleEvents).values({
-            requestId: row.id, eventType: "RENTAL_COMPLETED_AFTER_CLAIM", idempotencyKey: `rental-completed-after-claim-${row.id}`,
-            details: { from: "DISPUTED", reason: "every claim on the rental is resolved" },
+            requestId: row.id, eventType: "REQUEST_COMPLETED_AFTER_CLAIM", idempotencyKey: `request-completed-after-claim-${row.id}`,
+            details: { from: "DISPUTED", requestType: row.type, reason: "every claim on the request is resolved" },
           }).onConflictDoNothing();
           await releaseItemAfterClaimClosed(tx, row.id);
           return true;
         });
         if (!completed) continue;
         result.completed.push(row.id);
-        if (row.ownerId === null) continue;
+        // A borrow has no earnings: completing it and listing the item again is all there is to do.
+        if (row.type !== "RENT" || row.ownerId === null) continue;
 
         const [held] = await db.select({ net: rentalPayouts.netAmount, chargedAt: rentalPayouts.createdAt }).from(rentalPayouts)
           .where(and(eq(rentalPayouts.requestId, row.id), eq(rentalPayouts.status, "held"), eq(rentalPayouts.kind, "rental")))
@@ -83,12 +85,12 @@ export async function completeRentalsWithResolvedClaims(options: {
         Promise.resolve(push(row.ownerId, { title, body: message, data: { screen: "notifications", requestId: row.id, itemId: row.itemId } }, "payments")).catch(() => {});
         result.told.push(row.id);
       } catch (error) {
-        console.error(`[claim-completion] could not complete rental ${row.id} after its claim was resolved:`, error);
+        console.error(`[claim-completion] could not complete request ${row.id} after its claims were resolved:`, error);
       }
     }
   } catch (error) {
     console.error("[claim-completion] run failed:", error);
   }
-  if (result.completed.length) console.log(`[claim-completion] completed ${result.completed.length} rental(s) with resolved claims, released earnings on ${result.released.length}, told ${result.told.length}`);
+  if (result.completed.length) console.log(`[claim-completion] completed ${result.completed.length} request(s) with resolved claims, released earnings on ${result.released.length}, told ${result.told.length}`);
   return result;
 }

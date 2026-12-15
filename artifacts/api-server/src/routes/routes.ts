@@ -230,7 +230,7 @@ import {
 } from "../valuation-service";
 import { conditionRatingForCondition, normalizeListingCondition } from "../listing-condition";
 import { notifyReturnDisputeResolved } from "../dispute-resolved-notice";
-import { completeRentalsWithResolvedClaims } from "../rental-claim-completion";
+import { completeRequestsWithResolvedClaims } from "../request-claim-completion";
 import { CLAIM_RESPONSE_REMINDER_EVERY_MS, pushClaimOpenedToBorrower, sendClaimResponseReminders } from "../claim-response-reminders";
 import { RETURN_AUTO_CONFIRM_EVERY_MS, RETURN_AUTO_CONFIRM_JOB, resolveReturnAutoConfirmEnvMode, runReturnAutoConfirmSweep } from "../return-auto-confirm";
 import { claimCeiling, retryAdditionalCharges } from "../non-return-recovery";
@@ -10908,8 +10908,8 @@ Respond with ONLY the category name, nothing else.`
       await releaseItemAfterClaimClosed(db, claim.requestId).catch((error) => console.error("Could not make the item available after a rejected claim:", error));
       try { await releaseRejectedClaim(claim.id, stripe as any); }
       catch (error: any) { return res.status(409).json({ error: error.message || "Claim rejected but the deposit return requires review" }); }
-      // The deposit is back with the renter: if that was the last claim on a disputed rental, complete it and pay the owner now.
-      await completeRentalsWithResolvedClaims({ onlyRequestIds: [claim.requestId], stripe: stripe as any });
+      // The deposit is back with the renter: if that was the last claim on a disputed borrow or rental, complete it (and pay a rental's owner) now.
+      await completeRequestsWithResolvedClaims({ onlyRequestIds: [claim.requestId], stripe: stripe as any });
     }
     res.json(claim);
   });
@@ -10917,9 +10917,9 @@ Respond with ONLY the category name, nothing else.`
   app.post("/api/admin/claims/:id/settle", requireAdmin, csrfProtection, async (req, res) => {
     try {
       const settled = await settleApprovedClaim(Number(req.params.id), stripe as any);
-      // The claim is settled: if it was the last one on a disputed rental, complete it and pay the owner now.
+      // The claim is settled: if it was the last one on a disputed borrow or rental, complete it (and pay a rental's owner) now.
       const [claim] = await db.select({ requestId: securityClaims.requestId }).from(securityClaims).where(eq(securityClaims.id, Number(req.params.id))).limit(1);
-      if (claim) await completeRentalsWithResolvedClaims({ onlyRequestIds: [claim.requestId], stripe: stripe as any });
+      if (claim) await completeRequestsWithResolvedClaims({ onlyRequestIds: [claim.requestId], stripe: stripe as any });
       res.json(settled);
     }
     catch (error: any) { res.status(409).json({ error: error.message || "Settlement could not be completed" }); }
@@ -11754,9 +11754,9 @@ Respond with ONLY the category name, nothing else.`
       void runExtensionExpiry();
       backgroundJobs.setInterval(() => void runExtensionExpiry(), EXTENSION_EXPIRY_INTERVAL_MS);
 
-      // Rentals whose claims were all decided are completed first, so the release below sees them (and any it could not pay at once).
+      // Borrows and rentals whose claims were all decided are completed first, so the release below sees them (and any it could not pay at once).
       const runEarningsRelease = async () => {
-        await completeRentalsWithResolvedClaims({ stripe: stripe as any });
+        await completeRequestsWithResolvedClaims({ stripe: stripe as any });
         await runRentalEarningsRelease(undefined, undefined, stripe as any);
       };
       void runEarningsRelease();

@@ -289,7 +289,3 @@ Handoff disputes, the auto-confirm and the earnings freeze are gone, with their 
 - the ShareCoin hold reasons `dispute_released`, `flag_rejected` and `dispute_settled` (allowed by the `sharecoin_holds_reason_check` constraint);
 - the wallet ledger kinds `rental_payout_freeze` and `rental_payout_unfreeze` and their labels in `wallet-summary.ts`.
 Drop them with a numbered migration once no database holds such rows (production has none: it launches from an empty database).
-
-## 25. A borrow stays DISPUTED after its claim is resolved
-
-A damage report sets the request to `DISPUTED` and opens a claim, and deciding or settling the claim never moved the request. For **rentals** that is now fixed (`rental-claim-completion.ts`: once every claim is resolved the rental is completed, the item listed again and the owner's held earnings released, whichever way the claim went). A **borrow** has no earnings, so it was left alone, but it has the same stuck `DISPUTED` status and its item stays unavailable until an admin completes it by hand (`/api/admin/transactions/:id/override`). Extend `completeRentalsWithResolvedClaims` to `BORROW` once the ShareCoin side (the hold settles at the handoff code, so it should be unaffected) has been checked.

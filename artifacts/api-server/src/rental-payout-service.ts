@@ -197,16 +197,51 @@ export async function findRetryablePayout(userId: number, payoutId: number, now:
  * so the owner is credited exactly once however often this is reached. With no held row there is
  * nothing to release: it logs and credits nothing rather than inventing an amount.
  */
+/** The slice of the Stripe client the "Rental Payment Ready" wording needs. */
+export type PayoutReadinessStripe = { accounts: { retrieve(id: string): Promise<{ payouts_enabled?: boolean | null }> } };
+
+/**
+ * Whether the owner can cash out now: false with no payout account or with payouts not enabled; true when Stripe says payouts are
+ * enabled; null when it cannot be told (no Stripe client given, or Stripe did not answer), in which case the usual wording is used.
+ */
+export async function ownerCanCashOut(ownerId: number, stripe?: PayoutReadinessStripe): Promise<boolean | null> {
+  try {
+    const [owner] = await db.select({ accountId: users.stripeConnectedAccountId }).from(users).where(eq(users.id, ownerId)).limit(1);
+    if (!owner?.accountId) return false;
+    if (!stripe) return null;
+    const account = await stripe.accounts.retrieve(owner.accountId);
+    return account.payouts_enabled === true;
+  } catch (error) {
+    console.error(`[payout] could not check whether owner ${ownerId} can cash out:`, error);
+    return null;
+  }
+}
+
+/** The "Rental Payment Ready" text. An owner who cannot cash out yet is asked to connect their bank; everyone else keeps the usual line. */
+export function rentalPaymentReadyMessage(args: { net: number; itemName: string; toBalanceDollars: string; paidToDebtsCents: number; canCashOut: boolean | null }): string {
+  const { net, itemName, toBalanceDollars, paidToDebtsCents, canCashOut } = args;
+  const connect = canCashOut === false ? " Connect your bank to cash out." : "";
+  if (paidToDebtsCents > 0) {
+    const short = itemName.length > 20 ? `${itemName.slice(0, 20)}…` : itemName;
+    return `$${net.toFixed(2)} earned from "${short}". $${(paidToDebtsCents / 100).toFixed(2)} went to a payment dispute you owe, and $${toBalanceDollars} is in your wallet.${connect}`;
+  }
+  if (canCashOut === false) return `$${net.toFixed(2)} from ${itemName} is ready.${connect}`;
+  const short = itemName.length > 20 ? `${itemName.slice(0, 20)}…` : itemName;
+  return `$${net.toFixed(2)} earned from "${short}" — ready to withdraw.`;
+}
+
 /**
  * Releases the held earnings of a rental to the owner, once the hold since the renter's charge has passed (EARNINGS_HOLD_DAYS).
  * Called at handoff and by the scheduled release job: whichever comes second is the one that releases, so the owner gets the
  * money at handoff or after the hold, whichever is later. Returns false (and leaves the payout held) while the hold is running.
  */
 export async function releaseHeldRentalPayout(args: {
-  requestId: number; ownerId: number; itemId: number; itemName: string; logTag: string; now?: Date;
+  requestId: number; ownerId: number; itemId: number; itemName: string; logTag: string; now?: Date; stripe?: PayoutReadinessStripe;
 }): Promise<boolean> {
   const { requestId, ownerId, itemId, itemName, logTag } = args;
   const now = args.now ?? new Date();
+  // Asked before the transaction (a Stripe call must not sit inside it): only used for the wording of the notification.
+  const canCashOut = await ownerCanCashOut(ownerId, args.stripe);
   const released = await db.transaction(async (tx) => {
     const [paidRequest] = await tx.select({ paymentCurrency: itemRequests.paymentCurrency }).from(itemRequests).where(eq(itemRequests.id, requestId)).limit(1);
     const currency = recordCurrency(paidRequest ?? {});
@@ -249,12 +284,9 @@ export async function releaseHeldRentalPayout(args: {
       userId: ownerId, kind: "rental_payout", amountCents: toCents(net), currency,
       requestId, rentalPayoutId: row.id, idempotencyKey: rentalEarningKey(row.id),
     });
-    const short = itemName.length > 20 ? `${itemName.slice(0, 20)}…` : itemName;
     await tx.insert(notifications).values({
       userId: ownerId, type: "payment_received", title: "Rental Payment Ready",
-      message: paidToDebts > 0
-        ? `$${net.toFixed(2)} earned from "${short}". $${(paidToDebts / 100).toFixed(2)} went to a payment dispute you owe, and $${toBalance} is in your wallet.`
-        : `$${net.toFixed(2)} earned from "${short}" — ready to withdraw.`,
+      message: rentalPaymentReadyMessage({ net, itemName, toBalanceDollars: toBalance, paidToDebtsCents: paidToDebts, canCashOut }),
       itemId, requestId, isRead: false,
     });
     return net;
@@ -319,7 +351,7 @@ export async function findStrandedHeldPayouts(options: { onlyRequestIds?: number
  * well as after a missed handoff release. Safe to run any number of times, and alongside the handoff paths.
  */
 export async function releaseStrandedRentalPayouts(
-  options: { dryRun?: boolean; onlyRequestIds?: number[]; now?: Date } = {},
+  options: { dryRun?: boolean; onlyRequestIds?: number[]; now?: Date; stripe?: PayoutReadinessStripe } = {},
 ): Promise<{ found: number; released: number }> {
   const now = options.now ?? new Date();
   const stranded = await findStrandedHeldPayouts({ onlyRequestIds: options.onlyRequestIds, now });
@@ -330,7 +362,7 @@ export async function releaseStrandedRentalPayouts(
   let released = 0;
   for (const row of stranded) {
     try {
-      if (await releaseHeldRentalPayout({ ...row, logTag: "Payout recovery", now })) released++;
+      if (await releaseHeldRentalPayout({ ...row, logTag: "Payout recovery", now, stripe: options.stripe })) released++;
     } catch (error) {
       console.error(`[payout-recovery] could not release the held payout of request ${row.requestId}:`, error);
     }
@@ -345,9 +377,9 @@ export const EARNINGS_RELEASE_INTERVAL_MS = 5 * 60 * 1000;
  * The scheduled job: credits the held earnings of every rental whose handoff has happened and whose hold since the renter's charge
  * has passed. Never throws (it runs on a timer); a failure is logged and the next run tries again.
  */
-export async function runRentalEarningsRelease(now: Date = new Date(), onlyRequestIds?: number[]): Promise<{ found: number; released: number }> {
+export async function runRentalEarningsRelease(now: Date = new Date(), onlyRequestIds?: number[], stripe?: PayoutReadinessStripe): Promise<{ found: number; released: number }> {
   try {
-    const result = await releaseStrandedRentalPayouts({ now, onlyRequestIds });
+    const result = await releaseStrandedRentalPayouts({ now, onlyRequestIds, stripe });
     if (result.found > 0) console.log(`[earnings-release] found=${result.found} released=${result.released}`);
     return result;
   } catch (error) {

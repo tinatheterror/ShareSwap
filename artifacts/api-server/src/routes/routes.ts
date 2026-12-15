@@ -9476,7 +9476,7 @@ Respond with ONLY the category name, nothing else.`
         // For RENT: release rental earnings to owner at handoff (not at return)
         if (requestType === 'RENT' && request.item_requests.rentalAmount) {
           try {
-            await releaseHeldRentalPayout({ requestId, ownerId, itemId: request.items.id, itemName: request.items.name, logTag: "PIN Handoff" });
+            await releaseHeldRentalPayout({ requestId, ownerId, itemId: request.items.id, itemName: request.items.name, logTag: "PIN Handoff", stripe: stripe as any });
           } catch (rentalPayoutErr) {
             console.error("Error releasing rental payment at PIN handoff:", rentalPayoutErr);
           }
@@ -11731,8 +11731,8 @@ Respond with ONLY the category name, nothing else.`
       // Rental earnings are released to the owner at handoff or EARNINGS_HOLD_DAYS after the renter's charge, whichever is later.
       // This job credits the ones whose hold has passed. It is not behind the handoff sweep's switch (which defaults to dry-run):
       // without it, held earnings would never reach the owner.
-      void runRentalEarningsRelease();
-      backgroundJobs.setInterval(() => void runRentalEarningsRelease(), EARNINGS_RELEASE_INTERVAL_MS);
+      void runRentalEarningsRelease(undefined, undefined, stripe as any);
+      backgroundJobs.setInterval(() => void runRentalEarningsRelease(undefined, undefined, stripe as any), EARNINGS_RELEASE_INTERVAL_MS);
 
       // Return auto-confirm: an owner who has not confirmed a return 48 hours after the borrower marked it returned has it confirmed
       // for them as "same condition" (deposit released). OFF unless RETURN_AUTO_CONFIRM_MODE is dry-run or live, or a job_switches row

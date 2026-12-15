@@ -49,17 +49,12 @@ export function shortDate(iso: string): string {
 
 /**
  * The small line under a history row's amount. Pending earnings say when they become available: the later of handoff and
- * 3 days after the renter paid ("Available Dec 18" once the handoff has happened, otherwise at handoff and not before then).
+ * 3 days after the renter paid ("Available Dec 18" once the handoff has happened, "Available after handoff" before it, with no date).
  */
 export function walletStatusLine(
   row: Pick<WalletTransactionRow, "state" | "statusText" | "availableAt" | "notBefore">,
-  now: Date = new Date(),
 ): string | null {
-  if (row.state === "pending") {
-    if (row.availableAt) return `Available ${shortDate(row.availableAt)}`;
-    if (row.notBefore && new Date(row.notBefore).getTime() > now.getTime()) return `Available at handoff, not before ${shortDate(row.notBefore)}`;
-    return "Available at handoff";
-  }
+  if (row.state === "pending") return row.availableAt ? `Available ${shortDate(row.availableAt)}` : "Available after handoff";
   return row.statusText ?? null;
 }
 

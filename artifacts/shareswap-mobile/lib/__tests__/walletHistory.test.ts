@@ -26,16 +26,16 @@ describe("walletRowDisplay", () => {
 });
 
 describe("walletStatusLine", () => {
-  const now = new Date("2026-12-14T12:00:00Z");
   it("says Available [date] once the handoff has happened", () => {
-    expect(walletStatusLine({ state: "pending", statusText: null, availableAt: "2026-12-18T12:00:00Z", notBefore: "2026-12-17T12:00:00Z" }, now)).toBe("Available Dec 18");
+    expect(walletStatusLine({ state: "pending", statusText: null, availableAt: "2026-12-18T12:00:00Z", notBefore: "2026-12-17T12:00:00Z" })).toBe("Available Dec 18");
   });
-  it("before the handoff, says it is available at handoff and not before the end of the hold", () => {
-    expect(walletStatusLine({ state: "pending", statusText: null, availableAt: null, notBefore: "2026-12-17T12:00:00Z" }, now)).toBe("Available at handoff, not before Dec 17");
-    expect(walletStatusLine({ state: "pending", statusText: null, availableAt: null, notBefore: "2026-12-10T12:00:00Z" }, now)).toBe("Available at handoff");
+  it("before the handoff, says Available after handoff with no date, whatever the end of the hold", () => {
+    expect(walletStatusLine({ state: "pending", statusText: null, availableAt: null, notBefore: "2026-12-17T12:00:00Z" })).toBe("Available after handoff");
+    expect(walletStatusLine({ state: "pending", statusText: null, availableAt: null, notBefore: "2026-12-10T12:00:00Z" })).toBe("Available after handoff");
+    expect(walletStatusLine({ state: "pending", statusText: null })).toBe("Available after handoff");
   });
   it("uses the server's status text for every other row", () => {
-    expect(walletStatusLine({ state: "completed", statusText: "Added to balance" }, now)).toBe("Added to balance");
-    expect(walletStatusLine({ state: "cancelled", statusText: null }, now)).toBeNull();
+    expect(walletStatusLine({ state: "completed", statusText: "Added to balance" })).toBe("Added to balance");
+    expect(walletStatusLine({ state: "cancelled", statusText: null })).toBeNull();
   });
 });

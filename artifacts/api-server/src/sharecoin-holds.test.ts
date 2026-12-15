@@ -8,12 +8,10 @@ import { registerRoutes } from "./routes/routes.js";
 import { enterHandoffCode } from "./handoff-test-helpers.js";
 import { ensureJobSwitchesTable, ensureScheduledJobRunsTable, ensureShareCoinHoldsTable } from "./startup-migrations.js";
 import { processHandoffDeadlines } from "./handoff-deadline-service.js";
-import { resolveHandoffDispute } from "./handoff-dispute-service.js";
 import {
   REQUEST_NOT_ACCEPTABLE_NOW_CODE,
   activeHoldFor,
   cancelAcceptedRequestsWithoutHolds,
-  placeHold,
   quoteInputFromRows,
   quoteRequest,
   releaseHoldsOfEndedRequests,
@@ -385,47 +383,6 @@ test("a hold on a request that ended without releasing it reserves nothing, and 
   assert.equal(await spendableBalance(requesterId), 50, "already not counted");
   assert.ok((await releaseHoldsOfEndedRequests()) >= 1);
   assert.deepEqual((await holdsOf(borrow.id)).map((h) => [h.status, h.reason]), [["RELEASED", "expired"]]);
-  await setCoins(requesterId, 100);
-});
-
-// ── Disputes ──────────────────────────────────────────────────────────────────────
-
-async function disputedBorrow() {
-  const borrow = await pendingBorrow({ status: "HANDOFF_DISPUTED" } as any);
-  const row = await loadRequest(borrow.id);
-  const quote = await quoteRequest(quoteInputFromRows(row.item_requests, row.items));
-  const placed = await db.transaction((tx) => placeHold(tx, borrow.id, quote));
-  assert.ok(placed.ok);
-  return borrow;
-}
-
-test("a dispute keeps the hold while it is open; the handoff standing settles it", async () => {
-  await setCoins(requesterId, 40);
-  await setCoins(ownerId, 0);
-  const borrow = await disputedBorrow();
-  assert.equal((await activeHoldFor(borrow.id))?.amount, 14, "still held while the dispute is open");
-  assert.equal(await spendableBalance(requesterId), 26);
-
-  const result = await resolveHandoffDispute({ requestId: borrow.id, decision: "owner", adminId: null, stripe: {} as any });
-  assert.equal(result.status, 200, JSON.stringify(result.body));
-  assert.deepEqual((await holdsOf(borrow.id)).map((h) => [h.status, h.reason]), [["SETTLED", "dispute_settled"]]);
-  assert.equal(await totalBalance(requesterId), 26);
-  assert.equal(await totalBalance(ownerId), 14);
-  await setCoins(requesterId, 100);
-  await setCoins(ownerId, 100);
-});
-
-test("a dispute decided for the borrower (the handoff did not happen) releases the hold and moves no coins", async () => {
-  await setCoins(requesterId, 40);
-  const borrow = await disputedBorrow();
-  const watched = await watchItem(borrow.id);
-  const result = await resolveHandoffDispute({ requestId: borrow.id, decision: "borrower", adminId: null, stripe: { paymentIntents: {}, refunds: {} } as any });
-  assert.equal(result.status, 200, JSON.stringify(result.body));
-  assert.equal(await requestStatus(borrow.id), "CANCELLED");
-  await assertWatcherTold(watched);
-  assert.deepEqual((await holdsOf(borrow.id)).map((h) => [h.status, h.reason]), [["RELEASED", "dispute_released"]]);
-  assert.equal(await totalBalance(requesterId), 40, "nothing moved");
-  assert.equal(await spendableBalance(requesterId), 40);
   await setCoins(requesterId, 100);
 });
 

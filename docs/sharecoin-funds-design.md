@@ -87,8 +87,8 @@ Pending requests do not expire (to be revisited after launch), so these rules ke
 
 ## Disputes, admin decisions and the hold table (follow-ups to Phase 2)
 
-- **No handoff disputes, no auto-confirm.** A handoff is confirmed by the code alone, so a borrow's ShareCoins settle when the code is entered (`handoff_pin`); there is no auto-confirm, no 24-hour dispute window and no delayed settlement. A request an earlier build left in `HANDOFF_DISPUTED` or `HANDOFF_FLAGGED` is cancelled and refunded once at boot (`stuck-handoff-cleanup.ts`), its hold released as `dispute_released`.
-- **Admin decisions.** `handoff-dispute-service.ts` still carries the refund path used by that boot cleanup (the exchange cancelled, payments refunded, deposit released, the hold released as `dispute_released`, or `flag_rejected` for a flagged exchange); the admin queue and its endpoints are gone.
+- **No handoff disputes, no auto-confirm.** A handoff is confirmed by the code alone, so a borrow's ShareCoins settle when the code is entered (`handoff_pin`); there is no auto-confirm, no 24-hour dispute window and no delayed settlement. The code that decided and cleaned up old handoff disputes (`handoff-dispute-service.ts`, `stuck-handoff-cleanup.ts`, the earnings freeze) has been removed.
+- **Admin decisions.** The handoff-dispute admin queue and endpoints are gone. The hold release reasons `dispute_released`, `flag_rejected` and `dispute_settled` stay allowed by the database constraint for rows an earlier build wrote.
 - **Monthly slot.** Releasing a borrow's hold (cancel, deposit timeout, expiry, declined terms, a dispute decided for the borrower, account deletion) gives the Free-plan monthly slot back, once, if it was counted in the window now running.
 - **Hold table.** `sharecoin_holds.request_id` is `ON DELETE RESTRICT`: a request with a hold cannot be deleted (delete the hold first). 0034 creates it that way; 0035 converts an older CASCADE table at startup.
 

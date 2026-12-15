@@ -101,7 +101,6 @@ import { isEmailShaped, publicName, publicUsername } from "../public-identity";
 import { normalizeWishlistName } from "../wishlist-names";
 import { scrubEmailUsernames, usernameScrubMiddleware } from "../username-scrub";
 import { e2eTestModeEnabled } from "../e2e-mode";
-import { freezeRentalEarnings } from "../rental-earnings-freeze";
 import { EARNINGS_RELEASE_INTERVAL_MS, MIN_PAYOUT, findRetryablePayout, runRentalEarningsRelease, releaseHeldRentalPayout, releaseStrandedRentalPayouts, reservePayout, sendPayout, type PayoutRow, type PayoutStripeClient } from "../rental-payout-service";
 import {
   claimDepositTerminalAction,
@@ -231,6 +230,7 @@ import {
 } from "../valuation-service";
 import { conditionRatingForCondition, normalizeListingCondition } from "../listing-condition";
 import { notifyReturnDisputeResolved } from "../dispute-resolved-notice";
+import { completeRentalsWithResolvedClaims } from "../rental-claim-completion";
 import { CLAIM_RESPONSE_REMINDER_EVERY_MS, pushClaimOpenedToBorrower, sendClaimResponseReminders } from "../claim-response-reminders";
 import { RETURN_AUTO_CONFIRM_EVERY_MS, RETURN_AUTO_CONFIRM_JOB, resolveReturnAutoConfirmEnvMode, runReturnAutoConfirmSweep } from "../return-auto-confirm";
 import { claimCeiling, retryAdditionalCharges } from "../non-return-recovery";
@@ -10908,12 +10908,20 @@ Respond with ONLY the category name, nothing else.`
       await releaseItemAfterClaimClosed(db, claim.requestId).catch((error) => console.error("Could not make the item available after a rejected claim:", error));
       try { await releaseRejectedClaim(claim.id, stripe as any); }
       catch (error: any) { return res.status(409).json({ error: error.message || "Claim rejected but the deposit return requires review" }); }
+      // The deposit is back with the renter: if that was the last claim on a disputed rental, complete it and pay the owner now.
+      await completeRentalsWithResolvedClaims({ onlyRequestIds: [claim.requestId], stripe: stripe as any });
     }
     res.json(claim);
   });
 
   app.post("/api/admin/claims/:id/settle", requireAdmin, csrfProtection, async (req, res) => {
-    try { res.json(await settleApprovedClaim(Number(req.params.id), stripe as any)); }
+    try {
+      const settled = await settleApprovedClaim(Number(req.params.id), stripe as any);
+      // The claim is settled: if it was the last one on a disputed rental, complete it and pay the owner now.
+      const [claim] = await db.select({ requestId: securityClaims.requestId }).from(securityClaims).where(eq(securityClaims.id, Number(req.params.id))).limit(1);
+      if (claim) await completeRentalsWithResolvedClaims({ onlyRequestIds: [claim.requestId], stripe: stripe as any });
+      res.json(settled);
+    }
     catch (error: any) { res.status(409).json({ error: error.message || "Settlement could not be completed" }); }
   });
   app.post("/api/admin/settlement-operations/:id/reconcile", requireAdmin, csrfProtection, async (req, res) => {
@@ -11746,8 +11754,13 @@ Respond with ONLY the category name, nothing else.`
       void runExtensionExpiry();
       backgroundJobs.setInterval(() => void runExtensionExpiry(), EXTENSION_EXPIRY_INTERVAL_MS);
 
-      void runRentalEarningsRelease(undefined, undefined, stripe as any);
-      backgroundJobs.setInterval(() => void runRentalEarningsRelease(undefined, undefined, stripe as any), EARNINGS_RELEASE_INTERVAL_MS);
+      // Rentals whose claims were all decided are completed first, so the release below sees them (and any it could not pay at once).
+      const runEarningsRelease = async () => {
+        await completeRentalsWithResolvedClaims({ stripe: stripe as any });
+        await runRentalEarningsRelease(undefined, undefined, stripe as any);
+      };
+      void runEarningsRelease();
+      backgroundJobs.setInterval(() => void runEarningsRelease(), EARNINGS_RELEASE_INTERVAL_MS);
 
       // Return auto-confirm: an owner who has not confirmed a return 48 hours after the borrower marked it returned has it confirmed
       // for them as "same condition" (deposit released). OFF unless RETURN_AUTO_CONFIRM_MODE is dry-run or live, or a job_switches row

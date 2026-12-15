@@ -19,7 +19,7 @@ import { recordCurrency } from "./payment-currency";
 // out of what we name. Every call carries a deterministic idempotency key, and "already refunded" counts as done, so the
 // caller can run this again after a failure and get the same result.
 
-export type RefundKeyPrefix = "expire" | "cancel" | "handoff-dispute";
+export type RefundKeyPrefix = "expire" | "cancel";
 
 export interface UpfrontRefund {
   kind: "platform_fee_refund" | "rental_refund";

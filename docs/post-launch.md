@@ -250,7 +250,7 @@ Consider auto-approving claims when the borrower/renter doesn't respond within 4
 
 **The gap.** Notifications are written to the `notifications` table in about 95 places, and each place has to remember to send its own push (`sendPushToUser`). Many forgot: "Rental Payment Ready" was one (fixed), and the list below is the rest. Nothing ties the two together, so a new notification silently ships without a push.
 
-**Already pushed (done).** Rental Payment Ready (and "Rental payment being processed"), Return initiated, Return not received, Return Confirmed, New Terms Proposed, Terms Declined, Dispute Opened, Dispute Resolved (admin resolves in the borrower's favour), Dispute evidence due (to admins), Earnings on hold.
+**Already pushed (done).** Rental Payment Ready (and "Rental payment being processed"), Return initiated, Return not received, Return Confirmed, New Terms Proposed, Terms Declined, Dispute Opened, Dispute Resolved (admin resolves in the borrower's favour), Dispute evidence due (to admins).
 
 **Proposed helper.** One function, for example `notifyMember({ userId, type, title, message, itemId, requestId, category, data })`, that writes the notification row and sends the push with the same title and text, and that:
 - takes the push **category** (`messages`, `requests`, `payments`, `achievements`, `sharecoins`) as a required argument, so every call decides it and the member's settings apply;
@@ -260,8 +260,8 @@ Consider auto-approving claims when the borrower/renter doesn't respond within 4
 Then replace the direct `insert(notifications)` calls one area at a time, and add a test that fails when a new `insert(notifications)` appears outside the helper.
 
 **Still without a push** (file, then the notice). Decide for each whether it should push; most should, a few are admin or low-value.
-- *Payments and wallet:* `rental-earnings-freeze.ts` is done; `wallet-chargebacks.ts` "A payment was disputed" (member copy; admins are pushed from `platform-disputes.ts`), "Dispute decided in your favour / against you", "An amount was recorded as owed to ShareSwap"; `security-claims-service.ts` "Payment reconciliation in progress", the hold-expired notice and four untitled ones; `non-return-recovery.ts` (two); ShareCoin earned or paid in `routes.ts` (+1 ShareCoin earned, swap offset coins).
-- *Requests, handoff and returns:* "Offer Withdrawn" (check it is not already covered by the cancel push), "Handoff Confirmed" (PIN handoff), "Delivery Confirmed", "Gift Completed / Received", "How did the return go?" (the review ask, `return-recovery-service.ts`), "Transaction Expired" (`handoff-deadline-service.ts`), "Handoff decided" (`handoff-dispute-service.ts`, two), "Request cancelled" on account deletion (`account-deletion/service.ts`).
+- *Payments and wallet:* `wallet-chargebacks.ts` "A payment was disputed" (member copy; admins are pushed from `platform-disputes.ts`), "Dispute decided in your favour / against you", "An amount was recorded as owed to ShareSwap"; `security-claims-service.ts` "Payment reconciliation in progress", the hold-expired notice and four untitled ones; `non-return-recovery.ts` (two); ShareCoin earned or paid in `routes.ts` (+1 ShareCoin earned, swap offset coins).
+- *Requests, handoff and returns:* "Offer Withdrawn" (check it is not already covered by the cancel push), "Handoff Confirmed" (PIN handoff), "Delivery Confirmed", "Gift Completed / Received", "How did the return go?" (the review ask, `return-recovery-service.ts`), "Transaction Expired" (`handoff-deadline-service.ts`), "Request cancelled" on account deletion (`account-deletion/service.ts`).
 - *Disputes and reports:* "Dispute won / lost" (`platform-disputes.ts`), the admin alerts "deposit hold expired" and "deposit hold expires within 48 hours" (`platform-disputes.ts`), "We reviewed your report" (`reports-service.ts`, two).
 - *Trust, reviews, badges and growth:* Trust score changes (gift, swap, rental, borrow return, penalties in `routes.ts`), "Level up" (`trust-score-service.ts`: pushed by the verification flow but not by the route path), New review received, Badge Unlocked (`achievement-awards.ts`), "Your Referral Paid Off!" / "Welcome Bonus!" (pushed by the verification path, not by the scheduled `payPendingReferrals`), "New Match For Your Wishlist", "Swap Match", "Verification Failed".
 - *Admin only, probably leave:* `account-deletion/persona-redaction.ts` redaction-failed alert.
@@ -272,5 +272,24 @@ Then replace the direct `insert(notifications)` calls one area at a time, and ad
 - *Terms Accepted* and *Request Accepted/Declined* are already pushed.
 
 **Found while doing this.**
-- **`freezeRentalEarnings` is never called** by the app (it is imported in `routes.ts` and used only by tests), so "Earnings on hold" is never created in production today and its new push cannot fire. Decide where the freeze belongs (a handoff dispute opened after an auto-confirm, per the comment in `rental-earnings-freeze.ts`) and call it there.
+- **"Earnings on hold" is gone.** `freezeRentalEarnings` had no caller since handoff disputes were removed (`ba20a11a`), so the notification and the push I added to it could never fire. The freeze code, `handoff-dispute-service.ts` and the boot cleanup `stuck-handoff-cleanup.ts` were removed together. If earnings should be protected while a damage claim or a chargeback is open, that is a new rule (see the open question under "Chargebacks" below); it does not need the old freeze.
 - "Return Confirmed" is pushed when the return completes. The earlier "Deposit released" / "Return Confirmation Pending" notices written by `updatePendingNotice` share the `return_confirmed` type but are not pushed (they are interim and are replaced by the final notice).
+
+## 23. Chargebacks: ShareSwap absorbs by default
+
+Chargebacks: ShareSwap absorbs by default. Review after launch whether to recover from owners.
+
+Today (`CHARGEBACK_RECOVERY_FROM_OWNERS` unset or not `true`) a Stripe dispute on a renter's payment is recorded in `platform_disputes`, admins are alerted and the owner is asked for evidence, but no member is charged and no wallet changes. With the switch on, the disputed amount becomes a recovery debt on the owner: it blocks withdrawals and is paid from their later earnings. Decide after launch, with real dispute volume, whether to turn it on, and if so whether earnings on a rental with an open dispute should also be held back.
+
+## 24. Remove the last traces of handoff disputes
+
+Handoff disputes, the auto-confirm and the earnings freeze are gone, with their boot cleanup. What is left is data and read-only code, kept because it describes stored rows and is read in many places:
+- the statuses `HANDOFF_DISPUTED`, `HANDOFF_FLAGGED` and `AWAITING_HANDOFF_CONFIRM` in the request lanes, item availability, the web and mobile status labels and the admin transaction list;
+- the `item_requests` columns `handoff_dispute_at`, `handoff_proof_deadline`, `handoff_proof_owner`, `handoff_proof_borrower` and `handoff_auto_advanced` (shown on the transaction page and in dispute evidence);
+- the ShareCoin hold reasons `dispute_released`, `flag_rejected` and `dispute_settled` (allowed by the `sharecoin_holds_reason_check` constraint);
+- the wallet ledger kinds `rental_payout_freeze` and `rental_payout_unfreeze` and their labels in `wallet-summary.ts`.
+Drop them with a numbered migration once no database holds such rows (production has none: it launches from an empty database).
+
+## 25. A borrow stays DISPUTED after its claim is resolved
+
+A damage report sets the request to `DISPUTED` and opens a claim, and deciding or settling the claim never moved the request. For **rentals** that is now fixed (`rental-claim-completion.ts`: once every claim is resolved the rental is completed, the item listed again and the owner's held earnings released, whichever way the claim went). A **borrow** has no earnings, so it was left alone, but it has the same stuck `DISPUTED` status and its item stays unavailable until an admin completes it by hand (`/api/admin/transactions/:id/override`). Extend `completeRentalsWithResolvedClaims` to `BORROW` once the ShareCoin side (the hold settles at the handoff code, so it should be unaffected) has been checked.

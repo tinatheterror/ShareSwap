@@ -38,7 +38,7 @@ export interface DisputeLiability {
  */
 export async function findDisputeLiability(paymentIntentId: string, disputedCents: number): Promise<DisputeLiability | null> {
   const [payout] = await db.select().from(rentalPayouts)
-    .where(and(eq(rentalPayouts.stripePaymentIntentId, paymentIntentId), inArray(rentalPayouts.status, ["released", "frozen", "held", "paid_out"])))
+    .where(and(eq(rentalPayouts.stripePaymentIntentId, paymentIntentId), inArray(rentalPayouts.status, ["released", "held", "paid_out"])))
     .orderBy(desc(rentalPayouts.id)).limit(1);
   if (payout?.requestId) {
     const [request] = await db.select({ paymentCurrency: itemRequests.paymentCurrency }).from(itemRequests).where(eq(itemRequests.id, payout.requestId)).limit(1);

@@ -3,6 +3,7 @@ import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Tex
 import * as ImagePicker from "expo-image-picker";
 import { Feather } from "@expo/vector-icons";
 import { useColors } from "@/hooks/useColors";
+import { formatPhotoTime } from "@/lib/conditionPhotoCopy";
 
 /** One photo in the strip: the local file shown at once, then "done" once the server has it (remoteId is what the server calls it). */
 export interface AttachedPhoto {
@@ -11,6 +12,8 @@ export interface AttachedPhoto {
   status: "uploading" | "done" | "error";
   remoteId?: string | number;
   error?: string;
+  /** When the server saved it (ISO), shown under the photo. */
+  at?: string | null;
 }
 
 /** JPEG quality used for every camera and library pick. The pickers compress on device before anything is uploaded. */
@@ -19,7 +22,7 @@ const PICK_QUALITY = 0.6;
 interface Options {
   max: number;
   /** Uploads one local file and answers the id the server gave it. */
-  upload: (uri: string) => Promise<{ id: string | number }>;
+  upload: (uri: string) => Promise<{ id: string | number; at?: string | null }>;
   /** Called when a finished photo is removed (the condition photos delete it on the server; a report just forgets it). */
   removeRemote?: (id: string | number) => Promise<void>;
 }
@@ -38,8 +41,8 @@ export function usePhotoAttachments({ max, upload, removeRemote }: Options) {
 
   const uploadOne = useCallback(async (photo: AttachedPhoto) => {
     try {
-      const { id } = await upload(photo.uri);
-      set(photosRef.current.map((p) => (p.key === photo.key ? { ...p, status: "done", remoteId: id } : p)));
+      const { id, at } = await upload(photo.uri);
+      set(photosRef.current.map((p) => (p.key === photo.key ? { ...p, status: "done", remoteId: id, at: at ?? new Date().toISOString() } : p)));
     } catch (error: any) {
       set(photosRef.current.map((p) => (p.key === photo.key ? { ...p, status: "error", error: error?.message || "Upload failed" } : p)));
     }
@@ -108,6 +111,38 @@ interface StripProps {
   disabled?: boolean;
 }
 
+/**
+ * One thumbnail that says what it is doing: a spinner while the image loads, and an error with Retry when it cannot be loaded
+ * (a grey box is never left standing in for a photo). Tapping a loaded photo calls onPress (view-only lists use it to enlarge).
+ */
+export function PhotoThumb({ uri, size = 72, onPress, label = "Photo" }: { uri: string | undefined; size?: number; onPress?: () => void; label?: string }) {
+  const colors = useColors();
+  const [state, setState] = useState<"loading" | "loaded" | "error">("loading");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => { setState("loading"); }, [uri]);
+  const box = { width: size, height: size, borderRadius: 8 };
+  return (
+    <View style={box} testID="photo-thumb">
+      <Pressable onPress={onPress} disabled={!onPress || state !== "loaded"} accessibilityLabel={label} accessibilityRole={onPress ? "button" : "image"}>
+        {uri ? (
+          <Image key={attempt} testID="photo-thumb-image" source={{ uri }} style={[box, { backgroundColor: colors.muted }]}
+            onLoad={() => setState("loaded")} onError={() => setState("error")} />
+        ) : <View style={[box, { backgroundColor: colors.muted }]} />}
+      </Pressable>
+      {state === "loading" && uri && (
+        <View style={[ss.overlay, { backgroundColor: "rgba(0,0,0,0.25)" }]} pointerEvents="none" testID="photo-thumb-loading"><ActivityIndicator color="#fff" /></View>
+      )}
+      {(state === "error" || !uri) && (
+        <Pressable style={[ss.overlay, { backgroundColor: "rgba(185,28,28,0.75)" }]} testID="photo-thumb-retry" accessibilityLabel="Retry loading photo"
+          onPress={() => { setState("loading"); setAttempt((n) => n + 1); }}>
+          <Feather name="refresh-cw" size={16} color="#fff" />
+          <Text style={ss.overlayText}>Couldn't load. Retry</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
 /** Thumbnails with remove buttons and per-photo upload state, plus the camera and library buttons. */
 export function PhotoStrip({ photos, max, onCamera, onLibrary, onRemove, onRetry, disabled }: StripProps) {
   const colors = useColors();
@@ -119,7 +154,8 @@ export function PhotoStrip({ photos, max, onCamera, onLibrary, onRemove, onRetry
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
           {photos.map((p) => (
             <View key={p.key} style={ss.thumbWrap}>
-              <Image source={{ uri: p.uri }} style={[ss.thumb, { backgroundColor: colors.muted }]} />
+              <View style={ss.thumbBox}>
+              <PhotoThumb uri={p.uri} />
               {p.status === "uploading" && (
                 <View style={ss.overlay}><ActivityIndicator color="#fff" /></View>
               )}
@@ -134,6 +170,8 @@ export function PhotoStrip({ photos, max, onCamera, onLibrary, onRemove, onRetry
                   <Feather name="x" size={12} color="#fff" />
                 </Pressable>
               )}
+              </View>
+              {formatPhotoTime(p.at) && <Text testID="photo-time" style={[ss.time, { color: colors.mutedForeground }]}>{formatPhotoTime(p.at)}</Text>}
             </View>
           ))}
         </ScrollView>
@@ -161,10 +199,12 @@ export function PhotoStrip({ photos, max, onCamera, onLibrary, onRemove, onRetry
 }
 
 const ss = StyleSheet.create({
-  thumbWrap: { width: 72, height: 72 },
+  thumbWrap: { width: 84 },
+  thumbBox: { width: 72, height: 72 },
+  time: { fontSize: 10, lineHeight: 13, marginTop: 3, fontFamily: "Inter_400Regular" },
   thumb: { width: 72, height: 72, borderRadius: 8 },
   overlay: { ...StyleSheet.absoluteFillObject, borderRadius: 8, backgroundColor: "rgba(0,0,0,0.45)", alignItems: "center", justifyContent: "center", gap: 2 },
-  overlayText: { color: "#fff", fontSize: 10 },
+  overlayText: { color: "#fff", fontSize: 9, textAlign: "center", paddingHorizontal: 2 },
   remove: { position: "absolute", top: -6, right: -6, width: 20, height: 20, borderRadius: 10, backgroundColor: "#111827", alignItems: "center", justifyContent: "center" },
   addBtn: { flex: 1, flexDirection: "row", gap: 6, borderWidth: 1, borderRadius: 10, paddingVertical: 10, alignItems: "center", justifyContent: "center" },
   addTxt: { fontSize: 13, fontFamily: "Inter_500Medium" },

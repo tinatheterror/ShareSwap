@@ -78,8 +78,9 @@ test("both people can read the photos and whether more can be added; anyone else
   for (const who of [owner, borrower]) {
     const response = await who.get(`/api/requests/${id}/condition-photos`);
     assert.equal(response.status, 200);
-    const body = (await response.json()) as { canAdd: boolean; max: number; photos: { mine: boolean }[] };
+    const body = (await response.json()) as { canAdd: boolean; max: number; requestType: string; photos: { mine: boolean }[] };
     assert.deepEqual([body.canAdd, body.max, body.photos.length], [true, 5, 1]);
+    assert.match(body.requestType, /^(BORROW|RENT)$/, "the type is sent so the apps can say Renter's or Borrower's photos");
   }
   const mine = ((await (await borrower.get(`/api/requests/${id}/condition-photos`)).json()) as any).photos[0].mine;
   const theirs = ((await (await owner.get(`/api/requests/${id}/condition-photos`)).json()) as any).photos[0].mine;

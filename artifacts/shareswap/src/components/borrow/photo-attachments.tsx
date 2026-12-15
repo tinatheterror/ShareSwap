@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, Loader2, RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { compressImage } from "@/lib/condition-photos";
+import { compressImage, formatPhotoTime } from "@/lib/condition-photos";
 import { uploadFileWithProgress } from "@/lib/queryClient";
 
 /** One photo in the strip: a local preview at once, then "done" once the server has it (remoteId is what the server calls it). */
@@ -14,6 +14,8 @@ export interface AttachedPhoto {
   remoteId?: string | number;
   error?: string;
   file?: File;
+  /** When the server saved it (ISO), shown under the photo. */
+  at?: string | null;
 }
 
 interface Options {
@@ -43,8 +45,8 @@ export function usePhotoAttachments({ max, uploadUrl, removeRemote }: Options) {
     if (!photo.file) return;
     try {
       const { blob, name } = await compressImage(photo.file);
-      const result = await uploadFileWithProgress<{ id: string | number }>(uploadUrl, blob, name, (f) => patch(photo.key, { progress: f }));
-      patch(photo.key, { status: "done", progress: 1, remoteId: result.id });
+      const result = await uploadFileWithProgress<{ id: string | number; at?: string | null }>(uploadUrl, blob, name, (f) => patch(photo.key, { progress: f }));
+      patch(photo.key, { status: "done", progress: 1, remoteId: result.id, at: result.at ?? new Date().toISOString() });
     } catch (error: any) {
       patch(photo.key, { status: "error", error: error?.message || "Upload failed" });
     }
@@ -96,6 +98,37 @@ interface StripProps {
   disabled?: boolean;
 }
 
+/**
+ * One thumbnail that says what it is doing: a spinner while the image loads, and an error with Retry when it cannot be loaded
+ * (a grey box is never left standing in for a photo). Clicking a loaded photo calls onOpen (view-only lists use it to enlarge).
+ */
+export function PhotoThumb({ src, onOpen, label = "Photo" }: { src: string; onOpen?: () => void; label?: string }) {
+  const [state, setState] = useState<"loading" | "loaded" | "error">("loading");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => { setState("loading"); }, [src]);
+  // A retry asks for the file again; a local blob: preview takes no query string.
+  const url = attempt > 0 && !src.startsWith("blob:") ? `${src}${src.includes("?") ? "&" : "?"}retry=${attempt}` : src;
+  return (
+    <div className="relative h-[72px] w-[72px]" data-testid="photo-thumb">
+      <button type="button" disabled={!onOpen || state !== "loaded"} onClick={onOpen} aria-label={label} className="block h-full w-full">
+        <img key={attempt} src={url} alt="" data-testid="photo-thumb-image" className="h-full w-full rounded-lg object-cover bg-muted"
+          onLoad={() => setState("loaded")} onError={() => setState("error")} />
+      </button>
+      {state === "loading" && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg bg-black/25 text-white" data-testid="photo-thumb-loading">
+          <Loader2 className="h-4 w-4 animate-spin" />
+        </div>
+      )}
+      {state === "error" && (
+        <button type="button" onClick={() => { setState("loading"); setAttempt((n) => n + 1); }} data-testid="photo-thumb-retry" aria-label="Retry loading photo"
+          className="absolute inset-0 flex flex-col items-center justify-center rounded-lg bg-red-700/75 px-1 text-center text-white text-[9px] leading-tight">
+          <RefreshCw className="h-4 w-4" />Couldn't load. Retry
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Thumbnails with remove buttons and upload progress, plus the file picker (on a phone it offers the camera too). */
 export function PhotoStrip({ photos, max, onFiles, onRemove, onRetry, disabled }: StripProps) {
   const input = useRef<HTMLInputElement>(null);
@@ -104,8 +137,9 @@ export function PhotoStrip({ photos, max, onFiles, onRemove, onRetry, disabled }
       {photos.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {photos.map((p) => (
-            <div key={p.key} className="relative h-[72px] w-[72px]" data-testid="photo-thumb">
-              <img src={p.preview} alt="" className="h-full w-full rounded-lg object-cover bg-muted" />
+            <div key={p.key} className="w-[84px]">
+            <div className="relative h-[72px] w-[72px]" data-testid="photo-cell">
+              <PhotoThumb src={p.preview} />
               {p.status === "uploading" && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center rounded-lg bg-black/50 text-white text-[11px]" role="progressbar" aria-valuenow={Math.round(p.progress * 100)}>
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -123,6 +157,8 @@ export function PhotoStrip({ photos, max, onFiles, onRemove, onRetry, disabled }
                   <X className="h-3 w-3" />
                 </button>
               )}
+            </div>
+            {formatPhotoTime(p.at) && <p className="mt-1 text-[10px] leading-tight text-muted-foreground" data-testid="photo-time">{formatPhotoTime(p.at)}</p>}
             </div>
           ))}
         </div>

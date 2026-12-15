@@ -91,7 +91,7 @@ export function addConditionPhotoRoutes(app: Express, deps: ConditionPhotoRouteD
       if (!ctx) return res.status(404).json({ error: "Request not found" });
       if (!ctx.role) return res.status(403).json({ error: "Unauthorized" });
       const photos = await conditionPhotosFor(requestId, userOf(req));
-      return res.json({ canAdd: conditionOpen(ctx.type, ctx.request.status), max: CONDITION_PHOTOS_MAX, photos });
+      return res.json({ canAdd: conditionOpen(ctx.type, ctx.request.status), max: CONDITION_PHOTOS_MAX, requestType: ctx.request.requestType, photos });
     } catch (error) {
       console.error("Error loading condition photos:", error);
       return res.status(500).json({ error: "Failed to load the photos" });

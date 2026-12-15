@@ -191,6 +191,51 @@ export function cancelToast(done: { alreadyCancelled: boolean; message: string }
   return { title: "Request cancelled", description: done.message };
 }
 
+/**
+ * The banner for the person who just cancelled. An owner who cancels a borrow or rental sees none: the chat line
+ * ("Rental fee and deposit refunded.") says what happened, and the refund banner is the renter's or borrower's.
+ * A swap or gift cancel, and "Already cancelled", still show their short banner.
+ */
+export function cancelNoticeFor(role: CancelRole, done: { alreadyCancelled: boolean; message: string }): { title: string; description?: string } | null {
+  const toast = cancelToast(done);
+  if (role === "owner" && toast.title === "Request cancelled") return null;
+  return toast;
+}
+
+/** How long a cancellation stays worth announcing to the renter or borrower who was not looking at the chat when it happened. */
+export const REFUND_BANNER_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+export interface ChatMessageForBanner {
+  id: number;
+  senderId?: number | null;
+  createdAt: string;
+  metadata?: Record<string, unknown> | null;
+}
+
+/**
+ * The refund banner for the renter or borrower, when the owner cancelled a paid request: the server stores the sentence (with the
+ * amounts that really went back) on the cancellation event. Shown only to the requester, never to the person who cancelled (they
+ * already got it as the cancel's own answer), once per event (`shown` holds the ids already announced), and only while it is recent.
+ */
+export function refundBannerFromChat(
+  messages: readonly ChatMessageForBanner[] | undefined,
+  viewer: { id: number | undefined; isRequester: boolean },
+  shown: ReadonlySet<number>,
+  now: number = Date.now(),
+): { messageId: number; title: string; description?: string } | null {
+  if (!messages || viewer.id === undefined || !viewer.isRequester) return null;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.metadata?.eventType !== "request_cancelled") continue;
+    const banner = m.metadata.refundBanner;
+    if (typeof banner !== "string" || !banner || m.senderId === viewer.id || shown.has(m.id)) return null;
+    const at = Date.parse(m.createdAt);
+    if (Number.isFinite(at) && now - at > REFUND_BANNER_MAX_AGE_MS) return null;
+    return { messageId: m.id, ...cancelToast({ alreadyCancelled: false, message: banner }) };
+  }
+  return null;
+}
+
 // ── The flow, as a hook both apps use ─────────────────────────────────────────
 
 export interface CancelContext {

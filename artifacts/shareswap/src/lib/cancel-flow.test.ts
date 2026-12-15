@@ -4,11 +4,13 @@ import {
   KEEP_BOOKING,
   cancelAction,
   cancelDialog,
+  cancelNoticeFor,
   cancelToast,
   depositPlaced,
   interpretCancelError,
   interpretCancelSuccess,
   isServerDecidedCancel,
+  refundBannerFromChat,
   submitCancel,
   type CancelRole,
 } from "@workspace/api-client-react/cancel-flow";
@@ -233,5 +235,46 @@ describe("the owner's cancel dialog says it lowers their trust score, only when 
     expect(depositPlaced({ depositMethod: "in_app", depositStatus: null })).toBe(false);
     expect(depositPlaced({ depositMethod: "in_app", depositStatus: "released" })).toBe(false);
     expect(depositPlaced({ depositMethod: "in_person", depositStatus: "held" })).toBe(false);
+  });
+});
+
+describe("the refund banner after a cancel", () => {
+  const BANNER = "Request cancelled. Your $20 rental fee, $25 deposit and $1.15 processing fee were refunded to your card. It may take 5–10 business days to appear.";
+  const recent = new Date("2026-12-15T12:00:00Z").getTime();
+  const event = (over: Record<string, unknown> = {}) => ({
+    id: 5, senderId: 1, createdAt: "2026-12-15T11:00:00Z",
+    metadata: { eventType: "request_cancelled", cancelledByRole: "owner", refundBanner: BANNER }, ...over,
+  });
+  const renter = { id: 2, isRequester: true };
+
+  it("an owner who cancels a borrow or rental sees no banner; a swap, a gift and 'already cancelled' still do", () => {
+    expect(cancelNoticeFor("owner", { alreadyCancelled: false, message: "Request cancelled. The renter's $20 rental payment was refunded." })).toBeNull();
+    expect(cancelNoticeFor("owner", { alreadyCancelled: false, message: "Swap cancelled." })).toEqual({ title: "Swap cancelled." });
+    expect(cancelNoticeFor("owner", { alreadyCancelled: true, message: "This request was already cancelled." })).toEqual({ title: "Already cancelled" });
+  });
+
+  it("a renter or borrower who cancels sees their banner with the amounts", () => {
+    expect(cancelNoticeFor("requester", { alreadyCancelled: false, message: BANNER })).toEqual({
+      title: "Request cancelled",
+      description: "Your $20 rental fee, $25 deposit and $1.15 processing fee were refunded to your card. It may take 5–10 business days to appear.",
+    });
+  });
+
+  it("the renter is shown the owner's cancellation, split into the title and the sentence", () => {
+    expect(refundBannerFromChat([event()], renter, new Set(), recent)).toEqual({
+      messageId: 5,
+      title: "Request cancelled",
+      description: "Your $20 rental fee, $25 deposit and $1.15 processing fee were refunded to your card. It may take 5–10 business days to appear.",
+    });
+  });
+
+  it("nobody else is shown it: not the owner, not the person who cancelled, not twice, not when it is old, not when no money went back", () => {
+    expect(refundBannerFromChat([event()], { id: 1, isRequester: false }, new Set(), recent)).toBeNull();
+    expect(refundBannerFromChat([event({ senderId: 2 })], renter, new Set(), recent)).toBeNull();
+    expect(refundBannerFromChat([event()], renter, new Set([5]), recent)).toBeNull();
+    expect(refundBannerFromChat([event()], renter, new Set(), recent + 25 * 60 * 60 * 1000)).toBeNull();
+    expect(refundBannerFromChat([event({ metadata: { eventType: "request_cancelled" } })], renter, new Set(), recent)).toBeNull();
+    expect(refundBannerFromChat([event()], { id: undefined, isRequester: true }, new Set(), recent)).toBeNull();
+    expect(refundBannerFromChat(undefined, renter, new Set(), recent)).toBeNull();
   });
 });

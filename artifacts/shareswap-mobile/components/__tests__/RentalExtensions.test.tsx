@@ -12,6 +12,7 @@ let mockType = "RENT";
 let mockEnd = "2099-01-01";
 let mockExtension: Record<string, unknown> | null = null;
 let mockActive: Record<string, unknown>[] = [];
+let mockExtraMessages: Record<string, unknown>[] = [];
 const mockQueryEnabled: Record<string, unknown> = {};
 let mockRequestsUnavailable = false;
 let mockRequestQueryFn: (() => unknown) | undefined;
@@ -89,7 +90,7 @@ jest.mock("@tanstack/react-query", () => ({
       id: 900, senderId: 2, receiverId: 1, requestId: 42, messageType: "event", isRead: true,
       content: "Extension requested", createdAt: "2026-08-02T10:00:00.000Z",
       metadata: { eventType: "extension_requested", days: 2, requestedEndDate: "2026-08-10T00:00:00.000Z", extensionId: 7, amount: 20, processingFee: 1.15 },
-    }], isLoading: false };
+    }, ...mockExtraMessages], isLoading: false };
     return { data: undefined, isLoading: false, error: null };
   },
 }));
@@ -145,6 +146,7 @@ beforeEach(() => {
   mockEnd = "2099-01-01";
   mockExtension = pending;
   mockActive = [pending];
+  mockExtraMessages = [];
 });
 
 test("the extension queries run for a RENTAL too (they used to run for borrows only, so a rental owner never saw Accept / Decline)", () => {
@@ -263,4 +265,48 @@ test("the owner's in-progress banner says renter for a rental and borrower for a
   mockType = "BORROW";
   act(() => { tree = renderer.create(<ChatScreen />); });
   expect(texts(tree)).toContain("The item is with the borrower. You'll be notified when they initiate a return.");
+});
+
+// ── The refund banner after the owner cancels a paid rental ──
+
+const REFUND_BANNER = "Request cancelled. Your $20 rental fee, $25 deposit and $1.15 processing fee were refunded to your card. It may take 5–10 business days to appear.";
+const cancelledByOwner = (sender: number, extra: Record<string, unknown> = {}) => ({
+  id: 901, senderId: sender, receiverId: sender === 1 ? 2 : 1, requestId: 42, messageType: "event", isRead: false,
+  content: "request_cancelled", createdAt: new Date().toISOString(),
+  metadata: { eventType: "request_cancelled", cancelledByRole: "owner", itemName: "Tent", refundBanner: REFUND_BANNER, ...extra },
+});
+const banner = (tree: renderer.ReactTestRenderer) => tree.root.findAllByProps({ testID: "cancel-outcome-banner" }).filter((n) => (n.type as unknown) === "View");
+
+test("the renter sees the refund banner when the owner cancelled a paid rental", () => {
+  mockUserId = 2;
+  mockExtraMessages = [cancelledByOwner(1)];
+  let tree!: renderer.ReactTestRenderer;
+  act(() => { tree = renderer.create(<ChatScreen />); });
+  expect(banner(tree)).toHaveLength(1);
+  expect(texts(tree)).toContain("Request cancelled");
+  expect(texts(tree)).toContain("Your $20 rental fee, $25 deposit and $1.15 processing fee were refunded to your card. It may take 5–10 business days to appear.");
+});
+
+test("the owner sees no banner for their own cancel of a paid rental", () => {
+  mockUserId = 1;
+  mockExtraMessages = [cancelledByOwner(1)];
+  let tree!: renderer.ReactTestRenderer;
+  act(() => { tree = renderer.create(<ChatScreen />); });
+  expect(banner(tree)).toHaveLength(0);
+});
+
+test("the owner sees no banner when the renter cancelled (the renter's banner is not shown to them)", () => {
+  mockUserId = 1;
+  mockExtraMessages = [cancelledByOwner(2, { cancelledByRole: "requester" })];
+  let tree!: renderer.ReactTestRenderer;
+  act(() => { tree = renderer.create(<ChatScreen />); });
+  expect(banner(tree)).toHaveLength(0);
+});
+
+test("a cancellation with no refund (no banner text on the event) shows nothing", () => {
+  mockUserId = 2;
+  mockExtraMessages = [cancelledByOwner(1, { refundBanner: undefined })];
+  let tree!: renderer.ReactTestRenderer;
+  act(() => { tree = renderer.create(<ChatScreen />); });
+  expect(banner(tree)).toHaveLength(0);
 });

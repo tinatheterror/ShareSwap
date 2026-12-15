@@ -206,7 +206,7 @@ test("with a hold placed the cancel is one call, with no 409 and no penalty; a r
   assert.deepEqual(body.outcome, {
     deposit: "hold_released", depositAmount: 42, platformFeeRefunded: 3.5, rentalRefunded: null, processingFeeKept: null,
   });
-  assert.match(body.message, /^Request cancelled\. Your \$42 deposit hold was released\. You were not charged\. Your \$3\.50 platform fee was refunded\./);
+  assert.match(body.message, /^Request cancelled\. Your \$3\.50 platform fee was refunded to your card\. Your \$42 deposit hold was released\. You were not charged\./);
   assert.equal(stripe.calls.capture.length, 0);
 
   // An old client that still sends the acknowledgment is simply ignored.

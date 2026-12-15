@@ -9,7 +9,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useWebSocket } from "@/hooks/use-websocket";
 import { queryClient } from "@/lib/queryClient";
-import { cancelAction, cancelDialog, cancelToast, depositPlaced, type CancelRole } from "@workspace/api-client-react/cancel-flow";
+import { cancelAction, cancelDialog, cancelNoticeFor, depositPlaced, refundBannerFromChat, type CancelRole } from "@workspace/api-client-react/cancel-flow";
 import { useCancelRequest } from "@/hooks/use-cancel-request";
 import { CancelDialog } from "@/components/cancel-dialog";
 import { apiRequest } from "@/lib/queryClient";
@@ -693,6 +693,16 @@ export function ChatWidget() {
     refetchInterval: 10_000, // Poll every 10s when a conversation is open as WebSocket fallback
   });
 
+  // The owner cancelled a paid request: the renter or borrower is told what went back to their card (the sentence comes from the cancellation event).
+  const announcedRefunds = useRef<Set<number>>(new Set());
+  const conversationRequest = activeConversationRequestId ? requests.find((r) => r.id === activeConversationRequestId) : undefined;
+  useEffect(() => {
+    const banner = refundBannerFromChat(messages, { id: user?.id, isRequester: !!conversationRequest && conversationRequest.requesterId === user?.id }, announcedRefunds.current);
+    if (!banner) return;
+    announcedRefunds.current.add(banner.messageId);
+    toast({ title: banner.title, description: banner.description });
+  }, [messages, user?.id, conversationRequest?.requesterId]);
+
   // Request mutations
   const acceptMutation = useMutation({
     mutationFn: async (requestId: number) => {
@@ -860,13 +870,14 @@ export function ChatWidget() {
       const res = await apiRequest("POST", `/api/requests/${requestId}/cancel`, body);
       return res.json();
     },
-    onDone: (done) => {
+    onDone: (done, context) => {
       qc.invalidateQueries({ queryKey: ["/api/requests"] });
       qc.invalidateQueries({ queryKey: ["/api/inbox"] });
       qc.invalidateQueries({ queryKey: ["/api/items"] });
       setCancelConfirmRequest(null);
-      const { title, description } = cancelToast(done);
-      toast({ title, description });
+      // The owner who cancels a borrow or rental sees no banner (the chat line says what was refunded); the renter or borrower gets theirs.
+      const notice = cancelNoticeFor(context.role, done);
+      if (notice) toast({ title: notice.title, description: notice.description });
     },
     onError: (message) => {
       setCancelConfirmRequest(null);

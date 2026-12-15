@@ -353,7 +353,7 @@ test("a BORROW with a platform fee refunds the fee as a payment_intent and relea
   ]);
   assert.deepEqual(stripe.calls.cancel.map((c) => c.id), ["pi_deposit_hold"]);
   assert.equal((result.body.outcome as any).platformFeeRefunded, 3.5);
-  assert.match(String(result.body.message), /Your \$3\.50 platform fee was refunded\. Refunds can take 5–10 days/);
+  assert.match(String(result.body.message), /^Request cancelled\. Your \$3\.50 platform fee was refunded to your card\. Your \$42 deposit hold was released\. You were not charged\. It may take 5–10 business days to appear\.$/);
 });
 
 // A rental: the rental payment is its own PaymentIntent (rental + processing fee), held on the payout. The renter forfeits only the fee.
@@ -385,7 +385,7 @@ test("RENT, the renter cancels: the hold, the platform fee and the RENTAL are gi
     [(result.body.outcome as any).rentalRefunded, (result.body.outcome as any).platformFeeRefunded, (result.body.outcome as any).depositAmount, (result.body.outcome as any).processingFeeKept],
     [10, 0.5, 30, 1],
   );
-  assert.match(String(result.body.message), /The \$1 processing fee is not refunded\.$/);
+  assert.match(String(result.body.message), /The \$1 processing fee is not refunded\. It may take 5–10 business days to appear\.$/);
   const [payout] = await db.select().from(rentalPayouts).where(eq(rentalPayouts.requestId, id));
   assert.equal(payout.status, "cancelled");
   const [ownerRow] = await db.select({ p: users.pendingRentalBalance }).from(users).where(eq(users.id, owner));
@@ -445,8 +445,8 @@ test("a refundable-charge BORROW, the borrower cancels: only the deposit is refu
   assert.equal((result.body.outcome as any).deposit, "charge_refunded");
   assert.equal((result.body.outcome as any).processingFeeKept, 3.15);
   assert.equal(((await chat(id)).find((m) => (m.metadata as any)?.eventType === "deposit_released")!.metadata as any).processingFeeRefunded, undefined, "the fee was kept: the stamp does not claim it came back");
-  assert.match(String(result.body.message), /Your \$42 refundable deposit was refunded to your card\./);
-  assert.match(String(result.body.message), /The \$3\.15 processing fee is not refunded\.$/);
+  assert.match(String(result.body.message), /^Request cancelled\. Your \$42 deposit was refunded to your card\./);
+  assert.match(String(result.body.message), /The \$3\.15 processing fee is not refunded\. It may take 5–10 business days to appear\.$/);
   assert.match((await chat(id)).find((m) => (m.metadata as any)?.eventType === "deposit_released")!.content ?? "", /Deposit refunded\. It may take 5–10 business days/);
 });
 
@@ -519,7 +519,7 @@ test("a RENT with a charged deposit, the renter cancels: deposit + rental are re
   assert.equal(outcome.deposit, "charge_refunded");
   assert.equal(outcome.rentalRefunded, 10);
   assert.equal(outcome.processingFeeKept, 1.5);
-  assert.match(String(result.body.message), /The \$1\.50 processing fee is not refunded\.$/);
+  assert.match(String(result.body.message), /The \$1\.50 processing fee is not refunded\. It may take 5–10 business days to appear\.$/);
   const [payout] = await db.select().from(rentalPayouts).where(eq(rentalPayouts.requestId, id));
   assert.equal(payout.status, "cancelled");
   const [ownerRow] = await db.select({ p: users.pendingRentalBalance }).from(users).where(eq(users.id, owner));
@@ -861,4 +861,65 @@ test("a RENT with a charged deposit, a block lies between the two: the stamp nam
     assert.equal(stamp.content, "✅ Rental fee, deposit and processing fee refunded. It may take 5–10 business days to show on your card.");
     await db.delete(userBlocks).where(eq(userBlocks.blockerId, renter));
   }
+});
+
+// ── The refund banner: the renter or borrower sees it (never the owner), with the amounts that really went back ──
+
+const cancelEvent = async (id: number) => (await chat(id)).find((m) => (m.metadata as any)?.eventType === "request_cancelled")!;
+
+test("RENT with a charged deposit, the owner cancels: the renter's cancellation event carries the banner, and the owner's own message says renter", async () => {
+  const owner = await newUser("owner");
+  const renter = await newUser("renter");
+  const { id, intents } = await combinedRent(owner, renter);
+  const stripe = fakeStripe({ intents, refundAmounts: { pi_platform_fee: 50 } });
+  stripe.intentStatus.set("pi_combined", "succeeded");
+
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: owner }, deps(stripe), NOW);
+
+  assert.equal(result.status, 200);
+  assert.equal(
+    ((await cancelEvent(id)).metadata as any).refundBanner,
+    "Request cancelled. Your $10 rental fee, $30 deposit, $1.50 processing fee and $0.50 platform fee were refunded to your card. It may take 5–10 business days to appear.",
+  );
+  assert.match(String(result.body.message), /The renter's \$10 rental payment was refunded\./);
+  assert.doesNotMatch(String(result.body.message), /borrower/);
+});
+
+test("RENT with a charged deposit, the renter cancels: the banner is the response, the processing fee is kept and says so", async () => {
+  const owner = await newUser("owner");
+  const renter = await newUser("renter");
+  const { id, intents } = await combinedRent(owner, renter);
+  const stripe = fakeStripe({ intents, refundAmounts: { pi_platform_fee: 50 } });
+  stripe.intentStatus.set("pi_combined", "succeeded");
+
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: renter }, deps(stripe), NOW);
+
+  const banner = "Request cancelled. Your $10 rental fee, $30 deposit and $0.50 platform fee were refunded to your card. The $1.50 processing fee is not refunded. It may take 5–10 business days to appear.";
+  assert.equal(result.body.message, banner);
+  assert.equal(((await cancelEvent(id)).metadata as any).refundBanner, banner);
+});
+
+test("a refundable-charge BORROW, the owner cancels: the borrower's banner names the deposit and processing fee, and the owner's message says borrower", async () => {
+  const owner = await newUser("owner");
+  const borrower = await newUser("borrower");
+  const { id } = await newRequest(owner, borrower, refundableCharge());
+  const stripe = fakeStripe({ intents: chargedIntent });
+  stripe.intentStatus.set("pi_refundable", "succeeded");
+
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: owner }, deps(stripe), NOW);
+
+  assert.equal(
+    ((await cancelEvent(id)).metadata as any).refundBanner,
+    "Request cancelled. Your $42 deposit and $3.15 processing fee were refunded to your card. It may take 5–10 business days to appear.",
+  );
+  assert.match(String(result.body.message), /^Request cancelled\. The borrower's \$42 refundable deposit was refunded to their card\.$/);
+});
+
+test("a cancel that moved no money to the card has no banner on the event", async () => {
+  const owner = await newUser("owner");
+  const borrower = await newUser("borrower");
+  const { id } = await newRequest(owner, borrower, withHold());
+  const result = await cancelBorrowRentRequest({ requestId: id, actorId: borrower }, deps(fakeStripe()), NOW);
+  assert.equal(result.status, 200);
+  assert.equal(((await cancelEvent(id)).metadata as any).refundBanner, undefined);
 });

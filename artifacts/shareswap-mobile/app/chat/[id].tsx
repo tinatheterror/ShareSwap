@@ -44,7 +44,7 @@ import { ClaimResponseSheet } from "@/components/ClaimResponseSheet";
 import { CancelDialog } from "@/components/CancelDialog";
 import { CancelOutcomeBanner } from "@/components/CancelOutcomeBanner";
 import { useCancelRequest } from "@/hooks/useCancelRequest";
-import { cancelAction, cancelDialog, cancelToast, depositPlaced, type CancelRole } from "@workspace/api-client-react/cancel-flow";
+import { cancelAction, cancelDialog, cancelNoticeFor, depositPlaced, refundBannerFromChat, type CancelRole } from "@workspace/api-client-react/cancel-flow";
 import { useModeration } from "@/components/ModerationActions";
 import { moderationErrorMessage } from "@/lib/moderation";
 import {
@@ -594,19 +594,29 @@ export default function ChatScreen() {
   const [cancelNotice, setCancelNotice] = useState<{ title: string; message?: string; tone: "success" | "error" } | null>(null);
   const cancelFlow = useCancelRequest({
     send: (cancelRequestId, body) => apiPost(`/api/requests/${cancelRequestId}/cancel`, body),
-    onDone: (done) => {
+    onDone: (done, context) => {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       invalidateAll();
       qc.invalidateQueries({ queryKey: ["/api/items"] });
       setLegacyCancelRole(null);
-      const { title, description } = cancelToast(done);
-      setCancelNotice({ title, message: description, tone: "success" });
+      // The owner who cancels a borrow or rental sees no banner (the chat line says what was refunded); the renter or borrower gets theirs.
+      const notice = cancelNoticeFor(context.role, done);
+      if (notice) setCancelNotice({ title: notice.title, message: notice.description, tone: "success" });
     },
     onError: (message) => {
       setLegacyCancelRole(null);
       setCancelNotice({ title: "Could not cancel", message, tone: "error" });
     },
   });
+
+  // The owner cancelled a paid request: the renter or borrower is told what went back to their card (the sentence comes from the cancellation event).
+  const announcedRefunds = useRef<Set<number>>(new Set());
+  useEffect(() => {
+    const banner = refundBannerFromChat(messages, { id: user?.id, isRequester: !!(request && request.requesterId === user?.id) }, announcedRefunds.current);
+    if (!banner) return;
+    announcedRefunds.current.add(banner.messageId);
+    setCancelNotice({ title: banner.title, message: banner.description, tone: "success" });
+  }, [messages, user?.id, request]);
 
   /** Either person has confirmed the handoff of a swap or gift: it can no longer be cancelled. */
   const handoffUnderway =

@@ -10,6 +10,7 @@ import {
 import * as depositCopy from "./deposit-copy";
 import {
   composeCancelMessage,
+  renterRefundBanner,
   REQUEST_ALREADY_CANCELLED_MESSAGE,
   type CancelDepositState,
 } from "./cancel-copy";
@@ -235,6 +236,41 @@ export async function cancelBorrowRentRequest(
     request.requestType === "RENT" &&
     (depositFeeRefunded || releases.some((r) => (r.rentalRefundedCents ?? 0) > 0) || upfront.some((refund) => refund.kind === "rental_refund" && Boolean(refund.refundId)));
 
+  const platformFee = upfront.find((r) => r.kind === "platform_fee_refund");
+  const rental = upfront.find((r) => r.kind === "rental_refund");
+  const platformFeeRefunded = dollars(platformFee?.amountCents);
+  // A rental whose deposit was charged is one payment: its rental comes back with the deposit release, not as a separate refund.
+  const combinedRentalCents = releases.reduce((sum, r) => sum + (r.rentalRefundedCents ?? 0), 0);
+  const rentalRefunded = dollars(rental?.amountCents) ?? (combinedRentalCents > 0 ? combinedRentalCents / 100 : null);
+  const deposit =
+    depositState === "authorized" ? "hold_released"
+    : depositState === "charged" ? "charge_refunded"
+    : depositState === "in_person" ? "in_person"
+    : "none";
+  const shownDepositAmount = depositState === "authorized" || depositState === "charged" ? depositAmount : null;
+  // The processing fee a requester forfeited: left on a refundable deposit charge, or on the rental payment (the request records its fee).
+  const keptCents =
+    (releases.find((r) => r.retainedFeeCents)?.retainedFeeCents ?? 0) +
+    (keepProcessingFee && rental?.refundId ? Math.round(Number(request.rentalProcessingFee ?? 0) * 100) : 0);
+  const processingFeeKept = keptCents > 0 ? keptCents / 100 : null;
+  const rentalRefundedUnknown = Boolean(rental && rental.amountCents === null && rental.refundId);
+  const platformFeeUnknown = Boolean(platformFee && platformFee.amountCents === null && platformFee.refundId);
+
+  // What went back to the requester's card, for their banner (also stored on the cancellation event, so the renter sees it when the owner cancels).
+  // A rental paid on its own comes back as one refund that carries its processing fee (unless the requester cancelled): split it for the banner.
+  const upfrontFeeCents = rental?.amountCents != null && !keepProcessingFee ? Math.min(rental.amountCents, Math.round(Number(request.rentalProcessingFee ?? 0) * 100)) : 0;
+  const feeBackCents = releases.reduce((sum, r) => sum + (r.refundedFeeCents ?? 0), 0) + upfrontFeeCents;
+  const rentalFeeShown = rentalRefunded !== null && upfrontFeeCents > 0 ? Math.round(rentalRefunded * 100 - upfrontFeeCents) / 100 : rentalRefunded;
+  const refundBanner = renterRefundBanner({
+    ...(rentalRefunded !== null || rentalRefundedUnknown ? { rentalFee: rentalFeeShown } : {}),
+    ...(depositState === "charged" ? { deposit: depositAmount } : {}),
+    ...(platformFeeRefunded !== null || platformFeeUnknown ? { platformFee: platformFeeRefunded } : {}),
+    ...(feeBackCents > 0 ? { processingFee: feeBackCents / 100 } : {}),
+    processingFeeKept,
+    depositHoldReleased: depositState === "authorized",
+    depositHoldAmount: depositAmount,
+  });
+
   let finalized: boolean;
   let penaltyPoints = 0;
   try {
@@ -301,7 +337,7 @@ export async function cancelBorrowRentRequest(
         receiverId: otherPartyId,
         content: "request_cancelled",
         messageType: "event",
-        metadata: { eventType: "request_cancelled", cancelledByRole: isOwner ? "owner" : "requester", itemName: item.name },
+        metadata: { eventType: "request_cancelled", cancelledByRole: isOwner ? "owner" : "requester", itemName: item.name, ...(refundBanner ? { refundBanner } : {}) },
         requestId,
       });
       if (hadDeposit && request.depositMethod !== "in_person") {
@@ -371,23 +407,6 @@ export async function cancelBorrowRentRequest(
     ).catch(() => {});
   }
 
-  const platformFee = upfront.find((r) => r.kind === "platform_fee_refund");
-  const rental = upfront.find((r) => r.kind === "rental_refund");
-  const platformFeeRefunded = dollars(platformFee?.amountCents);
-  // A rental whose deposit was charged is one payment: its rental comes back with the deposit release, not as a separate refund.
-  const combinedRentalCents = releases.reduce((sum, r) => sum + (r.rentalRefundedCents ?? 0), 0);
-  const rentalRefunded = dollars(rental?.amountCents) ?? (combinedRentalCents > 0 ? combinedRentalCents / 100 : null);
-  const deposit =
-    depositState === "authorized" ? "hold_released"
-    : depositState === "charged" ? "charge_refunded"
-    : depositState === "in_person" ? "in_person"
-    : "none";
-  const shownDepositAmount = depositState === "authorized" || depositState === "charged" ? depositAmount : null;
-  // The processing fee a requester forfeited: left on a refundable deposit charge, or on the rental payment (the request records its fee).
-  const keptCents =
-    (releases.find((r) => r.retainedFeeCents)?.retainedFeeCents ?? 0) +
-    (keepProcessingFee && rental?.refundId ? Math.round(Number(request.rentalProcessingFee ?? 0) * 100) : 0);
-  const processingFeeKept = keptCents > 0 ? keptCents / 100 : null;
 
   return {
     status: 200,
@@ -408,14 +427,15 @@ export async function cancelBorrowRentRequest(
         rentalRefunded,
         processingFeeKept,
       },
-      message: composeCancelMessage({
+      message: (!isOwner && refundBanner) || composeCancelMessage({
+        requestType: request.requestType,
         role: isOwner ? "owner" : "requester",
         depositState,
         depositAmount: shownDepositAmount,
         platformFeeRefunded,
         rentalRefunded,
-        platformFeeRefundedUnknownAmount: Boolean(platformFee && platformFee.amountCents === null && platformFee.refundId),
-        rentalRefundedUnknownAmount: Boolean(rental && rental.amountCents === null && rental.refundId),
+        platformFeeRefundedUnknownAmount: platformFeeUnknown,
+        rentalRefundedUnknownAmount: rentalRefundedUnknown,
         processingFeeKept,
       }),
     },

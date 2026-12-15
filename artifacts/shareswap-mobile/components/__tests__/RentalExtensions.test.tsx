@@ -255,3 +255,12 @@ test("after the due time, a pending borrow request shows 'Extension pending owne
   expect(needMoreTime(tree)).toBe(0);
   expect(texts(tree)).toContain("Extension pending owner approval");
 });
+
+test("the owner's in-progress banner says renter for a rental and borrower for a borrow", () => {
+  let tree!: renderer.ReactTestRenderer;
+  act(() => { tree = renderer.create(<ChatScreen />); });
+  expect(texts(tree)).toContain("The item is with the renter. You'll be notified when they initiate a return.");
+  mockType = "BORROW";
+  act(() => { tree = renderer.create(<ChatScreen />); });
+  expect(texts(tree)).toContain("The item is with the borrower. You'll be notified when they initiate a return.");
+});

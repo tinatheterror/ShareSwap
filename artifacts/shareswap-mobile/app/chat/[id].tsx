@@ -1529,7 +1529,7 @@ export default function ChatScreen() {
                     Handoff completed
                   </Text>
                   <Text style={[card.infoBannerText, { color: colors.mutedForeground }]}>
-                    The item is with the borrower. You'll be notified when they initiate a return.
+                    The item is with the {request.requestType === "RENT" ? "renter" : "borrower"}. You'll be notified when they initiate a return.
                   </Text>
                 </View>
 

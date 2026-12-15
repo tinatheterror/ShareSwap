@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+import { invalidateWishlists } from "@/lib/wishlist-cache";
 import { useLocation, Link } from "wouter";
 import {
   Coins,
@@ -175,6 +176,7 @@ export default function ItemDetailsPage() {
       return apiRequest("POST", "/api/wishlists/from-item", { itemId: Number(itemId) });
     },
     onSuccess: () => {
+      void invalidateWishlists(queryClient);
       toast({ title: "Added to wishlist", description: "We'll notify you when something similar is listed." });
     },
     onError: (err: any) => {

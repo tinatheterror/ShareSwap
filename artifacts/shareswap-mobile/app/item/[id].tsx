@@ -25,6 +25,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { apiGet, apiPost, apiDelete } from "@/lib/api";
+import { invalidateWishlists } from "@/lib/wishlistCache";
 import { fmtCalendarDate, fmtDate } from "@/lib/dateUtils";
 import { useAuth } from "@/context/AuthContext";
 import { borrowTrustDepositQuote } from "@/lib/deposit-calculator";
@@ -234,6 +235,7 @@ export default function ItemDetailScreen() {
   const wishlistMutation = useMutation({
     mutationFn: () => apiPost("/api/wishlists/from-item", { itemId: Number(id) }),
     onSuccess: () => {
+      void invalidateWishlists(qc);
       Alert.alert("Added to wishlist", "We'll notify you when something similar is listed.");
     },
     onError: () => {

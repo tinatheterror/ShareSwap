@@ -466,14 +466,15 @@ test("accepting a counter whose countered start has passed returns 409 for eithe
 // ── an owner's counter is already approved by the owner ────────────────────────
 
 async function eventsFor(requestId: number) {
-  const rows = await db.select().from(messages).where(eq(messages.requestId, requestId));
+  // Insert order (id): without an ORDER BY the rows come back in whatever order Postgres returns them, which varies between runs.
+  const rows = await db.select().from(messages).where(eq(messages.requestId, requestId)).orderBy(messages.id);
   return rows
     .filter((m) => m.messageType === "event")
     .map((m) => ({ type: (m.metadata as { eventType?: string } | null)?.eventType, senderId: m.senderId, receiverId: m.receiverId }));
 }
 
 async function notificationsFor(requestId: number) {
-  return db.select().from(notifications).where(eq(notifications.requestId, requestId));
+  return db.select().from(notifications).where(eq(notifications.requestId, requestId)).orderBy(notifications.id);
 }
 
 async function acceptCounterAs(client: TestClient, requestId: number) {

@@ -18,3 +18,8 @@ export function extensionAcceptLabel(amount: number | string | null | undefined)
   const n = Number(amount);
   return Number.isFinite(n) && n > 0 ? `Accept (${extensionMoney(n)})` : "Accept";
 }
+
+/** The chat stamp for a request: "⏳ Tina L. requested +1 day · New return date: Dec 25" (plain, like the other chat stamps). */
+export function extensionRequestedStampText(actor: string, days: number | undefined, newReturnDate: string | null): string {
+  return `⏳ ${actor} requested${days ? ` +${days} day${days === 1 ? "" : "s"}` : " more time"}${newReturnDate ? ` · New return date: ${newReturnDate}` : ""}`;
+}

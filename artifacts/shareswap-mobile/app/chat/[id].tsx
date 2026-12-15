@@ -37,7 +37,7 @@ import { conditionPhotosKey } from "@/lib/conditionPhotos";
 import { PostReturnReviewSheet } from "@/components/PostReturnReviewSheet";
 import CounterProposalSheet, { type CounterPayload } from "@/components/CounterProposalSheet";
 import ExtensionSheet from "@/components/ExtensionSheet";
-import { extensionAcceptLabel, extensionMoney, type ExtensionQuote } from "@/lib/extensionPrice";
+import { extensionAcceptLabel, extensionMoney, extensionRequestedStampText, type ExtensionQuote } from "@/lib/extensionPrice";
 import { ClaimSheet } from "@/components/ClaimSheet";
 import { ConditionPhotosRow, type ConditionPhotoItem } from "@/components/ConditionPhotosRow";
 import { ClaimResponseSheet } from "@/components/ClaimResponseSheet";
@@ -1253,7 +1253,7 @@ export default function ChatScreen() {
                       >
                         {acceptMutation.isPending
                           ? <ActivityIndicator size="small" color="#fff" />
-                          : <Text style={[card.btnLabel, { color: "#fff" }]}>{extensionAcceptLabel(pendingExtension?.rentalAmount)}</Text>
+                          : <Text style={[card.btnLabel, { color: "#fff" }]}>Accept</Text>
                         }
                       </Pressable>
                     )}
@@ -1548,18 +1548,25 @@ export default function ChatScreen() {
                     <Text style={[card.counterBannerText, { color: "#78350f" }]}>
                       New return date: {fmtCalendarDate(pendingExtension.requestedEndDate)}
                     </Text>
+                    {Number(pendingExtension.rentalAmount ?? 0) > 0 && (
+                      <Text testID="extension-charge-note" style={[card.counterBannerText, { color: "#78350f" }]}>
+                        {extensionMoney(Number(pendingExtension.rentalAmount))} charged to the renter when you accept
+                      </Text>
+                    )}
                     <View style={[card.btnRow, { marginTop: 6 }]}>
                       <Pressable
+                        testID="accept-extension"
                         style={[card.btn, { backgroundColor: PRIMARY, borderColor: PRIMARY, flex: 1 }]}
                         onPress={() => respondExtensionMutation.mutate("accept")}
                         disabled={respondExtensionMutation.isPending}
                       >
                         {respondExtensionMutation.isPending
                           ? <ActivityIndicator size="small" color="#fff" />
-                          : <Text style={[card.btnLabel, { color: "#fff" }]}>Accept</Text>
+                          : <Text style={[card.btnLabel, { color: "#fff" }]}>{extensionAcceptLabel(pendingExtension.rentalAmount)}</Text>
                         }
                       </Pressable>
                       <Pressable
+                        testID="decline-extension"
                         style={[card.btn, { borderColor: colors.border, flex: 1 }]}
                         onPress={() => respondExtensionMutation.mutate("decline")}
                         disabled={respondExtensionMutation.isPending}
@@ -1829,63 +1836,9 @@ export default function ChatScreen() {
                 et === "deposit_released" ? depositReleasedStamp(msg.metadata as { depositMode?: string | null; amount?: number | string | null; processingFeeRefunded?: boolean; rentalFeeRefunded?: boolean } | undefined, msg.senderId === (user as any)?.id) :
                 et === "extension_accepted" ? `✅ Extension accepted${extDate ? ` — new return date: ${fmtCalendarDate(extDate)}` : ""}` :
                 et === "extension_declined" ? `❌ Extension declined` :
-                et === "extension_requested" ? null :
+                et === "extension_requested" ? extensionRequestedStampText(actor, (msg.metadata as { days?: number } | null)?.days, extDate ? fmtCalendarDate(extDate) : null) :
                 et === "counter_proposed" ? null :
                 msg.content;
-
-              // The extension-requested card: the history entry, and for the owner, while it is the pending request, Accept / Decline right here
-              // (a rental extension shows its price: "Accept ($20)"; accepting charges the renter's saved card).
-              const extensionCard = et === "extension_requested" && msg.metadata
-                ? (() => {
-                    const days = msg.metadata.days as number | undefined;
-                    const reqEndDate = msg.metadata.requestedEndDate as string | undefined;
-                    const amount = Number(msg.metadata.amount ?? 0);
-                    const fee = Number(msg.metadata.processingFee ?? 0);
-                    const isPendingHere = !!pendingExtension && pendingExtension.id === (msg.metadata.extensionId as number | undefined);
-                    const canAnswer = isOwner && !isBorrower && isPendingHere;
-                    return (
-                      <View style={[card.counterBanner, { backgroundColor: "#fffbeb", borderColor: "#fcd34d", marginTop: 6 }]}>
-                        <Text style={[card.counterBannerTitle, { color: "#92400e" }]}>
-                          ⏳ {iActor ? "You requested" : `${actorName} requested`} +{days} day{days !== 1 ? "s" : ""}
-                        </Text>
-                        {reqEndDate && (
-                          <Text style={[card.counterBannerText, { color: "#78350f" }]}>
-                            New return date: {fmtCalendarDate(reqEndDate)}
-                          </Text>
-                        )}
-                        {amount > 0 && (
-                          <Text style={[card.counterBannerText, { color: "#78350f" }]}>
-                            {iActor
-                              ? `${extensionMoney(amount)} + $${fee.toFixed(2)} fee, charged only if the owner accepts`
-                              : `${extensionMoney(amount)} for the extra days, charged to the renter when you accept`}
-                          </Text>
-                        )}
-                        {canAnswer && (
-                          <View style={[card.btnRow, { marginTop: 6 }]}>
-                            <Pressable
-                              testID="chat-card-accept-extension"
-                              style={[card.btn, { backgroundColor: PRIMARY, borderColor: PRIMARY, flex: 1 }]}
-                              disabled={respondExtensionMutation.isPending}
-                              onPress={() => respondExtensionMutation.mutate("accept")}
-                            >
-                              {respondExtensionMutation.isPending
-                                ? <ActivityIndicator size="small" color="#fff" />
-                                : <Text style={[card.btnLabel, { color: "#fff" }]}>{extensionAcceptLabel(amount)}</Text>}
-                            </Pressable>
-                            <Pressable
-                              testID="chat-card-decline-extension"
-                              style={[card.btn, { borderColor: colors.border, flex: 1 }]}
-                              disabled={respondExtensionMutation.isPending}
-                              onPress={() => respondExtensionMutation.mutate("decline")}
-                            >
-                              <Text style={[card.btnLabel, { color: colors.foreground }]}>Decline</Text>
-                            </Pressable>
-                          </View>
-                        )}
-                      </View>
-                    );
-                  })()
-                : null;
 
               if (et === "claim_opened" || et === "claim_resolved") {
                 return (
@@ -1902,11 +1855,8 @@ export default function ChatScreen() {
               return (
                 <View style={styles.eventWrap}>
                   <Text style={[styles.eventLabel, { color: colors.mutedForeground }]}>
-                    {et === "counter_proposed" ? `🔄 ${actor} proposed new terms` :
-                     et === "extension_requested" ? null :
-                     eventLabel}
+                    {et === "counter_proposed" ? `🔄 ${actor} proposed new terms` : eventLabel}
                   </Text>
-                  {extensionCard}
                   {et === "counter_proposed" && msg.metadata ? (
                     <CounterTermsSummary metadata={msg.metadata as Record<string, unknown>} colors={colors} showInPersonWarning={msg.senderId !== (user as any)?.id} />
                   ) : null}

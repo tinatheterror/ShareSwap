@@ -53,7 +53,8 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { format } from "date-fns";
 import { ExtensionDialog } from "@/components/extension-dialog";
-import { ExtensionRequestCard } from "@/components/extension-request-card";
+import { ExtensionAnswerBanner } from "@/components/extension-answer-banner";
+import { extensionRequestedStampText } from "@/lib/extension-price";
 import { usePricingBands } from "@/lib/pricing-bands";
 import { formatMoney } from "@/lib/money";
 import { sumTierShareCoins, calculateMultiSwap } from "@/lib/swap-calculator";
@@ -2119,6 +2120,16 @@ export function ChatWidget() {
                             onReturn={partnerRequest.requesterId === user?.id ? () => { setSelectedRequest(partnerRequest); setShowReturnModal(true); } : undefined}
                           />
                         )}
+                        {partnerRequest.item?.ownerId === user?.id && partnerRequest.status === "IN_PROGRESS" && pendingExtByRequestId[partnerRequest.id] && (
+                          <ExtensionAnswerBanner
+                            message={pendingExtByRequestId[partnerRequest.id].message ?? null}
+                            newReturnDate={pendingExtByRequestId[partnerRequest.id].requestedEndDate ? formatCalendarDate(pendingExtByRequestId[partnerRequest.id].requestedEndDate, "MMM d") : null}
+                            amount={Number(pendingExtByRequestId[partnerRequest.id].rentalAmount ?? 0)}
+                            busy={respondExtensionMutation.isPending}
+                            onAccept={() => respondExtensionMutation.mutate({ requestId: partnerRequest.id, action: "accept" })}
+                            onDecline={() => respondExtensionMutation.mutate({ requestId: partnerRequest.id, action: "decline" })}
+                          />
+                        )}
                         {partnerRequest.requesterId === user?.id && partnerRequest.status === "IN_PROGRESS" && !pendingExtByRequestId[partnerRequest.id] && !acceptedExtByRequestId[partnerRequest.id]
                           && ["ACTIVE", "RETURN_DUE", "OVERDUE_GRACE", "OVERDUE", "SERIOUSLY_OVERDUE"].includes((partnerRequest as any).overdueStage ?? "ACTIVE")
                           // A rental can only be extended before its return deadline; a borrow can be extended before or after.
@@ -2218,16 +2229,7 @@ export function ChatWidget() {
 
                       const extReqDays = msg.metadata?.days as number | undefined;
                       const extReqDate = msg.metadata?.requestedEndDate as string | undefined;
-                      const extReqDateFmt = extReqDate
-                        ? formatCalendarDate(extReqDate, "MMM d, yyyy")
-                        : null;
-                      const pendingExtHere = msg.requestId ? pendingExtByRequestId[msg.requestId] : undefined;
-                      // The buttons are on the card of the request that is pending now (older cards are history); the owner is whoever the request names.
-                      const extMeta = (msg.metadata ?? {}) as Record<string, any>;
-                      const isPendingExt = !!pendingExtHere && (!extMeta.extensionId || pendingExtHere.id === extMeta.extensionId);
-                      const iAmExtOwner = !!iAmOwner || pendingExtHere?.ownerId === user.id;
-                      const extAmount = Number(extMeta.amount ?? 0);
-                      const extFee = Number(extMeta.processingFee ?? 0);
+                      const extReqDateFmt = extReqDate ? formatCalendarDate(extReqDate, "MMM d") : null;
 
                       return (
                         <React.Fragment key={msg.id}>
@@ -2237,19 +2239,10 @@ export function ChatWidget() {
                                 🔄 {actor} proposed new terms
                               </span>
                             ) : et === "extension_requested" ? (
-                              <ExtensionRequestCard
-                                actorLabel={iActor ? "You requested" : `${actor} requested`}
-                                days={extReqDays}
-                                newReturnDate={extReqDateFmt}
-                                amount={extAmount}
-                                processingFee={extFee}
-                                iRequested={iActor}
-                                canAnswer={iAmExtOwner && !iActor && isPendingExt && !!msg.requestId}
-                                answered={iAmExtOwner && !iActor && !isPendingExt}
-                                busy={respondExtensionMutation.isPending}
-                                onAccept={() => respondExtensionMutation.mutate({ requestId: msg.requestId!, action: "accept" })}
-                                onDecline={() => respondExtensionMutation.mutate({ requestId: msg.requestId!, action: "decline" })}
-                              />
+                              // A plain chat stamp, like the others; the answer (Accept / Decline) is on the request above.
+                              <span className="text-xs text-muted-foreground font-semibold" data-testid="extension-requested-stamp">
+                                {extensionRequestedStampText(actor, extReqDays, extReqDateFmt)}
+                              </span>
                             ) : (
                               eventLabel ? <span className="text-xs text-muted-foreground font-semibold">{eventLabel}</span> : null
                             )}

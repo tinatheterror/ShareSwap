@@ -153,32 +153,40 @@ test("the extension queries run for a RENTAL too (they used to run for borrows o
   expect(mockQueryEnabled["/api/extensions/active"]).toBe(true);
 });
 
-test("the owner's chat card has Accept ($20) and Decline for the pending rental extension", () => {
+test("the owner's request card shows the charge note and Accept ($20) / Decline, and they answer", () => {
   let tree!: renderer.ReactTestRenderer;
   act(() => { tree = renderer.create(<ChatScreen />); });
-  const accept = tree.root.findByProps({ testID: "chat-card-accept-extension" });
+  expect(texts(tree)).toContain("$20 charged to the renter when you accept");
   expect(texts(tree)).toContain("Accept ($20)");
-  expect(texts(tree).some((t) => t.includes("$20 for the extra days"))).toBe(true);
-  act(() => accept.props.onPress());
+  act(() => tree.root.findByProps({ testID: "accept-extension" }).props.onPress());
   expect(mockMutate).toHaveBeenCalledWith("accept");
-  act(() => tree.root.findByProps({ testID: "chat-card-decline-extension" }).props.onPress());
+  act(() => tree.root.findByProps({ testID: "decline-extension" }).props.onPress());
   expect(mockMutate).toHaveBeenCalledWith("decline");
 });
 
-test("an answered request has no buttons on its card", () => {
+test("the chat entry is a plain stamp with no amber box, no price and no buttons", () => {
+  let tree!: renderer.ReactTestRenderer;
+  act(() => { tree = renderer.create(<ChatScreen />); });
+  expect(texts(tree).some((t) => /^⏳ Borrower requested \+2 days · New return date: /.test(t))).toBe(true);
+  expect(tree.root.findAllByProps({ testID: "chat-card-accept-extension" })).toHaveLength(0);
+  expect(texts(tree).some((t) => t.includes("for the extra days"))).toBe(false);
+});
+
+test("an answered request has no buttons or charge note", () => {
   mockExtension = null;
   mockActive = [];
   let tree!: renderer.ReactTestRenderer;
   act(() => { tree = renderer.create(<ChatScreen />); });
-  expect(tree.root.findAllByProps({ testID: "chat-card-accept-extension" })).toHaveLength(0);
+  expect(tree.root.findAllByProps({ testID: "accept-extension" })).toHaveLength(0);
+  expect(tree.root.findAllByProps({ testID: "extension-charge-note" })).toHaveLength(0);
 });
 
-test("the renter sees the price on their own card and no Accept", () => {
+test("the renter's stamp says 'You requested' and they get no Accept", () => {
   mockUserId = 2;
   let tree!: renderer.ReactTestRenderer;
   act(() => { tree = renderer.create(<ChatScreen />); });
-  expect(tree.root.findAllByProps({ testID: "chat-card-accept-extension" })).toHaveLength(0);
-  expect(texts(tree).some((t) => t === "$20 + $1.15 fee, charged only if the owner accepts")).toBe(true);
+  expect(tree.root.findAllByProps({ testID: "accept-extension" })).toHaveLength(0);
+  expect(texts(tree).some((t) => /^⏳ You requested \+2 days · New return date: /.test(t))).toBe(true);
 });
 
 test("after a failed extension payment the renter gets 'Payment failed. Extension not applied.' with Retry payment and Change card", () => {

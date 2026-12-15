@@ -13101,25 +13101,6 @@ Respond with ONLY the category name, nothing else.`
     }
   });
 
-  // Get current platform commission settings
-  app.get("/api/platform/commission-config", async (req, res) => {
-    if (!req.isAuthenticated()) {
-      return res.sendStatus(401);
-    }
-    
-    res.json({
-      current: {
-        rentalCommissionRate: platformConfig.rentalCommissionRate,
-        minimumCommission: platformConfig.minimumCommission,
-        flatFeesEnabled: platformConfig.flatFees.enabled,
-        commissionSplit: platformConfig.commissionSplit,
-      },
-      options: platformConfig.commissionStructures,
-      messaging: platformConfig.messaging,
-      description: "Platform commission configuration options"
-    });
-  });
-
   // Mark rental as returned and award ShareCoins
   app.post("/api/rentals/:requestId/return", async (req, res) => {
     if (!req.isAuthenticated()) {

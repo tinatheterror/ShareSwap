@@ -1,4 +1,5 @@
-// Platform Configuration - Easy to modify commission rates and fees
+// Platform Configuration. The platform fee that is actually charged on a rental lives in platform-fee.ts; this file only feeds the
+// legacy POST /api/rentals/:requestId/return route (calculateCommission) and its ShareCoin messaging.
 export const platformConfig = {
   // Commission rates (0.05 = 5%)
   rentalCommissionRate: 0.05, // 5% commission on rentals
@@ -8,26 +9,6 @@ export const platformConfig = {
     platformSustainability: 0.03, // 3% for platform operations
     userRewardFund: 0.02, // 2% converted to ShareCoins for users
     total: 0.05 // Total 5% commission
-  },
-  
-  // Alternative commission structures
-  commissionStructures: {
-    free: {
-      rentalCommissionRate: 0.00,
-      description: "No commission - completely free platform"
-    },
-    low: {
-      rentalCommissionRate: 0.03,
-      description: "3% commission - low cost for users"
-    },
-    standard: {
-      rentalCommissionRate: 0.05,
-      description: "5% commission - balanced approach"
-    },
-    premium: {
-      rentalCommissionRate: 0.08,
-      description: "8% commission - higher revenue for platform growth"
-    }
   },
   
   // Flat fee alternatives (in dollars)
@@ -61,9 +42,7 @@ export const platformConfig = {
   
   // Platform messaging
   messaging: {
-    commission: "Only pay when you earn — our platform grows with you.",
     shareCoinsReward: "Earn ShareCoins for first-time milestones and unlocking badges!",
-    commissionBreakdown: "3% supports platform growth, 2% rewards our community with ShareCoins"
   }
 };
 

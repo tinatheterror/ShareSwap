@@ -348,3 +348,24 @@ test("the extension earnings are released on the same hold as the rental, each o
   const [o] = await db.select({ b: users.rentalBalance }).from(users).where(eq(users.id, ownerId));
   assert.equal(Number(o.b), 90);
 });
+
+test("the overdue 'one more day' request on a rental is charged the same way (daily rate + fee, on accept); on a borrow it stays free", async () => {
+  charges.length = 0;
+  const late = { overdueStage: "OVERDUE" as const };
+  const rent = await rentalInProgress({ end: "2026-10-01T19:00:00.000Z", request: late });
+  await ask(rent.id, 1);
+  const [row] = await exts(rent.id);
+  assert.equal(Number(row.rentalAmount), 10);
+  assert.equal(Number(row.processingFee), total(1).processingFee);
+  assert.equal(charges.length, 0, "asking charges nothing");
+  assert.equal((await owner.post(`/api/requests/${rent.id}/extension/respond`, { action: "accept" })).status, 200);
+  assert.equal(charges.length, 1);
+  assert.equal(charges[0].params.amount, Math.round(total(1).total * 100));
+  assert.equal((await payouts(rent.id))[0].kind, "extension");
+  assert.equal((await autoDeclineExpiredExtensions(CLOCK)).deliveries.filter((d) => d.notification?.requestId === rent.id).length, 0);
+
+  const borrow = await rentalInProgress({ type: "BORROW", end: "2026-10-01T19:00:00.000Z", request: late });
+  await ask(borrow.id, 1);
+  assert.equal((await owner.post(`/api/requests/${borrow.id}/extension/respond`, { action: "accept" })).status, 200);
+  assert.equal(charges.length, 1, "no second charge");
+});

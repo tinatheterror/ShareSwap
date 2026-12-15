@@ -78,6 +78,7 @@ import {
 } from "@stripe/react-stripe-js";
 import { getStripePromise } from "@/lib/stripe-client";
 import { RequestLifecyclePanel } from "@/components/request-lifecycle-panel";
+import { notReceivedPrompt } from "@/lib/not-received-prompt";
 import {
   claimOpenedExplainer, claimOpenedHeadline, CLAIM_OPENED_REFUND_NOTE, CLAIM_OPENED_TITLE, CLAIM_RESOLVED_PREVIOUSLY_CHARGED,
   EVENT_ICONS, payDepositButton, claimOpenedChargedLine, claimOpenedOwnerLine, depositConfirmedStampLabel, depositReleasedStampLabel, inPersonDepositReminder, returnStampForViewer, toAmount,
@@ -2073,7 +2074,7 @@ export function ChatWidget() {
                               setShowReturnModal(true);
                             }}
                             onNotReceived={async () => {
-                              if (!window.confirm("The borrower will be told you haven't received it, and the request goes back to in progress. Continue?")) return;
+                              if (!window.confirm(`${notReceivedPrompt(partnerRequest.requestType).message} Continue?`)) return;
                               try {
                                 const res = await apiRequest("POST", `/api/requests/${partnerRequest.id}/return-not-received`, {});
                                 if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Could not update the return");

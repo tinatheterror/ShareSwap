@@ -52,6 +52,7 @@ import {
   formatMoney, depositPhaseDescription, returnStampForViewer, returnReviewSettled, showReturnDeadline, payDepositButton,
 } from "@/lib/depositCopy";
 import { ownerWaitingText } from "@/lib/ownerWaiting";
+import { notReceivedPrompt } from "@/lib/notReceivedPrompt";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Message {
@@ -1514,7 +1515,7 @@ export default function ChatScreen() {
                 testID="return-not-received"
                 style={{ alignItems: "center", paddingVertical: 2, marginTop: -6 }}
                 onPress={() =>
-                  Alert.alert("Item not received?", "The borrower will be told you haven't received it, and the request goes back to in progress.", [
+                  Alert.alert(notReceivedPrompt(request.requestType).title, notReceivedPrompt(request.requestType).message, [
                     { text: "Cancel", style: "cancel" },
                     { text: "Not received", style: "destructive", onPress: () => notReceivedMutation.mutate() },
                   ])

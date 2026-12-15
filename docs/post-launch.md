@@ -241,3 +241,7 @@ Deposit holds: ask Stripe about extended authorization (Visa online holds only l
 ## 20. Platform fee report
 
 Before June 1, 2027: add an admin report of platform fees (from rental_payouts.platform_fee) by month.
+
+## 21. Auto-approve unanswered claims
+
+Consider auto-approving claims when the borrower/renter doesn't respond within 48h, once claim volume grows.

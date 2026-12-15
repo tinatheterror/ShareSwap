@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
-import { db, rentalPayouts, users, walletChargebacks, walletTransactions } from "@workspace/db";
+import { db, itemRequests, rentalPayouts, users, walletChargebacks, walletTransactions } from "@workspace/db";
+import { earningsAvailableAt, earningsNotBefore } from "./rental-earnings-hold";
 import { PLATFORM_CURRENCY } from "@workspace/db";
 import type { WalletKind } from "./wallet-ledger";
 
@@ -67,6 +68,10 @@ export interface WalletTransactionView {
   id: number;
   kind: string;
   state: WalletRowState;
+  /** Pending earnings: when they become available (the later of handoff and the end of the hold), or null until the handoff happens. */
+  availableAt?: string | null;
+  /** Pending earnings: the earliest they can become available (the renter's charge plus the hold). */
+  notBefore?: string | null;
   /** The small line under the amount ("Added to balance", "Paid to bank"), or null. */
   statusText: string | null;
   label: string;
@@ -111,7 +116,8 @@ export async function getWalletSummary(userId: number, options: { limit?: number
       .where(and(eq(walletTransactions.userId, userId), eq(walletTransactions.id, options.cursor))).limit(1);
     upper = boundary?.createdAt ?? null;
   }
-  const unrecorded = await db.select().from(rentalPayouts).where(and(
+  const unrecordedRows = await db.select({ p: rentalPayouts, handoffConfirmedAt: itemRequests.handoffConfirmedAt }).from(rentalPayouts)
+    .leftJoin(itemRequests, eq(itemRequests.id, rentalPayouts.requestId)).where(and(
     eq(rentalPayouts.userId, userId),
     or(
       inArray(rentalPayouts.status, ["held", "cancelled"]),
@@ -132,14 +138,14 @@ export async function getWalletSummary(userId: number, options: { limit?: number
       sortAt: row.createdAt.getTime(),
     };
   });
-  const extraRows: Array<WalletTransactionView & { sortAt: number }> = unrecorded.flatMap((p): Array<WalletTransactionView & { sortAt: number }> => {
+  const extraRows: Array<WalletTransactionView & { sortAt: number }> = unrecordedRows.flatMap(({ p, handoffConfirmedAt }): Array<WalletTransactionView & { sortAt: number }> => {
     if (!p.createdAt) return [];
     const base = { currency: PLATFORM_CURRENCY.toLowerCase(), requestId: p.requestId, createdAt: p.createdAt.toISOString(), sortAt: p.createdAt.getTime() };
     if (p.status === "cancelled") {
       return [{ ...base, id: -p.id, kind: "rental_payout_cancelled", state: "cancelled" as const, statusText: null, label: "Rental cancelled", amount: dollars(cents(p.netAmount)) }];
     }
     if (p.status === "held") {
-      return [{ ...base, id: -p.id, kind: "rental_payout_pending", state: "pending" as const, statusText: "Pending handoff", label: "Rental earnings", amount: dollars(cents(p.netAmount)) }];
+      return [{ ...base, id: -p.id, kind: "rental_payout_pending", state: "pending" as const, statusText: null, availableAt: earningsAvailableAt(p.createdAt, handoffConfirmedAt)?.toISOString() ?? null, notBefore: earningsNotBefore(p.createdAt).toISOString(), label: "Rental earnings", amount: dollars(cents(p.netAmount)) }];
     }
     const facts = { status: p.status, disputeStatus: p.disputeStatus };
     const kind = p.status === "released" ? "rental_payout" : "withdrawal"; // everything else listed here is a bank withdrawal

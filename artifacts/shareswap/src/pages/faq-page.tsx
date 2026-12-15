@@ -1807,11 +1807,10 @@ export default function FAQPage() {
                         Renter pays the rental fee upfront; the security deposit is a refundable charge, taken in the same payment as the rental
                       </li>
                       <li>
-                        The rental payment is held until the rental is complete; the refundable deposit is refunded after a normal return
+                        The rental payment is held until your earnings are released; the refundable deposit is refunded after a normal return
                       </li>
                       <li>
-                        After the item is safely returned and confirmed, your
-                        earnings are released
+                        Your earnings are released to your available balance at handoff or 3 days after the renter pays, whichever is later. Until then they show as Pending with the date they become available
                       </li>
                       <li>
                         Earnings appear in your balance (Settings → My Balance)
@@ -1822,7 +1821,7 @@ export default function FAQPage() {
                     <p className="font-medium text-gray-700">To cash out:</p>
                     <ul className="list-disc list-inside space-y-1 text-sm">
                       <li>Go to Settings → My Balance</li>
-                      <li>Tap "Cash Out" when you have $10 or more</li>
+                      <li>Tap "Cash Out" when you have $10 or more available (Pending earnings can't be cashed out yet)</li>
                       <li>
                         Funds will be deposited to your bank within 2-3 business
                         days

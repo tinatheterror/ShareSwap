@@ -5,7 +5,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useColors } from "@/hooks/useColors";
 import { apiGet } from "@/lib/api";
 import { fmtDate } from "@/lib/dateUtils";
-import { walletDebtNotice, walletRowDisplay, type WalletPage } from "@/lib/walletHistory";
+import { walletDebtNotice, walletRowDisplay, walletStatusLine, type WalletPage } from "@/lib/walletHistory";
 
 const PAGE_SIZE = 20;
 const TONE_COLOR: Record<string, string> = { credit: "#0BB88C", debit: "#ef4444", pending: "#d97706", muted: "#94a3b8" };
@@ -52,7 +52,7 @@ export function WalletHistory() {
                 </View>
                 <View style={{ alignItems: "flex-end" }}>
                   <Text style={[styles.amount, { color: TONE_COLOR[tone] ?? colors.mutedForeground }]}>{amountText}</Text>
-                  {row.statusText ? <Text style={[styles.date, { color: colors.mutedForeground }]}>{row.statusText}</Text> : null}
+                  {walletStatusLine(row) ? <Text style={[styles.date, { color: colors.mutedForeground }]}>{walletStatusLine(row)}</Text> : null}
                 </View>
               </View>
             );

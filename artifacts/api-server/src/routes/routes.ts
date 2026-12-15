@@ -100,7 +100,7 @@ import { isEmailShaped, publicName, publicUsername } from "../public-identity";
 import { scrubEmailUsernames, usernameScrubMiddleware } from "../username-scrub";
 import { e2eTestModeEnabled } from "../e2e-mode";
 import { freezeRentalEarnings } from "../rental-earnings-freeze";
-import { MIN_PAYOUT, findRetryablePayout, releaseHeldRentalPayout, releaseStrandedRentalPayouts, reservePayout, sendPayout, type PayoutRow, type PayoutStripeClient } from "../rental-payout-service";
+import { EARNINGS_RELEASE_INTERVAL_MS, MIN_PAYOUT, findRetryablePayout, runRentalEarningsRelease, releaseHeldRentalPayout, releaseStrandedRentalPayouts, reservePayout, sendPayout, type PayoutRow, type PayoutStripeClient } from "../rental-payout-service";
 import {
   claimDepositTerminalAction,
   getPaymentIntentCaptureBefore,
@@ -11727,6 +11727,12 @@ Respond with ONLY the category name, nothing else.`
       });
       void runHandoffSweep();
       backgroundJobs.setInterval(() => void runHandoffSweep(), HANDOFF_SWEEP_INTERVAL_MS);
+
+      // Rental earnings are released to the owner at handoff or EARNINGS_HOLD_DAYS after the renter's charge, whichever is later.
+      // This job credits the ones whose hold has passed. It is not behind the handoff sweep's switch (which defaults to dry-run):
+      // without it, held earnings would never reach the owner.
+      void runRentalEarningsRelease();
+      backgroundJobs.setInterval(() => void runRentalEarningsRelease(), EARNINGS_RELEASE_INTERVAL_MS);
 
       // Return auto-confirm: an owner who has not confirmed a return 48 hours after the borrower marked it returned has it confirmed
       // for them as "same condition" (deposit released). OFF unless RETURN_AUTO_CONFIRM_MODE is dry-run or live, or a job_switches row

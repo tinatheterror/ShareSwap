@@ -35,6 +35,7 @@ async function rental(opts: { type?: string; status?: string; held?: boolean; ha
     await db.insert(rentalPayouts).values({
       userId: ownerId, requestId: request.id, amount: "100.00", rentalAmount: "100.00", platformFee: "5.00", processingFee: "0.00",
       netAmount: "95.00", status: "held",
+      createdAt: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000), // the 3-day hold has passed
     });
   }
   return { requestId: request.id, itemId: item.id };

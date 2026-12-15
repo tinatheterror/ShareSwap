@@ -1,4 +1,4 @@
-import { formatWalletAmount, walletDebtNotice, walletRowDisplay } from "../walletHistory";
+import { formatWalletAmount, walletDebtNotice, walletRowDisplay, walletStatusLine } from "../walletHistory";
 
 describe("wallet history", () => {
   it("signs amounts and names a currency only when it is not the wallet's", () => {
@@ -22,5 +22,20 @@ describe("walletRowDisplay", () => {
     expect(walletRowDisplay({ amount: "20.00", currency: "cad", state: "pending" }, "cad")).toEqual({ amountText: "+$20.00", tone: "pending" });
     expect(walletRowDisplay({ amount: "30.00", currency: "cad", state: "completed" }, "cad")).toEqual({ amountText: "+$30.00", tone: "credit" });
     expect(walletRowDisplay({ amount: "-25.00", currency: "cad" }, "cad")).toEqual({ amountText: "-$25.00", tone: "debit" });
+  });
+});
+
+describe("walletStatusLine", () => {
+  const now = new Date("2026-12-14T12:00:00Z");
+  it("says Available [date] once the handoff has happened", () => {
+    expect(walletStatusLine({ state: "pending", statusText: null, availableAt: "2026-12-18T12:00:00Z", notBefore: "2026-12-17T12:00:00Z" }, now)).toBe("Available Dec 18");
+  });
+  it("before the handoff, says it is available at handoff and not before the end of the hold", () => {
+    expect(walletStatusLine({ state: "pending", statusText: null, availableAt: null, notBefore: "2026-12-17T12:00:00Z" }, now)).toBe("Available at handoff, not before Dec 17");
+    expect(walletStatusLine({ state: "pending", statusText: null, availableAt: null, notBefore: "2026-12-10T12:00:00Z" }, now)).toBe("Available at handoff");
+  });
+  it("uses the server's status text for every other row", () => {
+    expect(walletStatusLine({ state: "completed", statusText: "Added to balance" }, now)).toBe("Added to balance");
+    expect(walletStatusLine({ state: "cancelled", statusText: null }, now)).toBeNull();
   });
 });

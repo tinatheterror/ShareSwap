@@ -1,6 +1,7 @@
-import { and, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, lte, notInArray, sql } from "drizzle-orm";
 import { db, itemRequests, items, notifications, PLATFORM_CURRENCY, rentalPayouts, requestLifecycleEvents, users } from "@workspace/db";
 import { stripeOutcomeIsIndeterminate } from "./stripe-outcome";
+import { EARNINGS_HOLD_MS, earningsNotBefore } from "./rental-earnings-hold";
 import { recordCurrency } from "./payment-currency";
 import { openRecoveryDebtCents, payDebtsFromCredit, RecoveryDebtBlocksWithdrawal } from "./wallet-chargebacks";
 import { recordWalletEntry, rentalEarningKey, toCents, withdrawalKey, withdrawalReversalKey } from "./wallet-ledger";
@@ -196,10 +197,16 @@ export async function findRetryablePayout(userId: number, payoutId: number, now:
  * so the owner is credited exactly once however often this is reached. With no held row there is
  * nothing to release: it logs and credits nothing rather than inventing an amount.
  */
+/**
+ * Releases the held earnings of a rental to the owner, once the hold since the renter's charge has passed (EARNINGS_HOLD_DAYS).
+ * Called at handoff and by the scheduled release job: whichever comes second is the one that releases, so the owner gets the
+ * money at handoff or after the hold, whichever is later. Returns false (and leaves the payout held) while the hold is running.
+ */
 export async function releaseHeldRentalPayout(args: {
-  requestId: number; ownerId: number; itemId: number; itemName: string; logTag: string;
+  requestId: number; ownerId: number; itemId: number; itemName: string; logTag: string; now?: Date;
 }): Promise<boolean> {
   const { requestId, ownerId, itemId, itemName, logTag } = args;
+  const now = args.now ?? new Date();
   const released = await db.transaction(async (tx) => {
     const [paidRequest] = await tx.select({ paymentCurrency: itemRequests.paymentCurrency }).from(itemRequests).where(eq(itemRequests.id, requestId)).limit(1);
     const currency = recordCurrency(paidRequest ?? {});
@@ -209,8 +216,12 @@ export async function releaseHeldRentalPayout(args: {
     const creditable = currency === PLATFORM_CURRENCY;
     const [row] = await tx
       .update(rentalPayouts)
-      .set(creditable ? { status: "released", releasedAt: new Date() } : { status: "needs_review" })
-      .where(and(eq(rentalPayouts.requestId, requestId), eq(rentalPayouts.status, "held")))
+      .set(creditable ? { status: "released", releasedAt: now } : { status: "needs_review" })
+      .where(and(
+        eq(rentalPayouts.requestId, requestId),
+        eq(rentalPayouts.status, "held"),
+        lte(rentalPayouts.createdAt, new Date(now.getTime() - EARNINGS_HOLD_MS)),
+      ))
       .returning({ id: rentalPayouts.id, netAmount: rentalPayouts.netAmount });
     if (!row) return null;
     const net = parseFloat(row.netAmount || "0");
@@ -249,6 +260,13 @@ export async function releaseHeldRentalPayout(args: {
     return net;
   });
   if (released === null) {
+    const [stillHeld] = await db.select({ createdAt: rentalPayouts.createdAt }).from(rentalPayouts)
+      .where(and(eq(rentalPayouts.requestId, requestId), eq(rentalPayouts.status, "held"))).limit(1);
+    if (stillHeld) {
+      const until = stillHeld.createdAt ? earningsNotBefore(stillHeld.createdAt).toISOString() : "the hold passes";
+      console.log(`[${logTag}] request ${requestId}: rental earnings stay held until ${until}; the scheduled release will credit them`);
+      return false;
+    }
     // Reaching here again for a payout that is already released is normal (a retry, a sweep, a second path),
     // so it is not an error. Only a request that never had a held payout is worth a log line.
     const [already] = await db.select({ id: rentalPayouts.id }).from(rentalPayouts)
@@ -277,8 +295,9 @@ export type StrandedPayout = { requestId: number; ownerId: number; itemId: numbe
  * completes one). Earnings are released at handoff, so a payout still held for such a rental was missed: the
  * auto-confirm sweep used to skip the release, and a crash between the handoff commit and the release does the same.
  */
-export async function findStrandedHeldPayouts(options: { onlyRequestIds?: number[] } = {}): Promise<StrandedPayout[]> {
+export async function findStrandedHeldPayouts(options: { onlyRequestIds?: number[]; now?: Date } = {}): Promise<StrandedPayout[]> {
   if (options.onlyRequestIds && options.onlyRequestIds.length === 0) return [];
+  const now = options.now ?? new Date();
   return db
     .select({ requestId: rentalPayouts.requestId, ownerId: items.ownerId, itemId: items.id, itemName: items.name })
     .from(rentalPayouts)
@@ -286,6 +305,8 @@ export async function findStrandedHeldPayouts(options: { onlyRequestIds?: number
     .innerJoin(items, eq(items.id, itemRequests.itemId))
     .where(and(
       eq(rentalPayouts.status, "held"),
+      // Only those whose hold since the renter's charge has passed; the others are released later by the same job.
+      lte(rentalPayouts.createdAt, new Date(now.getTime() - EARNINGS_HOLD_MS)),
       eq(itemRequests.requestType, "RENT"),
       isNotNull(itemRequests.handoffConfirmedAt),
       notInArray(itemRequests.status, VOIDED_REQUEST_STATUSES),
@@ -293,11 +314,15 @@ export async function findStrandedHeldPayouts(options: { onlyRequestIds?: number
     )) as Promise<StrandedPayout[]>;
 }
 
-/** Releases every stranded payout. Safe to run any number of times, and alongside the handoff paths. */
+/**
+ * Releases every held payout whose handoff has happened and whose hold has passed. Run on a timer (the earnings release job) as
+ * well as after a missed handoff release. Safe to run any number of times, and alongside the handoff paths.
+ */
 export async function releaseStrandedRentalPayouts(
-  options: { dryRun?: boolean; onlyRequestIds?: number[] } = {},
+  options: { dryRun?: boolean; onlyRequestIds?: number[]; now?: Date } = {},
 ): Promise<{ found: number; released: number }> {
-  const stranded = await findStrandedHeldPayouts({ onlyRequestIds: options.onlyRequestIds });
+  const now = options.now ?? new Date();
+  const stranded = await findStrandedHeldPayouts({ onlyRequestIds: options.onlyRequestIds, now });
   if (options.dryRun) {
     for (const row of stranded) console.log(`[payout-recovery] dry run: would release the held payout of request ${row.requestId} to owner ${row.ownerId}`);
     return { found: stranded.length, released: 0 };
@@ -305,10 +330,28 @@ export async function releaseStrandedRentalPayouts(
   let released = 0;
   for (const row of stranded) {
     try {
-      if (await releaseHeldRentalPayout({ ...row, logTag: "Payout recovery" })) released++;
+      if (await releaseHeldRentalPayout({ ...row, logTag: "Payout recovery", now })) released++;
     } catch (error) {
       console.error(`[payout-recovery] could not release the held payout of request ${row.requestId}:`, error);
     }
   }
   return { found: stranded.length, released };
+}
+
+/** How often the earnings release job looks for earnings whose hold has passed. */
+export const EARNINGS_RELEASE_INTERVAL_MS = 5 * 60 * 1000;
+
+/**
+ * The scheduled job: credits the held earnings of every rental whose handoff has happened and whose hold since the renter's charge
+ * has passed. Never throws (it runs on a timer); a failure is logged and the next run tries again.
+ */
+export async function runRentalEarningsRelease(now: Date = new Date(), onlyRequestIds?: number[]): Promise<{ found: number; released: number }> {
+  try {
+    const result = await releaseStrandedRentalPayouts({ now, onlyRequestIds });
+    if (result.found > 0) console.log(`[earnings-release] found=${result.found} released=${result.released}`);
+    return result;
+  } catch (error) {
+    console.error("[earnings-release] run failed:", error);
+    return { found: 0, released: 0 };
+  }
 }

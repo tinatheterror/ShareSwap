@@ -35,7 +35,7 @@ const input = (disputeId: string, principalCents: number) => ({ userId: ownerId,
 async function heldRental(net: string, paymentIntentId: string | null = null) {
   const [request] = await db.insert(itemRequests).values({ itemId, requesterId: borrowerId, requestType: "RENT", status: "IN_PROGRESS", paymentCurrency: "cad" } as any).returning({ id: itemRequests.id });
   requestIds.push(request.id);
-  await db.insert(rentalPayouts).values({ userId: ownerId, requestId: request.id, amount: net, rentalAmount: net, netAmount: net, status: "held", stripePaymentIntentId: paymentIntentId });
+  await db.insert(rentalPayouts).values({ userId: ownerId, requestId: request.id, amount: net, rentalAmount: net, netAmount: net, status: "held", stripePaymentIntentId: paymentIntentId, createdAt: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000) });
   await db.update(users).set({ pendingRentalBalance: net }).where(eq(users.id, ownerId));
   return request.id;
 }

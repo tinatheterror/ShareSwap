@@ -4,6 +4,10 @@ export interface WalletTransactionRow {
   kind: string;
   /** completed (default), pending handoff, or cancelled (never paid: grey, no sign). */
   state?: "completed" | "pending" | "cancelled";
+  /** Pending earnings: the later of handoff and the end of the 3-day hold, or null until the handoff happens. */
+  availableAt?: string | null;
+  /** Pending earnings: the earliest they can become available (the renter's charge plus 3 days). */
+  notBefore?: string | null;
   /** The small line under the amount, e.g. "Added to balance"; null or absent when the label says it all. */
   statusText?: string | null;
   /** Rental earnings, Claim award, Withdrawal, Chargeback, Currency conversion, ... */
@@ -36,6 +40,27 @@ export function walletRowDisplay(row: Pick<WalletTransactionRow, "amount" | "cur
   if (row.state === "cancelled") return { amountText: formatWalletAmount(row, walletCurrency).slice(1), tone: "muted" };
   if (row.state === "pending") return { amountText: formatWalletAmount(row, walletCurrency), tone: "pending" };
   return { amountText: formatWalletAmount(row, walletCurrency), tone: Number(row.amount) < 0 ? "debit" : "credit" };
+}
+
+/** "Dec 18" */
+export function shortDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+/**
+ * The small line under a history row's amount. Pending earnings say when they become available: the later of handoff and
+ * 3 days after the renter paid ("Available Dec 18" once the handoff has happened, otherwise at handoff and not before then).
+ */
+export function walletStatusLine(
+  row: Pick<WalletTransactionRow, "state" | "statusText" | "availableAt" | "notBefore">,
+  now: Date = new Date(),
+): string | null {
+  if (row.state === "pending") {
+    if (row.availableAt) return `Available ${shortDate(row.availableAt)}`;
+    if (row.notBefore && new Date(row.notBefore).getTime() > now.getTime()) return `Available at handoff, not before ${shortDate(row.notBefore)}`;
+    return "Available at handoff";
+  }
+  return row.statusText ?? null;
 }
 
 /** The debt line, or null when nothing is owed. */

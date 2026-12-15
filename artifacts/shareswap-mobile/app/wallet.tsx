@@ -178,7 +178,7 @@ export default function MyBalanceScreen() {
               <View style={[styles.balanceBox, styles.pendingBox]}>
                 <Text style={styles.balanceCaption}>PENDING</Text>
                 <Text style={styles.pendingAmount}>${pending.toFixed(2)}</Text>
-                <Text style={styles.pendingNote}>Released at handoff</Text>
+                <Text style={styles.pendingNote}>Available at handoff, at least 3 days after payment</Text>
               </View>
             </View>
 

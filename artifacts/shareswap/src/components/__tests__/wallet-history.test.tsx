@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { WalletHistoryView, formatWalletAmount, walletRowDisplay, type WalletPage } from "../wallet-history";
+import { WalletHistoryView, formatWalletAmount, walletRowDisplay, walletStatusLine, type WalletPage } from "../wallet-history";
 
 afterEach(cleanup);
 
@@ -67,5 +67,30 @@ describe("WalletHistoryView", () => {
   it("walletRowDisplay: cancelled is muted without a sign", () => {
     expect(walletRowDisplay({ amount: "15.00", currency: "cad", state: "cancelled" }, "cad")).toEqual({ amountText: "$15.00", tone: "muted" });
     expect(walletRowDisplay({ amount: "-4.00", currency: "cad" }, "cad")).toEqual({ amountText: "-$4.00", tone: "debit" });
+  });
+});
+
+describe("walletStatusLine", () => {
+  const now = new Date("2026-12-14T12:00:00Z");
+  it("says Available [date] once the handoff has happened", () => {
+    expect(walletStatusLine({ state: "pending", statusText: null, availableAt: "2026-12-18T12:00:00Z", notBefore: "2026-12-17T12:00:00Z" }, now)).toBe("Available Dec 18");
+  });
+  it("before the handoff, says it is available at handoff and not before the end of the hold", () => {
+    expect(walletStatusLine({ state: "pending", statusText: null, availableAt: null, notBefore: "2026-12-17T12:00:00Z" }, now)).toBe("Available at handoff, not before Dec 17");
+    expect(walletStatusLine({ state: "pending", statusText: null, availableAt: null, notBefore: "2026-12-10T12:00:00Z" }, now)).toBe("Available at handoff");
+  });
+  it("uses the server's status text for every other row", () => {
+    expect(walletStatusLine({ state: "completed", statusText: "Added to balance" }, now)).toBe("Added to balance");
+    expect(walletStatusLine({ state: "cancelled", statusText: null }, now)).toBeNull();
+  });
+});
+
+describe("WalletHistoryView pending earnings", () => {
+  it("shows Pending earnings with their Available date", () => {
+    const transactions: WalletPage["transactions"] = [
+      { id: -3, kind: "rental_payout_pending", state: "pending", statusText: null, availableAt: "2026-12-18T12:00:00Z", notBefore: "2026-12-17T12:00:00Z", label: "Rental earnings", amount: "95.00", currency: "cad", createdAt: "2026-12-14T12:00:00.000Z" },
+    ];
+    render(<WalletHistoryView pages={[page({ transactions })]} hasMore={false} loadingMore={false} onLoadMore={() => {}} />);
+    expect(screen.getByTestId("wallet-row--3").textContent).toContain("Available Dec 18");
   });
 });

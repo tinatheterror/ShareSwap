@@ -347,9 +347,9 @@ const FAQS: { section: string; items: Faq[] }[] = [
       { q: "How do I get my rental earnings paid out?", blocks: [
         { t: "p", text: "When someone rents your item, the payment is held securely until the rental is completed." },
         { t: "h", text: "How it works:" },
-        { t: "bullets", items: ["Renter pays the rental fee upfront; the security deposit is a refundable charge, taken in the same payment as the rental", "The rental payment is held until the rental is complete; the refundable deposit is refunded after a normal return", "After the item is safely returned and confirmed, your earnings are released", "Earnings appear in your balance (Settings → My Balance)"] },
+        { t: "bullets", items: ["Renter pays the rental fee upfront; the security deposit is a refundable charge, taken in the same payment as the rental", "The rental payment is held until your earnings are released; the refundable deposit is refunded after a normal return", "Your earnings are released to your available balance at handoff or 3 days after the renter pays, whichever is later. Until then they show as Pending with the date they become available", "Earnings appear in your balance (Settings → My Balance)"] },
         { t: "h", text: "To cash out:" },
-        { t: "bullets", items: ["Go to Settings → My Balance", "Tap \"Cash Out\" when you have $10 or more", "Funds will be deposited to your bank within 2-3 business days"] },
+        { t: "bullets", items: ["Go to Settings → My Balance", "Tap \"Cash Out\" when you have $10 or more available (Pending earnings can't be cashed out yet)", "Funds will be deposited to your bank within 2-3 business days"] },
         { t: "i", text: "There is no platform fee on rentals until June 1, 2027. After that, your earnings are the rental price less the 5% platform fee." },
       ] },
       { q: "Item Exchange Options", blocks: COURIER_AVAILABLE ? EXCHANGE_WITH_COURIER : EXCHANGE_IN_PERSON_ONLY },

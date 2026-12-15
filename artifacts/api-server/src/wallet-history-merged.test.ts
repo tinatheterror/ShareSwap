@@ -42,7 +42,7 @@ after(async () => {
 test("one history: each event once, with pending and cancelled earnings in date order", async () => {
   const { transactions } = await getWalletSummary(userId);
   assert.deepEqual(transactions.map((t) => [t.label, t.amount, t.state, t.statusText]), [
-    ["Rental earnings", "20.00", "pending", "Pending handoff"],
+    ["Rental earnings", "20.00", "pending", null],
     ["Rental cancelled", "15.00", "cancelled", null],
     ["Withdrawal", "-25.00", "completed", "Paid to bank"],
     ["Damage compensation", "30.00", "completed", "Added to balance"],

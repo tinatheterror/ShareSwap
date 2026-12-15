@@ -25,6 +25,7 @@ async function heldRental(net: string, currency: string) {
   requestIds.push(request.id);
   const [payout] = await db.insert(rentalPayouts).values({
     userId: ownerId, requestId: request.id, amount: net, rentalAmount: net, platformFee: "0", processingFee: "0", netAmount: net, status: "held",
+    createdAt: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000), // the 3-day hold has passed
   }).returning();
   await db.update(users).set({ pendingRentalBalance: net }).where(eq(users.id, ownerId));
   return { requestId: request.id, payout };

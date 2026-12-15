@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNotNull, lte, notInArray, sql } from "drizzle-orm";
 import { db, itemRequests, items, notifications, PLATFORM_CURRENCY, rentalPayouts, requestLifecycleEvents, users } from "@workspace/db";
+import { sendPushToUser } from "./push-notifications";
 import { stripeOutcomeIsIndeterminate } from "./stripe-outcome";
 import { EARNINGS_HOLD_MS, earningsNotBefore } from "./rental-earnings-hold";
 import { recordCurrency } from "./payment-currency";
@@ -242,6 +243,8 @@ export async function releaseHeldRentalPayout(args: {
   const now = args.now ?? new Date();
   // Asked before the transaction (a Stripe call must not sit inside it): only used for the wording of the notification.
   const canCashOut = await ownerCanCashOut(ownerId, args.stripe);
+  // The notification written in the transaction, sent as a push once it has committed.
+  let pushCopy: { title: string; body: string } | null = null;
   const released = await db.transaction(async (tx) => {
     const [paidRequest] = await tx.select({ paymentCurrency: itemRequests.paymentCurrency }).from(itemRequests).where(eq(itemRequests.id, requestId)).limit(1);
     const currency = recordCurrency(paidRequest ?? {});
@@ -270,11 +273,11 @@ export async function releaseHeldRentalPayout(args: {
         details: { rentalPayoutId: row.id, ownerId, amount: net.toFixed(2), currency, reason: "earnings are not in the wallet currency; paid out by hand" },
       }).onConflictDoNothing();
       const shortName = itemName.length > 20 ? `${itemName.slice(0, 20)}…` : itemName;
+      const message = `$${net.toFixed(2)} earned from "${shortName}". We are processing this payment and will pay it to you directly; you don't need to do anything.`;
       await tx.insert(notifications).values({
-        userId: ownerId, type: "payment_processing", title: "Rental payment being processed",
-        message: `$${net.toFixed(2)} earned from "${shortName}". We are processing this payment and will pay it to you directly; you don't need to do anything.`,
-        itemId, requestId, isRead: false,
+        userId: ownerId, type: "payment_processing", title: "Rental payment being processed", message, itemId, requestId, isRead: false,
       });
+      pushCopy = { title: "Rental payment being processed", body: message };
       return net;
     }
     // The earnings first pay any chargeback debt the owner has (oldest first); only the rest reaches the wallet balance.
@@ -288,13 +291,17 @@ export async function releaseHeldRentalPayout(args: {
       userId: ownerId, kind: "rental_payout", amountCents: toCents(net), currency,
       requestId, rentalPayoutId: row.id, idempotencyKey: rentalEarningKey(row.id),
     });
+    const message = rentalPaymentReadyMessage({ net, itemName, toBalanceDollars: toBalance, paidToDebtsCents: paidToDebts, canCashOut });
     await tx.insert(notifications).values({
-      userId: ownerId, type: "payment_received", title: "Rental Payment Ready",
-      message: rentalPaymentReadyMessage({ net, itemName, toBalanceDollars: toBalance, paidToDebtsCents: paidToDebts, canCashOut }),
-      itemId, requestId, isRead: false,
+      userId: ownerId, type: "payment_received", title: "Rental Payment Ready", message, itemId, requestId, isRead: false,
     });
+    pushCopy = { title: "Rental Payment Ready", body: message };
     return net;
   });
+  if (pushCopy) {
+    const { title, body } = pushCopy as { title: string; body: string };
+    sendPushToUser(ownerId, { title, body, data: { screen: "notifications" } }, "payments").catch(() => {});
+  }
   if (released === null) {
     const [stillHeld] = await db.select({ createdAt: rentalPayouts.createdAt }).from(rentalPayouts)
       .where(and(eq(rentalPayouts.requestId, requestId), eq(rentalPayouts.status, "held"))).limit(1);

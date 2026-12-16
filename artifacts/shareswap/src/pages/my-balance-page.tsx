@@ -169,7 +169,7 @@ export default function MyBalancePage() {
               <div className="text-center p-4 bg-amber-50 rounded-xl">
                 <p className="text-xs text-gray-500 mb-1 uppercase tracking-wide">Pending</p>
                 <p className="text-2xl font-semibold text-amber-600">${pending.toFixed(2)}</p>
-                <p className="text-xs text-gray-400 mt-0.5">Available at handoff, at least 3 days after payment</p>
+                <p className="text-xs text-gray-400 mt-0.5">Available after handoff, once 3 days have passed since payment</p>
               </div>
             </div>
 

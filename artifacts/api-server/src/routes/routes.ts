@@ -76,7 +76,7 @@ import { AI_CONSENT_REQUIRED_CODE, AI_FEATURES, aiConsentRequiredMessage, hasAiC
 import { BIOMETRIC_CONSENT_REQUIRED_CODE, BIOMETRIC_CONSENT_REQUIRED_MESSAGE, hasBiometricConsent, registerBiometricConsentRoutes } from "../biometric-consent";
 import { refuseIfPersonaSandboxInProduction } from "../persona-key-guard";
 import { computeAuthoritativeRentalPricing } from "../rental-pricing";
-import { EXTENSION_EXPIRY_INTERVAL_MS, autoDeclineExpiredExtensions, extensionQuote, respondToExtension, retryExtensionPayment, type ExtensionDelivery } from "../rental-extensions";
+import { EXTENSION_EXPIRY_INTERVAL_MS, autoDeclineExpiredExtensions, extensionDeadline, extensionQuote, respondToExtension, retryExtensionPayment, type ExtensionDelivery } from "../rental-extensions";
 import { platformConfig, calculateCommission } from "../platform-config";
 import { AntiFarmingSystem } from "../anti-farming-system";
 import { sendPushToUser, sendPushToUsers } from "../push-notifications";
@@ -10987,6 +10987,7 @@ Respond with ONLY the category name, nothing else.`
             itemId: itemRequests.itemId,
             status: itemRequests.status,
             endDate: itemRequests.endDate,
+            returnDeadlineAt: itemRequests.returnDeadlineAt,
             itemName: items.name,
             requestType: itemRequests.requestType,
             replacementValue: items.replacementValue,
@@ -11011,17 +11012,18 @@ Respond with ONLY the category name, nothing else.`
           .where(and(eq(extensionRequests.requestId, requestId), eq(extensionRequests.status, "accepted")))
           .limit(1);
         if (alreadyUsed) return { status: 400, error: "Extension already used for this transaction" };
-        if (!borrow.endDate) return { status: 400, error: "Borrow has no end date" };
+        const deadline = extensionDeadline(borrow);
+        if (!deadline) return { status: 400, error: "Borrow has no end date" };
 
         // A rental can only be extended before its return deadline (the extra days are paid for, and they must continue the rental, not
         // reopen one that is already due). A borrow can be extended before or after the due time: after it, the new date counts from now,
         // so it is never in the past.
         const nowAt = currentTime();
-        const pastDue = nowAt.getTime() >= new Date(borrow.endDate).getTime();
+        const pastDue = nowAt.getTime() >= deadline.getTime();
         if (borrow.requestType === "RENT" && pastDue) {
           return { status: 400, error: "A rental can only be extended before its return deadline." };
         }
-        const newEnd = new Date(pastDue ? nowAt : borrow.endDate);
+        const newEnd = new Date(pastDue ? nowAt : deadline);
         newEnd.setUTCDate(newEnd.getUTCDate() + addDays);
 
         // A rental extension is paid (the item's daily rate x the extra days, plus the processing fee), charged only if the owner accepts;
@@ -11043,7 +11045,7 @@ Respond with ONLY the category name, nothing else.`
             borrowerId: req.user.id,
             ownerId: borrow.ownerId,
             requestedEndDate: newEnd,
-            previousEndDate: borrow.endDate,
+            previousEndDate: deadline,
             status: "pending",
             message: `+${addDays} day${addDays > 1 ? "s" : ""}`,
             ...(quote ? { rentalAmount: quote.rentalAmount.toFixed(2), processingFee: quote.processingFee.toFixed(2) } : {}),

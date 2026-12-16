@@ -72,6 +72,14 @@ const dateTextYear = (d: Date) => d.toLocaleDateString("en-US", { month: "short"
 
 type ExtRow = typeof extensionRequests.$inferSelect;
 
+/**
+ * The date an extension counts from: a rental's return deadline (returnDeadlineAt, or the end date when it has none, the same rule
+ * the web and mobile apps use to show "Need more time?"), a borrow's end date. A rental can only be extended before it.
+ */
+export function extensionDeadline(request: { requestType: string | null; endDate: Date | null; returnDeadlineAt?: Date | null }): Date | null {
+  return request.requestType === "RENT" ? (request.returnDeadlineAt ?? request.endDate ?? null) : (request.endDate ?? null);
+}
+
 export const isPaidExtension = (ext: Pick<ExtRow, "rentalAmount">) => Number(ext.rentalAmount ?? 0) > 0;
 
 interface RequestFacts {

@@ -7,7 +7,7 @@ import { db, extensionRequests, itemRequests, items, messages, notifications, po
 import { hashPassword } from "./auth.js";
 import { registerRoutes } from "./routes/routes.js";
 import { ensureCancellationRecord, ensureJobSwitchesTable, ensurePaidExtensionColumns, ensureScheduledJobRunsTable } from "./startup-migrations.js";
-import { autoDeclineExpiredExtensions, extensionPriceLine, extensionQuote } from "./rental-extensions.js";
+import { autoDeclineExpiredExtensions, extensionDeadline, extensionPriceLine, extensionQuote } from "./rental-extensions.js";
 import { processingFeeFor, setHoldsEnabledForTests } from "./deposit-bands.js";
 import { releaseStrandedRentalPayouts } from "./rental-payout-service.js";
 import { upfrontRefundTargets } from "./request-refunds.js";
@@ -362,6 +362,28 @@ test("a rental can only be extended before its return deadline: a late request i
   assert.equal((await renter.post(`/api/requests/${atDeadline.id}/extension`, { days: 1 })).status, 400);
 });
 
+test("a rental's extension deadline is returnDeadlineAt, falling back to the end date (the rule the apps use for 'Need more time?')", async () => {
+  charges.length = 0;
+  // The return deadline has passed but the end date has not: the request is rejected, as the apps hide the button.
+  const pastDeadline = await rentalInProgress({ end: "2026-10-06T19:00:00.000Z", request: { returnDeadlineAt: new Date("2026-10-02T19:00:00.000Z") } });
+  const rejected = await renter.post(`/api/requests/${pastDeadline.id}/extension`, { days: 1 });
+  assert.equal(rejected.status, 400);
+  assert.equal(((await rejected.json()) as { error: string }).error, "A rental can only be extended before its return deadline.");
+  assert.equal((await exts(pastDeadline.id)).length, 0);
+  // The end date has passed but the return deadline has not: the request is accepted, and counts from the deadline.
+  const deadline = new Date("2026-10-05T19:00:00.000Z");
+  const beforeDeadline = await rentalInProgress({ end: "2026-10-02T19:00:00.000Z", request: { returnDeadlineAt: deadline } });
+  const ok = await renter.post(`/api/requests/${beforeDeadline.id}/extension`, { days: 2 });
+  assert.equal(ok.status, 200);
+  const [row] = await exts(beforeDeadline.id);
+  assert.equal(row.previousEndDate!.toISOString(), deadline.toISOString());
+  assert.equal(row.requestedEndDate.toISOString(), "2026-10-07T19:00:00.000Z");
+  // No return deadline: the end date decides.
+  const noDeadline = await rentalInProgress({ end: "2026-10-02T19:00:00.000Z", request: { returnDeadlineAt: null } });
+  assert.equal((await renter.post(`/api/requests/${noDeadline.id}/extension`, { days: 1 })).status, 400);
+  assert.equal(charges.length, 0);
+});
+
 test("a rental extension asked for in time but accepted after the deadline is not accepted (and so not charged)", async () => {
   charges.length = 0;
   const rent = await rentalInProgress({ end: "2026-10-04T19:00:00.000Z" });
@@ -414,4 +436,13 @@ test("a (borrow) request sent after the return deadline is declined when the own
   assert.equal(await status(unpaid.row.id), "declined");
   assert.match((await noteFor(renterId, stale.rent.id, "extension_declined")).message, /not answered within 24 hours.*not charged/);
   assert.equal((await load(stale.rent.id)).endDate!.toISOString(), stale.rent.end.toISOString());
+});
+
+test("extensionDeadline: a rental counts from returnDeadlineAt then the end date; a borrow from its end date", () => {
+  const end = new Date("2026-10-04T19:00:00.000Z");
+  const due = new Date("2026-10-06T19:00:00.000Z");
+  assert.equal(extensionDeadline({ requestType: "RENT", endDate: end, returnDeadlineAt: due }), due);
+  assert.equal(extensionDeadline({ requestType: "RENT", endDate: end, returnDeadlineAt: null }), end);
+  assert.equal(extensionDeadline({ requestType: "BORROW", endDate: end, returnDeadlineAt: due }), end);
+  assert.equal(extensionDeadline({ requestType: "RENT", endDate: null, returnDeadlineAt: null }), null);
 });

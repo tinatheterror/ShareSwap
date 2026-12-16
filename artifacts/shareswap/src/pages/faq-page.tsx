@@ -584,9 +584,7 @@ export default function FAQPage() {
             <p className="text-gray-700 text-sm">
               Every item gets a{" "}
               <span className="font-bold">ShareCoin value</span> based on the
-              original price range you choose and the item's condition. You set
-              your own price range, and you can pick any range you like; no AI
-              is involved in ShareCoins.
+              original price range and the item's condition.
             </p>
 
             <div className="bg-gradient-to-br from-[#E6FBF5] to-[#D0F5EB] rounded-xl p-4">
@@ -810,7 +808,7 @@ export default function FAQPage() {
                         Referral
                       </p>
                       <p className="text-[10px] text-gray-500 truncate">
-                        Friend's first use
+                        Friend's verified account
                       </p>
                     </div>
                   </div>

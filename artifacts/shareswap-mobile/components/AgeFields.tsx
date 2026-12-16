@@ -19,7 +19,7 @@ export const formatDobInput = (text: string) => {
 let cachedRegions: AgeRegion[] | null = null;
 
 /**
- * Date of birth and province/state: the age of majority where you live is the minimum age for an account. The server uses the
+ * Date of birth and province or territory (plus US state when the server offers US regions): the age of majority where you live is the minimum age for an account. The server uses the
  * birth date once to check it and keeps only the place and the date the check passed.
  */
 export function AgeFields({ value, onChange }: { value: AgeValue; onChange: (value: AgeValue) => void }) {
@@ -50,6 +50,7 @@ export function AgeFields({ value, onChange }: { value: AgeValue; onChange: (val
 
   useEffect(() => load(), [load]);
 
+  const offersUs = regions.some((region) => region.country === "US");
   const chosen = regions.find((region) => region.code === value.region);
   return (
     <View style={styles.wrap} testID="age-fields">
@@ -61,7 +62,7 @@ export function AgeFields({ value, onChange }: { value: AgeValue; onChange: (val
         style={[styles.field, { borderColor: colors.border, backgroundColor: colors.card }]}
       >
         <Text style={{ color: chosen ? colors.foreground : colors.mutedForeground, fontFamily: "Inter_400Regular", fontSize: 15 }}>
-          {chosen ? chosen.name : "Choose your province, territory or state"}
+          {chosen ? chosen.name : offersUs ? "Choose your province, territory or state" : "Choose your province or territory"}
         </Text>
         <Feather name="chevron-down" size={18} color={colors.mutedForeground} />
       </Pressable>

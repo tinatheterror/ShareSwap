@@ -2340,7 +2340,7 @@ export function registerRoutes(
                 termsVersion: TERMS_VERSION,
                 // And already confirmed their age, or every write is refused with AGE_CONFIRMATION_REQUIRED.
                 ageConfirmedAt: new Date(),
-                ageRegion: "US-CA",
+                ageRegion: "CA-BC",
               },
               {
                 username: borrowerUsername,
@@ -2358,7 +2358,7 @@ export function registerRoutes(
                 termsVersion: TERMS_VERSION,
                 // And already confirmed their age, or every write is refused with AGE_CONFIRMATION_REQUIRED.
                 ageConfirmedAt: new Date(),
-                ageRegion: "US-CA",
+                ageRegion: "CA-BC",
               },
             ])
             .returning({ id: users.id, username: users.username });

@@ -27,7 +27,7 @@ import { guardedJob } from "./guarded-job";
 import { isEmailShaped } from "./public-identity";
 import { rejectDisallowedText } from "./content-policy";
 import { consentedAiFeatures } from "./ai-consent";
-import { REGIONS, ageConfirmationRequired, ageErrorResponse, checkAgeEligibility } from "./age-of-majority";
+import { availableRegions, ageConfirmationRequired, ageErrorResponse, checkAgeEligibility } from "./age-of-majority";
 import { TERMS_VERSION, supportEmail, termsAcceptanceRequired } from "./legal-config";
 import { csrfProtection } from "./csrf";
 import { backgroundJobs } from "./background-jobs-registry";
@@ -1730,7 +1730,7 @@ export function setupAuth(app: Express) {
       // Clients show a blocking screen until the current Terms and Guidelines are accepted.
       termsAcceptanceRequired: termsAcceptanceRequired(req.user as any),
       currentTermsVersion: TERMS_VERSION,
-      // Same screen as the Terms: asks for date of birth and province/state until the age check has passed.
+      // Same screen as the Terms: asks for date of birth and province or territory (and US state when US_REGIONS_ENABLED) until the age check has passed.
       ageConfirmationRequired: ageConfirmationRequired(req.user as any),
       supportEmail: supportEmail(),
       // The AI features this person has agreed to send content to OpenAI for (see ai-consent.ts).
@@ -1745,7 +1745,7 @@ export function setupAuth(app: Express) {
 
   // Public: the places ShareSwap is offered and the age of majority in each, for the sign-up and age screens.
   app.get("/api/legal/age-config", (_req, res) => {
-    res.json({ regions: REGIONS });
+    res.json({ regions: availableRegions() });
   });
 
   // Confirming the age of majority (existing accounts, and new Google sign-ins). Nothing is stored for a refusal, and the

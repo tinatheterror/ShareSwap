@@ -4,10 +4,14 @@
 // divorce.law, savvynewcanadians.com and Wikipedia ("Minor (law)"), and for the US against Ala. Code 26-1-1, Neb. Rev. Stat.
 // 43-2101 and Miss. Code 1-3-27. US territories are NOT offered: Puerto Rico is 21 but was not confirmed, and the others were
 // not checked. Counsel should confirm the table before launch, and again whenever a law changes.
+//
+// ShareSwap launches in Canada only. The US rows stay in ALL_REGIONS but are offered (sign-up, the age check, /api/legal/age-config)
+// only when the environment variable US_REGIONS_ENABLED is "true"; it is off by default. To expand to the US: set it, then put the US
+// wording back in the Terms and Privacy Policy (see the 2026-12-16 note in docs/legal/terms-of-service.md and git history).
 
 export type Region = { code: string; country: "CA" | "US"; name: string; ageOfMajority: number };
 
-export const REGIONS: readonly Region[] = [
+export const ALL_REGIONS: readonly Region[] = [
   { code: "CA-AB", country: "CA", name: "Alberta", ageOfMajority: 18 },
   { code: "CA-BC", country: "CA", name: "British Columbia", ageOfMajority: 19 },
   { code: "CA-MB", country: "CA", name: "Manitoba", ageOfMajority: 18 },
@@ -74,8 +78,15 @@ export const REGIONS: readonly Region[] = [
   { code: "US-WY", country: "US", name: "Wyoming", ageOfMajority: 18 },
 ];
 
+/** The config flag: US states are offered only when US_REGIONS_ENABLED=true. Read on each call so a test or a restart can flip it. */
+export const usRegionsEnabled = (): boolean => process.env.US_REGIONS_ENABLED === "true";
+
+/** The places offered to members right now: Canada, plus the US only when the flag is on. */
+export const availableRegions = (): readonly Region[] =>
+  usRegionsEnabled() ? ALL_REGIONS : ALL_REGIONS.filter((region) => region.country === "CA");
+
 export const regionByCode = (code: unknown): Region | undefined =>
-  typeof code === "string" ? REGIONS.find((region) => region.code === code) : undefined;
+  typeof code === "string" ? availableRegions().find((region) => region.code === code) : undefined;
 
 export type AgeCheck =
   | { ok: true; region: Region }
@@ -122,6 +133,6 @@ export function ageErrorResponse(check: Exclude<AgeCheck, { ok: true }>) {
   }
   return {
     code: "AGE_INVALID",
-    message: check.reason === "unknown_region" ? "Please choose your province, territory or state." : "Please enter your date of birth as YYYY-MM-DD.",
+    message: check.reason === "unknown_region" ? (usRegionsEnabled() ? "Please choose your province, territory or state." : "Please choose your province or territory.") : "Please enter your date of birth as YYYY-MM-DD.",
   };
 }

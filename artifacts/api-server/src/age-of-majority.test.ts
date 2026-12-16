@@ -4,7 +4,7 @@ import { eq, inArray } from "drizzle-orm";
 import { db, pool, users } from "@workspace/db";
 import { hashPassword } from "./auth.js";
 import { Client, startApp } from "./auth-test-client.js";
-import { REGIONS, ageConfirmationRequired, ageInYears, checkAgeEligibility, regionByCode } from "./age-of-majority.js";
+import { ALL_REGIONS, availableRegions, ageConfirmationRequired, ageErrorResponse, ageInYears, checkAgeEligibility, regionByCode } from "./age-of-majority.js";
 import { TERMS_VERSION } from "./legal-config.js";
 
 // The minimum age is the age of majority where the person lives. The birth date answers the question and is never stored;
@@ -57,17 +57,54 @@ async function signIn(user: { username: string }) {
 }
 const row = async (id: number) => (await db.select().from(users).where(eq(users.id, id)))[0];
 
-test("the table: Canada 19 in BC NB NL NS NT NU YT and 18 elsewhere; US 18 except AL and NE 19, MS 21", () => {
+/** Runs `fn` with US_REGIONS_ENABLED set to `value` (undefined = unset) and puts the old value back. */
+async function withUsFlag<T>(value: string | undefined, fn: () => T | Promise<T>): Promise<T> {
+  const before = process.env.US_REGIONS_ENABLED;
+  if (value === undefined) delete process.env.US_REGIONS_ENABLED;
+  else process.env.US_REGIONS_ENABLED = value;
+  try {
+    return await fn();
+  } finally {
+    if (before === undefined) delete process.env.US_REGIONS_ENABLED;
+    else process.env.US_REGIONS_ENABLED = before;
+  }
+}
+
+test("launch is Canada only: with the flag off (the default) only the 13 provinces and territories are offered and US codes are unknown", async () => {
+  await withUsFlag(undefined, () => {
+    assert.equal(availableRegions().length, 13);
+    assert.ok(availableRegions().every((region) => region.country === "CA"));
+    assert.equal(regionByCode("US-NY"), undefined);
+    assert.deepEqual(checkAgeEligibility({ dateOfBirth: "1985-03-03", region: "US-NY" }, NOW), { ok: false, reason: "unknown_region" });
+    const refusal = ageErrorResponse({ ok: false, reason: "unknown_region" });
+    assert.equal(refusal.message, "Please choose your province or territory.");
+  });
+  await withUsFlag("false", () => assert.equal(availableRegions().length, 13));
+});
+
+test("with US_REGIONS_ENABLED=true the 50 states and DC are offered again (the expansion switch)", async () => {
+  await withUsFlag("true", () => {
+    assert.equal(availableRegions().length, 13 + 51);
+    assert.equal(regionByCode("US-MS")?.ageOfMajority, 21);
+    assert.equal(checkAgeEligibility({ dateOfBirth: "2000-01-01", region: "US-MS" }, NOW).ok, true, "26 in Mississippi");
+    assert.equal(checkAgeEligibility({ dateOfBirth: "2007-06-01", region: "US-MS" }, NOW).ok, false, "19 in Mississippi");
+    assert.equal(checkAgeEligibility({ dateOfBirth: "2008-06-01", region: "US-AL" }, NOW).ok, false, "18 in Alabama");
+    assert.deepEqual(checkAgeEligibility({ dateOfBirth: "2007-06-01", region: "US-PR" }, NOW), { ok: false, reason: "unknown_region" });
+    assert.equal(ageErrorResponse({ ok: false, reason: "unknown_region" }).message, "Please choose your province, territory or state.");
+  });
+});
+
+test("the table: Canada 19 in BC NB NL NS NT NU YT and 18 elsewhere; US (kept behind the flag) 18 except AL and NE 19, MS 21", () => {
   const ca19 = ["BC", "NB", "NL", "NS", "NT", "NU", "YT"];
   const ca18 = ["AB", "MB", "ON", "PE", "QC", "SK"];
   for (const code of ca19) assert.equal(regionByCode(`CA-${code}`)?.ageOfMajority, 19, code);
   for (const code of ca18) assert.equal(regionByCode(`CA-${code}`)?.ageOfMajority, 18, code);
-  const us = REGIONS.filter((region) => region.country === "US");
+  const us = ALL_REGIONS.filter((region) => region.country === "US");
   assert.equal(us.length, 51, "50 states and DC");
   for (const region of us) assert.equal(region.ageOfMajority, { "US-AL": 19, "US-NE": 19, "US-MS": 21 }[region.code] ?? 18, region.code);
-  assert.equal(REGIONS.filter((region) => region.country === "CA").length, 13);
-  assert.equal(new Set(REGIONS.map((region) => region.code)).size, REGIONS.length, "codes are unique");
-  assert.equal(regionByCode("US-PR"), undefined, "territories are not offered");
+  assert.equal(ALL_REGIONS.filter((region) => region.country === "CA").length, 13);
+  assert.equal(new Set(ALL_REGIONS.map((region) => region.code)).size, ALL_REGIONS.length, "codes are unique");
+  assert.equal(ALL_REGIONS.some((region) => region.code === "US-PR"), false, "territories are not offered");
 });
 
 test("age is counted in whole years, on the birthday itself, and only for real dates", () => {
@@ -85,9 +122,6 @@ test("eligibility depends on the place: the same birth date passes in Ontario an
   assert.equal(checkAgeEligibility({ dateOfBirth: young, region: "CA-ON" }, NOW).ok, true);
   const bc = checkAgeEligibility({ dateOfBirth: young, region: "CA-BC" }, NOW);
   assert.deepEqual(bc.ok === false && bc.reason, "underage");
-  assert.equal(checkAgeEligibility({ dateOfBirth: "2000-01-01", region: "US-MS" }, NOW).ok, true, "26 in Mississippi");
-  assert.equal(checkAgeEligibility({ dateOfBirth: "2007-06-01", region: "US-MS" }, NOW).ok, false, "19 in Mississippi");
-  assert.equal(checkAgeEligibility({ dateOfBirth: young, region: "US-AL" }, NOW).ok, false, "18 in Alabama");
   assert.deepEqual(checkAgeEligibility({ dateOfBirth: dob, region: "US-PR" }, NOW), { ok: false, reason: "unknown_region" });
   assert.deepEqual(checkAgeEligibility({ dateOfBirth: "nope", region: "CA-ON" }, NOW), { ok: false, reason: "invalid_date" });
 });
@@ -149,16 +183,16 @@ test("an existing account is asked on the same screen, cannot write until confir
   assert.notEqual((await client.post("/api/reports", { targetType: "user", targetId: other.id, reason: "spam" })).status, 403, "reporting is never locked");
 
   const year = new Date().getUTCFullYear();
-  const young = await client.post("/api/account/confirm-age", { dateOfBirth: `${year - 15}-03-03`, region: "US-NY" });
+  const young = await client.post("/api/account/confirm-age", { dateOfBirth: `${year - 15}-03-03`, region: "CA-ON" });
   assert.equal(young.status, 403);
   assert.equal(((await young.json()) as { code: string }).code, "AGE_NOT_ELIGIBLE");
   assert.equal((await row(legacy.id)).ageConfirmedAt, null, "nothing recorded for a refusal");
   assert.equal((await client.post("/api/account/confirm-age", { dateOfBirth: "1985-03-03", region: "nowhere" })).status, 400);
 
-  const ok = await client.post("/api/account/confirm-age", { dateOfBirth: "1985-03-03", region: "US-NY" });
+  const ok = await client.post("/api/account/confirm-age", { dateOfBirth: "1985-03-03", region: "CA-ON" });
   assert.equal(ok.status, 200);
   const after = await row(legacy.id);
-  assert.equal(after.ageRegion, "US-NY");
+  assert.equal(after.ageRegion, "CA-ON");
   assert.ok(after.ageConfirmedAt);
   assert.equal(((await (await client.get("/api/user")).json()) as { ageConfirmationRequired: boolean }).ageConfirmationRequired, false);
   const write = await client.post("/api/messages", { receiverId: other.id, content: "hello" });
@@ -166,7 +200,7 @@ test("an existing account is asked on the same screen, cannot write until confir
 
   const anonymous = new Client(baseUrl);
   await anonymous.fetchCsrfToken();
-  assert.equal((await anonymous.post("/api/account/confirm-age", { dateOfBirth: "1985-03-03", region: "US-NY" })).status, 401);
+  assert.equal((await anonymous.post("/api/account/confirm-age", { dateOfBirth: "1985-03-03", region: "CA-ON" })).status, 401);
 });
 
 test("terms are asked before age when both are missing, and the age config is public", async () => {
@@ -176,5 +210,7 @@ test("terms are asked before age when both are missing, and the age config is pu
   assert.equal(((await refused.json()) as { code: string }).code, "TERMS_ACCEPTANCE_REQUIRED");
   const config = await new Client(baseUrl).get("/api/legal/age-config");
   assert.equal(config.status, 200);
-  assert.equal(((await config.json()) as { regions: unknown[] }).regions.length, REGIONS.length);
+  const offered = ((await config.json()) as { regions: { country: string }[] }).regions;
+  assert.equal(offered.length, 13, "the config offers only Canada while the US flag is off");
+  assert.ok(offered.every((region) => region.country === "CA"));
 });

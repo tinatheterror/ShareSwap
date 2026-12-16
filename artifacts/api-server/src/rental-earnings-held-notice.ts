@@ -13,7 +13,7 @@ export async function notifyEarningsOnHold(args: {
   try {
     const short = args.itemName.length > 20 ? `${args.itemName.slice(0, 20)}…` : args.itemName;
     const title = "Rental earnings on hold";
-    const message = `Rental earnings $${args.netAmount.toFixed(2)} for "${short}" is on hold`;
+    const message = `Rental earnings of $${args.netAmount.toFixed(2)} for "${short}" are on hold`;
     await db.insert(notifications).values({ userId: args.ownerId, type: "rental_earnings_on_hold", title, message, itemId: args.itemId, requestId: args.requestId, isRead: false });
     await Promise.resolve((args.push ?? sendPushToUser)(args.ownerId, { title, body: message, quiet: true, data: { screen: "notifications", requestId: args.requestId, itemId: args.itemId } }, "payments")).catch(() => {});
   } catch (error) {

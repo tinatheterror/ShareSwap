@@ -1604,8 +1604,7 @@ export default function ChatScreen() {
             {mayConfirmReturn && (
               <Pressable
                 testID="return-not-received"
-                hitSlop={12}
-                style={{ alignItems: "center", justifyContent: "center", minHeight: 44, paddingVertical: 10, marginTop: -6 }}
+                style={{ alignItems: "center", paddingVertical: 2, marginTop: -6 }}
                 onPress={() =>
                   Alert.alert(notReceivedPrompt(request.requestType).title, notReceivedPrompt(request.requestType).message, [
                     { text: "Cancel", style: "cancel" },

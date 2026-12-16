@@ -21,14 +21,14 @@ describe("FAQ with courier delivery not available", () => {
     expect(COURIER_AVAILABLE).toBe(false);
   });
 
-  it("has no courier responsibility question, and exchange options say courier delivery is coming soon with no prices", () => {
+  it("has no courier responsibility question, and exchange options mention no courier at all", () => {
     render(<QueryClientProvider client={new QueryClient()}><FAQPage /></QueryClientProvider>);
     expect(screen.queryByText("Who is responsible during delivery?")).toBeNull();
     fireEvent.click(screen.getByText("Item Exchange Options"));
     const text = document.body.textContent ?? "";
     expect(text).toContain("Items are exchanged in person:");
-    expect(text).toContain("Courier delivery");
-    expect(text).toContain("Coming soon");
+    expect(text).not.toMatch(/courier/i);
+    expect(text).not.toMatch(/coming soon/i);
     expect(text).not.toMatch(/Uber Direct/i);
     expect(text).not.toMatch(/small\s*fee/i);
     expect(text).not.toMatch(/courier (picks|loses|fee)/i);

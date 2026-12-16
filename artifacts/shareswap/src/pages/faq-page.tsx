@@ -24,7 +24,6 @@ import {
   DollarSign,
   Gift,
   Shield,
-  Gamepad2,
   Users,
   TrendingUp,
   Clock,
@@ -421,7 +420,7 @@ export default function FAQPage() {
                       Platform Fees
                     </p>
                     <p className="text-xs text-gray-500">
-                      No platform fee on rentals until June 1, 2027. After that, rentals have a 5% platform fee, taken from the owner's earnings; the renter pays the listed price. {holdsEnabled() ? "A deposit hold (a borrow of 3 days or less) has no processing fee of its own. A refundable deposit (a borrow of 4 days or more) and every rental show a processing fee before you pay." : "In-app deposits are a refundable charge plus a non-refundable processing fee, shown before you pay. Deposits handled in person have no processing fee."}
+                      No platform fee on rentals until June 1, 2027. After that, rentals have a 5% platform fee, taken from the owner's earnings; the renter pays the listed price. {holdsEnabled() ? "A deposit hold (a borrow of 3 days or less) has no processing fee of its own. A refundable deposit (a borrow of 4 days or more) and every rental show a processing fee before you pay." : "Every rental deposit is a refundable charge plus a processing fee, shown before you pay."}
                     </p>
                   </div>
                   <div>
@@ -800,23 +799,6 @@ export default function FAQPage() {
                   </div>
                 </div>
 
-                {/* Sponsored Games */}
-                <div className="bg-gradient-to-br from-red-50 to-red-100 rounded-xl p-3 border border-red-200">
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 bg-red-200 rounded-lg flex items-center justify-center flex-shrink-0">
-                      <Gamepad2 className="h-4 w-4 text-red-600" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-gray-700 truncate">
-                        Games
-                      </p>
-                      <p className="text-[10px] text-gray-500 truncate">
-                        Daily play limit
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
                 {/* Referrals */}
                 <div className="bg-gradient-to-br from-blue-50 to-blue-100 rounded-xl p-3 border border-blue-200">
                   <div className="flex items-center gap-2">
@@ -959,9 +941,12 @@ export default function FAQPage() {
                 </AccordionTrigger>
                 <AccordionContent className="text-gray-600">
                   No. An overdue return alone never settles a security deposit.
-                  The owner must report the issue and open a claim for ShareSwap
-                  to review. The borrower has 48 hours to respond, and no amount
-                  is settled unless the claim is reviewed and approved.
+                  The owner can open a claim once the item is 24 hours overdue
+                  (or, for damage, once the return is being reviewed), and
+                  ShareSwap reviews it. The borrower has 48 hours to respond,
+                  and no amount is settled unless the claim is reviewed and
+                  approved. A claim only decides the deposit: for a rental, the
+                  owner keeps their rental earnings either way.
                 </AccordionContent>
               </AccordionItem>
               <AccordionItem value="reporting-2">
@@ -975,6 +960,76 @@ export default function FAQPage() {
                   part, or none of the requested amount. Only the reviewed,
                   approved amount—not the full security deposit—is what may be
                   settled. Any remaining amount is released or refunded.
+                </AccordionContent>
+              </AccordionItem>
+
+              {/* Requests, extensions & plans */}
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mt-2 mb-2">
+                Requests, extensions & plans
+              </p>
+              <AccordionItem value="requests-1">
+                <AccordionTrigger className="text-sm">
+                  What happens if I don't pay after my request is accepted?
+                </AccordionTrigger>
+                <AccordionContent className="text-gray-600">
+                  You have 48 hours from acceptance to pay, or the request
+                  expires. We remind you 24 hours and 6 hours before it does.
+                  If a request expires or the owner cancels or blocks you after
+                  you paid, you get everything back, the processing fee
+                  included. Refunds take 5–10 business days to appear on your
+                  card.
+                </AccordionContent>
+              </AccordionItem>
+              <AccordionItem value="requests-2">
+                <AccordionTrigger className="text-sm">
+                  Can I extend a borrow or a rental?
+                </AccordionTrigger>
+                <AccordionContent className="text-gray-600 space-y-2">
+                  <p>
+                    Yes. Ask the owner from the request chat, and they accept or
+                    decline.
+                  </p>
+                  <ul className="list-disc list-inside space-y-1 text-sm">
+                    <li>
+                      <span className="font-medium">Borrows</span> — free, before or after
+                      the due time (after it, the new date counts from now).
+                    </li>
+                    <li>
+                      <span className="font-medium">Rentals</span> — you pay the item's daily
+                      rate for the extra days plus a processing fee, only if the
+                      owner accepts, and only before the return deadline. Once
+                      applied, an extension charge isn't refunded.
+                    </li>
+                  </ul>
+                </AccordionContent>
+              </AccordionItem>
+              <AccordionItem value="requests-3">
+                <AccordionTrigger className="text-sm">
+                  What does "Notify me" do?
+                </AccordionTrigger>
+                <AccordionContent className="text-gray-600">
+                  When an item is out, tap Notify me on it. You get one alert
+                  when it is available again, and then the notification is
+                  used up. Tap it again if you want another one.
+                </AccordionContent>
+              </AccordionItem>
+              <AccordionItem value="requests-4">
+                <AccordionTrigger className="text-sm">
+                  What are the plans?
+                </AccordionTrigger>
+                <AccordionContent className="text-gray-600 space-y-2">
+                  <ul className="list-disc list-inside space-y-1 text-sm">
+                    <li>
+                      <span className="font-medium">Free</span> — 3 borrows per month, and
+                      unlimited swaps, gifts and rentals. There is no platform
+                      fee on rentals until June 1, 2027.
+                    </li>
+                    <li>
+                      <span className="font-medium">Member</span> — unlimited borrows. On the
+                      website you pay by card; in the iPhone and Android apps
+                      it is bought through the App Store or Google Play.
+                    </li>
+                  </ul>
                 </AccordionContent>
               </AccordionItem>
 
@@ -1004,9 +1059,7 @@ export default function FAQPage() {
                   <span className="font-semibold">
                     daily or per-request limits
                   </span>{" "}
-                  to keep things fair. Sponsored games can be played{" "}
-                  <span className="font-semibold">once per day</span>. Urgent
-                  request bonuses apply{" "}
+                  to keep things fair. Urgent request bonuses apply{" "}
                   <span className="font-semibold">once per request</span>.
                 </AccordionContent>
               </AccordionItem>
@@ -1178,8 +1231,9 @@ export default function FAQPage() {
                         <span className="font-semibold">refundable charge</span>{" "}
                         taken when you borrow an item in the app. It's there to
                         protect the lender. You also pay a{" "}
-                        <span className="font-semibold">processing fee</span>,
-                        which is not refundable.
+                        <span className="font-semibold">processing fee</span>.
+                        It is kept if you cancel, and refunded if the owner
+                        cancels or blocks you, or the request expires.
                       </p>
                       <p data-testid="text-faq-charge-refund">
                         After the item is returned normally, the deposit is
@@ -1191,13 +1245,13 @@ export default function FAQPage() {
                       <p className="text-sm" data-testid="text-faq-charge-timing">
                         You can pay as soon as the request is accepted. Pay
                         within 48 hours of acceptance, or the request expires.
-                        The owner's handoff code is not shown until you have
-                        paid.
+                        We remind you 24 hours and 6 hours before it does. The
+                        owner's handoff code is not shown until you have paid.
                       </p>
                       <p className="text-sm" data-testid="text-faq-fee-rules">
                         In-app deposits are a refundable charge plus a
-                        non-refundable processing fee. Deposits handled in
-                        person have no processing fee, but ShareSwap is not
+                        processing fee. Deposits handled in person (borrows
+                        only) have no processing fee, but ShareSwap is not
                         responsible for them and no platform protection applies.
                       </p>
                     </>
@@ -1240,17 +1294,18 @@ export default function FAQPage() {
                       </div>
                       <div className="bg-gray-100 rounded-lg p-3">
                         <p className="font-medium text-gray-700 mb-2">
-                          In Person (Free)
+                          In Person (borrows only, no fee)
                         </p>
                         <ul className="text-sm space-y-1">
                           <li>• Exchange items and deposits directly</li>
-                          <li>• No platform fees</li>
+                          <li>• No platform fee and no processing fee</li>
                           <li>• You handle the handoff yourselves</li>
                         </ul>
                       </div>
                     </div>
                     <p className="text-sm text-gray-500 mt-3">
-                      Same protections. Different convenience levels.
+                      In-app deposits are protected by ShareSwap. In-person
+                      deposits are between you and the other person.
                     </p>
                   </div>
                 </AccordionContent>
@@ -1288,9 +1343,8 @@ export default function FAQPage() {
                     </>
                   ) : (
                     <p className="text-sm italic text-gray-500" data-testid="text-faq-fee-rules-rental">
-                      In-app deposits are a refundable charge plus a
-                      non-refundable processing fee. Deposits handled in person
-                      have no processing fee.
+                      Every rental deposit is a refundable charge plus a
+                      processing fee, paid in the app.
                     </p>
                   )}
                 </AccordionContent>
@@ -1332,10 +1386,11 @@ export default function FAQPage() {
                     <div data-testid="text-faq-fee-answer" className="space-y-3">
                       <p>It covers card processing for in-app deposits and rentals. You see the exact amount before you pay.</p>
                       <ul className="list-disc pl-5 space-y-1">
-                        <li><strong>In-app deposits:</strong> your deposit is charged, then refunded in full after a normal return. The processing fee isn't refunded.</li>
-                        <li><strong>In-person deposits:</strong> no processing fee.</li>
-                        <li><strong>If you cancel:</strong> your deposit is refunded, but the fee isn't. A rental cancelled before the handoff gets the rental fee and the deposit back.</li>
-                        <li><strong>If the owner cancels:</strong> you get everything back, the fee included (for a rental, the rental fee too).</li>
+                        <li><strong>In-app deposits:</strong> your deposit is charged, then refunded in full after a normal return. The processing fee is not part of that refund.</li>
+                        <li><strong>In-person deposits (borrows only):</strong> no processing fee.</li>
+                        <li><strong>If you cancel:</strong> your deposit is refunded, but the fee is kept. A rental cancelled before the handoff gets the rental fee and the deposit back.</li>
+                        <li><strong>If the owner cancels or blocks you, or the request expires:</strong> you get everything back, the fee included (for a rental, the rental fee too).</li>
+                        <li><strong>Refunds</strong> take 5–10 business days to appear on your card.</li>
                       </ul>
                     </div>
                   )}
@@ -1654,7 +1709,7 @@ export default function FAQPage() {
                           Borrowing & Returning Safely
                         </span>{" "}
                         — The #1 way to build trust. Returning items on time and
-                        in great condition has the highest positive impact.
+                        in great condition has the highest positive impact (+25 to +40).
                       </span>
                     </li>
                     <li className="flex items-start gap-2">
@@ -1662,7 +1717,7 @@ export default function FAQPage() {
                       <span>
                         <span className="font-semibold">Lending Items</span> —
                         Successfully lending your items to others and completing
-                        transactions smoothly builds significant trust.
+                        transactions smoothly builds significant trust (+20).
                       </span>
                     </li>
                     <li className="flex items-start gap-2">
@@ -1670,7 +1725,7 @@ export default function FAQPage() {
                       <span>
                         <span className="font-semibold">Completing Swaps</span>{" "}
                         — Fair exchanges with other members strengthen your
-                        reputation.
+                        reputation (+10 each).
                       </span>
                     </li>
                     <li className="flex items-start gap-2">
@@ -1696,8 +1751,8 @@ export default function FAQPage() {
                       <CheckCircle className="h-4 w-4 text-[#0DCEA1] mt-0.5 flex-shrink-0" />
                       <span>
                         <span className="font-semibold">Rentals & Gifting</span>{" "}
-                        — Completing rentals without issues and gifting items to
-                        neighbours also contribute positively.
+                        — Completing a rental without issues (+20) and gifting
+                        items to neighbours also contribute positively.
                       </span>
                     </li>
                   </ul>
@@ -1726,7 +1781,10 @@ export default function FAQPage() {
                     </li>
                     <li className="flex items-start gap-2">
                       <Flag className="h-4 w-4 text-amber-400 mt-0.5 flex-shrink-0" />
-                      <span>Cancelling after a transaction is accepted</span>
+                      <span>
+                        An owner cancelling a borrow or rental after the other
+                        person has paid (−5)
+                      </span>
                     </li>
                   </ul>
                   <p className="text-sm italic text-gray-500 mt-2">
@@ -1810,7 +1868,7 @@ export default function FAQPage() {
                         The rental payment is held until your earnings are released; the refundable deposit is refunded after a normal return
                       </li>
                       <li>
-                        Your earnings are released to your available balance at handoff or 3 days after the renter pays, whichever is later. Until then they show as Pending with the date they become available
+                        Your earnings are available after handoff, once 3 days have passed since payment. Until then they show as Pending with the date they become available
                       </li>
                       <li>
                         Earnings appear in your balance (Settings → My Balance)
@@ -1821,6 +1879,7 @@ export default function FAQPage() {
                     <p className="font-medium text-gray-700">To cash out:</p>
                     <ul className="list-disc list-inside space-y-1 text-sm">
                       <li>Go to Settings → My Balance</li>
+                      <li>Connect your bank account through Stripe, the first time you cash out</li>
                       <li>Tap "Cash Out" when you have $10 or more available (Pending earnings can't be cashed out yet)</li>
                       <li>
                         Funds will be deposited to your bank within 2-3 business
@@ -1830,6 +1889,7 @@ export default function FAQPage() {
                   </div>
                   <p className="text-sm italic text-gray-500">
                     There is no platform fee on rentals until June 1, 2027. After that, your earnings are the rental price less the 5% platform fee.
+                    A claim only decides the deposit: you keep your rental earnings either way.
                   </p>
                 </AccordionContent>
               </AccordionItem>
@@ -1844,16 +1904,11 @@ export default function FAQPage() {
                       <span className="font-medium">Pick up yourself</span> —
                       Meet at a public location you both agree on (free)
                     </li>
-                    {COURIER_AVAILABLE ? (
+                    {COURIER_AVAILABLE && (
                       <li>
                         <span className="font-medium">Uber Direct</span> — A
                         courier picks up the item and delivers it to you (small
                         fee applies)
-                      </li>
-                    ) : (
-                      <li>
-                        <span className="font-medium">Courier delivery</span> —
-                        Coming soon
                       </li>
                     )}
                   </ul>

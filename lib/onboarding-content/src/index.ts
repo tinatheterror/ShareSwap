@@ -72,7 +72,7 @@ const DEFINITIONS: Record<TourStepId, StepDefinition> = {
   borrow: {
     id: "borrow",
     title: "How borrowing works",
-    text: "Request → owner accepts → pay with ShareCoins and place a deposit → meet and enter the PIN → return it → deposit released.",
+    text: "Request → owner accepts → pay your refundable deposit within 48 hours → meet and enter the PIN (ShareCoins are charged then) → return it → deposit refunded.",
     target: "none",
   },
   wishlist: {

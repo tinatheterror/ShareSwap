@@ -11,7 +11,7 @@ describe("the shared tour content", () => {
       ["ShareCoin Wallet", "Earn ShareCoins by lending, inviting friends, and unlocking achievements. Tap to see ShareCoin and trust score history. Trust score reflects your reliability and participation in the community, unlocking benefits as you build trust.", "wallet"],
       ["List your items", "Add something to lend, rent, swap or give away. Manage all your listings in My Shared Items.", "list"],
       ["Requests and chats", "Accept, decline or counter requests, and arrange meetups in chat. Deposits, payments, and claims are also handled here.", "inbox"],
-      ["How borrowing works", "Request → owner accepts → pay with ShareCoins and place a deposit → meet and enter the PIN → return it → deposit released.", "none"],
+      ["How borrowing works", "Request → owner accepts → pay your refundable deposit within 48 hours → meet and enter the PIN (ShareCoins are charged then) → return it → deposit refunded.", "none"],
       ["Can't find what you're looking for?", "Add it to your wishlist so neighbours can see what you need and we'll notify you when it's listed.", "wishlist"],
       ["Your profile", "Tap your profile card to see what neighbours see. Manage your cash balance, verification, subscription and settings here too.", "profile"],
     ]);

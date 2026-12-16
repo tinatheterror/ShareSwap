@@ -1,5 +1,5 @@
 import {
-  ArrowLeftRight, BadgeCheck, Compass, ChevronRight, Camera, Check, CheckCircle, ChevronDown, ChevronUp, Coins, DollarSign, Flag, Gamepad2, Gift,
+  ArrowLeftRight, BadgeCheck, Compass, ChevronRight, Camera, Check, CheckCircle, ChevronDown, ChevronUp, Coins, DollarSign, Flag, Gift,
   HandHeart, HelpCircle, Heart, Leaf, Lock, MapPin, Package, RotateCcw, Search, Shield, ShieldCheck, Sparkles, Star, ThumbsUp,
   TrendingUp, Truck, Users, Wallet,
 } from "lucide-react-native";
@@ -18,7 +18,7 @@ const H = holdsEnabled();
 /** Same lucide icons the web Help page uses. */
 const ICONS = {
   "arrow-left-right": ArrowLeftRight, "badge-check": BadgeCheck, camera: Camera, check: Check, "check-circle": CheckCircle,
-  coins: Coins, "dollar-sign": DollarSign, flag: Flag, gamepad: Gamepad2, gift: Gift, "hand-heart": HandHeart,
+  coins: Coins, "dollar-sign": DollarSign, flag: Flag, gift: Gift, "hand-heart": HandHeart,
   "help-circle": HelpCircle, heart: Heart, lock: Lock, "map-pin": MapPin, package: Package, "rotate-ccw": RotateCcw,
   search: Search, shield: Shield, "shield-check": ShieldCheck, sparkles: Sparkles, star: Star, "thumbs-up": ThumbsUp,
   "trending-up": TrendingUp, truck: Truck, users: Users, wallet: Wallet,
@@ -168,12 +168,11 @@ const EARNED: { icon: IconName; title: string; sub: string }[] = [
   { icon: "check", title: "Milestones", sub: "Achieved" },
   { icon: "flag", title: "Initial Setup", sub: "First-time actions" },
   { icon: "star", title: "Badges", sub: "Unlocked" },
-  { icon: "gamepad", title: "Games", sub: "Daily play limit" },
   { icon: "users", title: "Referral", sub: "Friend's first use" },
   { icon: "trending-up", title: "Level Up", sub: "Neighbour ranks" },
 ];
 
-const EARNED_COLORS = ["#D97706", TEAL, "#16A34A", "#EC4899", "#EA580C", "#DC2626", "#2563EB", "#9333EA"];
+const EARNED_COLORS = ["#D97706", TEAL, "#16A34A", "#EC4899", "#EA580C", "#2563EB", "#9333EA"];
 
 const TRUST: { icon: IconName; title: string; body: string }[] = [
   { icon: "badge-check", title: "Identity verification", body: "Members can verify their identity, and verified profiles are clearly marked. This keeps interactions tied to real people and not anonymous accounts." },
@@ -195,7 +194,7 @@ const EXCHANGE_WITH_COURIER: Block[] = [
       ];
 const EXCHANGE_IN_PERSON_ONLY: Block[] = [
         { t: "p", text: "Items are exchanged in person:" },
-        { t: "bullets", items: ["Pick up yourself — Meet at a public location you both agree on (free)", "Courier delivery — Coming soon"] },
+        { t: "bullets", items: ["Pick up yourself — Meet at a public location you both agree on (free)"] },
 ];
 const COURIER_RESPONSIBILITY_FAQ: Faq = { q: "Who is responsible during delivery?", blocks: [
         { t: "p", text: "Responsibility depends on your delivery method and who books the courier:" },
@@ -208,15 +207,27 @@ const FAQS: { section: string; items: Faq[] }[] = [
   {
     section: "Reporting issues",
     items: [
-      { q: "Does an overdue return automatically settle the security deposit?", blocks: [{ t: "p", text: "No. An overdue return alone never settles a security deposit. The owner must report the issue and open a claim for ShareSwap to review. The borrower has 48 hours to respond, and no amount is settled unless the claim is reviewed and approved." }] },
+      { q: "Does an overdue return automatically settle the security deposit?", blocks: [{ t: "p", text: "No. An overdue return alone never settles a security deposit. The owner can open a claim once the item is 24 hours overdue (or, for damage, once the return is being reviewed), and ShareSwap reviews it. The borrower has 48 hours to respond, and no amount is settled unless the claim is reviewed and approved. A claim only decides the deposit: for a rental, the owner keeps their rental earnings either way." }] },
       { q: "What does “maximum available protection” mean?", blocks: [{ t: "p", text: "Maximum available protection is the most that may be requested for an eligible claim. It is not an automatic payout. ShareSwap reviews the claim, evidence, and response, and may approve all, part, or none of the requested amount. Only the reviewed, approved amount—not the full security deposit—is what may be settled. Any remaining amount is released or refunded." }] },
+    ],
+  },
+  {
+    section: "Requests, extensions & plans",
+    items: [
+      { q: "What happens if I don't pay after my request is accepted?", blocks: [{ t: "p", text: "You have 48 hours from acceptance to pay, or the request expires. We remind you 24 hours and 6 hours before it does. If a request expires or the owner cancels or blocks you after you paid, you get everything back, the processing fee included. Refunds take 5–10 business days to appear on your card." }] },
+      { q: "Can I extend a borrow or a rental?", blocks: [
+        { t: "p", text: "Yes. Ask the owner from the request chat, and they accept or decline." },
+        { t: "bullets", items: ["Borrows — free, before or after the due time (after it, the new date counts from now).", "Rentals — you pay the item's daily rate for the extra days plus a processing fee, only if the owner accepts, and only before the return deadline. Once applied, an extension charge isn't refunded."] },
+      ] },
+      { q: "What does \"Notify me\" do?", blocks: [{ t: "p", text: "When an item is out, tap Notify me on it. You get one alert when it is available again, and then the notification is used up. Tap it again if you want another one." }] },
+      { q: "What are the plans?", blocks: [{ t: "bullets", items: ["Free — 3 borrows per month, and unlimited swaps, gifts and rentals. There is no platform fee on rentals until June 1, 2027.", "Member — unlimited borrows. In the iPhone and Android apps it is bought through the App Store or Google Play; on the website you pay by card."] }] },
     ],
   },
   {
     section: "ShareCoin Questions",
     items: [
       { q: "Are ShareCoin rewards fixed?", blocks: [{ t: "p", text: "Yes. Each action has a set reward amount. Rewards are not negotiable and are credited automatically upon completion." }] },
-      { q: "Any limits on rewards?", blocks: [{ t: "p", text: "Some activities have daily or per-request limits to keep things fair. Sponsored games can be played once per day. Urgent request bonuses apply once per request." }] },
+      { q: "Any limits on rewards?", blocks: [{ t: "p", text: "Some activities have daily or per-request limits to keep things fair. Urgent request bonuses apply once per request." }] },
       { q: "One-time ShareCoin bonuses", blocks: [{ t: "p", text: "Earn bonus ShareCoins for completing your first listing, swap, gift, rent, or borrow. You also get a one-time bonus for completing your profile with verification, photo, and bio." }] },
       { q: "Can I farm ShareCoins?", blocks: [{ t: "p", text: "No. We detect repeated transactions between the same two accounts. Suspicious activity reduces trust scores and ShareCoin earnings." }] },
       { q: "Do ShareCoins convert to real money?", blocks: [{ t: "p", text: "No. ShareCoins are community credits used only within ShareSwap. They cannot be withdrawn, sold, or exchanged for cash." }] },
@@ -242,10 +253,10 @@ const FAQS: { section: string; items: Faq[] }[] = [
         { t: "i", text: "Your deposit is not a fee — it's not charged unless a claim is opened." },
         { t: "p", text: "Borrows of 3 days or less use a deposit hold, not a charge. Borrows of 4 days or more, and every rental, use a refundable charge, taken in the same payment as the rental and its processing fee for a rental, and refunded after a safe return unless a claim is opened. You see which one applies, with the amounts, before you pay." },
         ] as Block[]) : ([
-          { t: "p", text: "A trust deposit is a refundable charge, taken when you borrow an item in the app. It's there to protect the lender. You also pay a processing fee, which is not refundable." },
+          { t: "p", text: "A trust deposit is a refundable charge, taken when you borrow an item in the app. It's there to protect the lender. You also pay a processing fee. It is kept if you cancel, and refunded if the owner cancels or blocks you, or the request expires." },
           { t: "p", text: "After the item is returned normally, the deposit is refunded to your card (it can take 5–10 business days to show). If a claim is opened, the deposit may be used for the claim while it is reviewed, and refunded if you're not responsible." },
-          { t: "p", text: "You can pay as soon as the request is accepted. Pay within 48 hours of acceptance, or the request expires. The owner's handoff code is not shown until you have paid." },
-          { t: "p", text: "In-app deposits are a refundable charge plus a non-refundable processing fee. Deposits handled in person have no processing fee, but ShareSwap is not responsible for them and no platform protection applies." },
+          { t: "p", text: "You can pay as soon as the request is accepted. Pay within 48 hours of acceptance, or the request expires. We remind you 24 hours and 6 hours before it does. The owner's handoff code is not shown until you have paid." },
+          { t: "p", text: "In-app deposits are a refundable charge plus a processing fee. Deposits handled in person (borrows only) have no processing fee, but ShareSwap is not responsible for them and no platform protection applies." },
         ] as Block[])),
       ] },
       { q: "How are trust deposits calculated?", blocks: [
@@ -254,8 +265,8 @@ const FAQS: { section: string; items: Faq[] }[] = [
         { t: "h", text: "Trust Deposit Exchange Options" },
         { t: "p", text: "You can exchange trust deposits in two ways:" },
         { t: "box", tone: "mint", title: "In-App (Recommended)", items: ["Secure payment handling", "Automatic deposit tracking", "Small service fee applies"] },
-        { t: "box", tone: "gray", title: "In Person (Free)", items: ["Exchange items and deposits directly", "No platform fees and no processing fee", "You handle the handoff yourselves"] },
-        { t: "i", text: "Same protections. Different convenience levels." },
+        { t: "box", tone: "gray", title: "In Person (borrows only, no fee)", items: ["Exchange items and deposits directly", "No platform fee and no processing fee", "You handle the handoff yourselves"] },
+        { t: "i", text: "In-app deposits are protected by ShareSwap. In-person deposits are between you and the other person." },
       ] },
       { q: "What is the security deposit for renting?", blocks: [
         { t: "p", text: "A security deposit is a refundable charge, taken in the same payment as your rental, to protect the owner. When the item is returned normally, it is refunded in full (the processing fee is not part of it)." },
@@ -264,7 +275,7 @@ const FAQS: { section: string; items: Faq[] }[] = [
         { t: "i", text: "A rental's deposit is always a refundable charge, whatever the length. Only a borrow of 3 days or less uses a hold: your card may show the amount as pending, and it is not charged unless a claim is opened." },
         { t: "p", text: "Borrows of 3 days or less use a deposit hold, not a charge. Borrows of 4 days or more, and every rental, use a refundable charge, taken in the same payment as the rental and its processing fee for a rental, and refunded after a safe return unless a claim is opened. You see which one applies, with the amounts, before you pay." },
         ] as Block[]) : ([
-          { t: "i", text: "In-app deposits are a refundable charge plus a non-refundable processing fee. Deposits handled in person have no processing fee." },
+          { t: "i", text: "Every rental deposit is a refundable charge plus a processing fee, paid in the app." },
         ] as Block[])),
       ] },
       { q: "Deposits don't increase for longer durations", blocks: [{ t: "p", text: "Deposits protect against loss or damage — risks that exist regardless of how long an item is borrowed or rented. For that reason, deposits are based on the item's value, not the borrow duration." }] },
@@ -277,10 +288,11 @@ const FAQS: { section: string; items: Faq[] }[] = [
         ] as Block[]) : ([
           { t: "p", text: "It covers card processing for in-app deposits and rentals. You see the exact amount before you pay." },
           { t: "bullets", items: [
-            "In-app deposits: your deposit is charged, then refunded in full after a normal return. The processing fee isn't refunded.",
-            "In-person deposits: no processing fee.",
-            "If you cancel: your deposit is refunded, but the fee isn't. A rental cancelled before the handoff gets the rental fee and the deposit back.",
-            "If the owner cancels: you get everything back, the fee included (for a rental, the rental fee too).",
+            "In-app deposits: your deposit is charged, then refunded in full after a normal return. The processing fee is not part of that refund.",
+            "In-person deposits (borrows only): no processing fee.",
+            "If you cancel: your deposit is refunded, but the fee is kept. A rental cancelled before the handoff gets the rental fee and the deposit back.",
+            "If the owner cancels or blocks you, or the request expires: you get everything back, the fee included (for a rental, the rental fee too).",
+        "Refunds take 5–10 business days to appear on your card.",
           ] },
         ] as Block[])),
       ] },
@@ -322,17 +334,17 @@ const FAQS: { section: string; items: Faq[] }[] = [
       { q: "How do I build my trust score?", blocks: [
         { t: "p", text: "Your trust score reflects how reliable you are as a community member. Here's how to build it, from biggest impact to smallest:" },
         { t: "checks", items: [
-          "Borrowing & Returning Safely — The #1 way to build trust. Returning items on time and in great condition has the highest positive impact.",
-          "Lending Items — Successfully lending your items to others and completing transactions smoothly builds significant trust.",
-          "Completing Swaps — Fair exchanges with other members strengthen your reputation.",
+          "Borrowing & Returning Safely — The #1 way to build trust. Returning items on time and in great condition has the highest positive impact (+25 to +40).",
+          "Lending Items — Successfully lending your items to others and completing transactions smoothly builds significant trust (+20).",
+          "Completing Swaps — Fair exchanges with other members strengthen your reputation (+10 each).",
           "Positive Reviews — When other members leave you positive feedback (reliable, on time, item as described), your score improves.",
           "Good Communication — Responding promptly during transactions shows you're dependable.",
-          "Rentals & Gifting — Completing rentals without issues and gifting items to neighbours also contribute positively.",
+          "Rentals & Gifting — Completing a rental without issues (+20) and gifting items to neighbours also contribute positively.",
         ] },
       ] },
       { q: "What can lower my trust score?", blocks: [
         { t: "p", text: "Serious issues that impact trust include:" },
-        { t: "flags", items: [{ text: "Not returning a borrowed item", red: true }, { text: "Confirmed damage to an item", red: true }, { text: "Returning items late without giving advance notice" }, { text: "Cancelling after a transaction is accepted" }] },
+        { t: "flags", items: [{ text: "Not returning a borrowed item", red: true }, { text: "Confirmed damage to an item", red: true }, { text: "Returning items late without giving advance notice" }, { text: "An owner cancelling a borrow or rental after the other person has paid (−5)" }] },
         { t: "i", text: "Minor issues like slow replies or missed pickups don't affect your score." },
       ] },
       { q: "What is the grace pass?", blocks: [{ t: "p", text: "First-time issues may receive a warning instead of affecting your score. We look back 30 days to check for prior issues." }, { t: "i", text: "Everyone makes mistakes. We believe in second chances." }] },
@@ -347,10 +359,10 @@ const FAQS: { section: string; items: Faq[] }[] = [
       { q: "How do I get my rental earnings paid out?", blocks: [
         { t: "p", text: "When someone rents your item, the payment is held securely until the rental is completed." },
         { t: "h", text: "How it works:" },
-        { t: "bullets", items: ["Renter pays the rental fee upfront; the security deposit is a refundable charge, taken in the same payment as the rental", "The rental payment is held until your earnings are released; the refundable deposit is refunded after a normal return", "Your earnings are released to your available balance at handoff or 3 days after the renter pays, whichever is later. Until then they show as Pending with the date they become available", "Earnings appear in your balance (Settings → My Balance)"] },
+        { t: "bullets", items: ["Renter pays the rental fee upfront; the security deposit is a refundable charge, taken in the same payment as the rental", "The rental payment is held until your earnings are released; the refundable deposit is refunded after a normal return", "Your earnings are available after handoff, once 3 days have passed since payment. Until then they show as Pending with the date they become available", "Earnings appear in your balance (Settings → My Balance)"] },
         { t: "h", text: "To cash out:" },
-        { t: "bullets", items: ["Go to Settings → My Balance", "Tap \"Cash Out\" when you have $10 or more available (Pending earnings can't be cashed out yet)", "Funds will be deposited to your bank within 2-3 business days"] },
-        { t: "i", text: "There is no platform fee on rentals until June 1, 2027. After that, your earnings are the rental price less the 5% platform fee." },
+        { t: "bullets", items: ["Go to Settings → My Balance", "Connect your bank account through Stripe, the first time you cash out", "Tap \"Cash Out\" when you have $10 or more available (Pending earnings can't be cashed out yet)", "Funds will be deposited to your bank within 2-3 business days"] },
+        { t: "i", text: "There is no platform fee on rentals until June 1, 2027. After that, your earnings are the rental price less the 5% platform fee. A claim only decides the deposit: you keep your rental earnings either way." },
       ] },
       { q: "Item Exchange Options", blocks: COURIER_AVAILABLE ? EXCHANGE_WITH_COURIER : EXCHANGE_IN_PERSON_ONLY },
       ...(COURIER_AVAILABLE ? [COURIER_RESPONSIBILITY_FAQ] : []),

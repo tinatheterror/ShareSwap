@@ -66,32 +66,34 @@ describe("with holds off, every in-app deposit is a refundable charge with the f
     expect(document.body.textContent ?? "").not.toMatch(HOLD_ONLY);
   });
 
-  it("the FAQ's processing fee answer is the short answer with four bullets", () => {
+  it("the FAQ's processing fee answer is the short answer with five bullets", () => {
     render(<QueryClientProvider client={new QueryClient()}><FAQPage /></QueryClientProvider>);
     fireEvent.click(screen.getByText("What is the processing fee?"));
     const answer = screen.getByTestId("text-faq-fee-answer");
     expect(answer).toHaveTextContent("It covers card processing for in-app deposits and rentals. You see the exact amount before you pay.");
     const bullets = Array.from(answer.querySelectorAll("li")).map((li) => li.textContent);
     expect(bullets).toEqual([
-      "In-app deposits: your deposit is charged, then refunded in full after a normal return. The processing fee isn't refunded.",
-      "In-person deposits: no processing fee.",
-      "If you cancel: your deposit is refunded, but the fee isn't. A rental cancelled before the handoff gets the rental fee and the deposit back.",
-      "If the owner cancels: you get everything back, the fee included (for a rental, the rental fee too).",
+      "In-app deposits: your deposit is charged, then refunded in full after a normal return. The processing fee is not part of that refund.",
+      "In-person deposits (borrows only): no processing fee.",
+      "If you cancel: your deposit is refunded, but the fee is kept. A rental cancelled before the handoff gets the rental fee and the deposit back.",
+      "If the owner cancels or blocks you, or the request expires: you get everything back, the fee included (for a rental, the rental fee too).",
+      "Refunds take 5–10 business days to appear on your card.",
     ]);
     expect(answer.textContent).not.toMatch(/\bhold\b|payment handling/i);
   });
 
-  it("the FAQ says in-app deposits are a refundable charge plus a non-refundable fee, and in-person deposits have no fee", () => {
+  it("the FAQ says in-app deposits are a refundable charge plus a processing fee, and in-person deposits (borrows only) have no fee", () => {
     render(<QueryClientProvider client={new QueryClient()}><FAQPage /></QueryClientProvider>);
     fireEvent.click(screen.getByText("What is a trust deposit for borrowing?"));
     const rules = screen.getByTestId("text-faq-fee-rules");
-    expect(rules).toHaveTextContent("In-app deposits are a refundable charge plus a non-refundable processing fee.");
-    expect(rules).toHaveTextContent("Deposits handled in person have no processing fee");
+    expect(rules).toHaveTextContent("In-app deposits are a refundable charge plus a processing fee.");
+    expect(rules).toHaveTextContent("Deposits handled in person (borrows only) have no processing fee");
+    expect(screen.getByTestId("text-faq-charge-timing")).toHaveTextContent("We remind you 24 hours and 6 hours before it does");
     expect(screen.getByTestId("text-faq-charge-refund")).toBeTruthy();
     expect(screen.queryByTestId("text-faq-hold-timing")).toBeNull();
     expect(screen.queryByTestId("text-faq-five-day-rule-borrow")).toBeNull();
     fireEvent.click(screen.getByText("What is the security deposit for renting?"));
-    expect(screen.getByTestId("text-faq-fee-rules-rental")).toHaveTextContent("refundable charge plus a non-refundable processing fee");
+    expect(screen.getByTestId("text-faq-fee-rules-rental")).toHaveTextContent("Every rental deposit is a refundable charge plus a processing fee, paid in the app.");
     expect(document.body.textContent ?? "").not.toMatch(HOLD_ONLY);
     expect(document.body.textContent ?? "").not.toMatch(/uses a hold|deposit hold|hold on your card|It's a hold/i);
   });

@@ -372,6 +372,12 @@ export async function navigateFromPushData(
       return;
     }
 
+    // ── 0b. Rental earnings (on hold, claim resolved, ready): the balance screen ──
+    if (screen === "wallet") {
+      router.push("/wallet" as any);
+      return;
+    }
+
     // ── 1. Direct chat deep-link (new notifications have chatUserId set) ──
     if (chatUserId) {
       const chatPath = buildNotificationChatPath(chatUserId, requestId);

@@ -82,7 +82,7 @@ export async function completeRequestsWithResolvedClaims(options: {
         const title = "Claim resolved";
         const message = `The claim on "${short}" is resolved. Your $${Number(held.net).toFixed(2)} in rental earnings will be available on ${on}.`;
         await db.insert(notifications).values({ userId: row.ownerId, type: "rental_claim_resolved", title, message, itemId: row.itemId, requestId: row.id, isRead: false });
-        Promise.resolve(push(row.ownerId, { title, body: message, data: { screen: "notifications", requestId: row.id, itemId: row.itemId } }, "payments")).catch(() => {});
+        Promise.resolve(push(row.ownerId, { title, body: message, data: { screen: "wallet" } }, "payments")).catch(() => {});
         result.told.push(row.id);
       } catch (error) {
         console.error(`[claim-completion] could not complete request ${row.id} after its claims were resolved:`, error);

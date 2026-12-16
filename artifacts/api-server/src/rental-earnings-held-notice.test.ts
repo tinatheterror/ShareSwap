@@ -46,6 +46,7 @@ test("held earnings: the owner gets the in-app notification and a push that show
   assert.equal(sent.length, 1);
   assert.equal(sent[0].title, notes[0].title);
   assert.equal(sent[0].sound, undefined, "no sound");
+  assert.deepEqual(sent[0].data, { screen: "wallet" }, "tapping it opens the balance screen");
 });
 
 test("a normal push still carries the sound, and the payments setting turns the quiet one off too", async () => {

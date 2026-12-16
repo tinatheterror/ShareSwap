@@ -15,7 +15,7 @@ export async function notifyEarningsOnHold(args: {
     const title = "Rental earnings on hold";
     const message = `Rental earnings of $${args.netAmount.toFixed(2)} for "${short}" are on hold`;
     await db.insert(notifications).values({ userId: args.ownerId, type: "rental_earnings_on_hold", title, message, itemId: args.itemId, requestId: args.requestId, isRead: false });
-    await Promise.resolve((args.push ?? sendPushToUser)(args.ownerId, { title, body: message, quiet: true, data: { screen: "notifications", requestId: args.requestId, itemId: args.itemId } }, "payments")).catch(() => {});
+    await Promise.resolve((args.push ?? sendPushToUser)(args.ownerId, { title, body: message, quiet: true, data: { screen: "wallet" } }, "payments")).catch(() => {});
   } catch (error) {
     console.error("[earnings-on-hold] could not notify the owner:", error);
   }

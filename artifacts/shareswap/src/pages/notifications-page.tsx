@@ -87,7 +87,7 @@ export default function NotificationsPage() {
       return;
     }
 
-    if (notification.type === "dispute_resolved" || notification.type === "payment_received") {
+    if (notification.type === "dispute_resolved" || notification.type === "payment_received" || notification.type === "rental_earnings_on_hold" || notification.type === "rental_claim_resolved") {
       navigate("/my-balance");
       return;
     }
@@ -186,6 +186,8 @@ export default function NotificationsPage() {
       case 'security_deposit_released':
         return <Unlock className="h-5 w-5 text-green-600" />;
       case 'payment_received':
+      case 'rental_earnings_on_hold':
+      case 'rental_claim_resolved':
         return <DollarSign className="h-5 w-5 text-green-600" />;
       case 'verification_failed':
         return <ShieldAlert className="h-5 w-5 text-red-600" />;

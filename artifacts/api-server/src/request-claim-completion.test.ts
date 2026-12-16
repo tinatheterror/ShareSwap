@@ -59,8 +59,8 @@ const everyoneNotes = async (requestId: number) => db.select().from(notification
 const ownerNotes = async (requestId: number) => (await db.select().from(notifications).where(and(eq(notifications.requestId, requestId), eq(notifications.userId, ownerId)))).sort((a, b) => a.id - b.id);
 const ownerBalance = async () => Number((await db.select({ b: users.rentalBalance }).from(users).where(eq(users.id, ownerId)))[0].b ?? 0);
 const fakePush = () => {
-  const sent: { userId: number; title: string; body: string; category?: string }[] = [];
-  const push = (async (userId: number, payload: { title: string; body: string }, category?: string) => { sent.push({ userId, title: payload.title, body: payload.body, category }); }) as never;
+  const sent: { userId: number; title: string; body: string; category?: string; data?: unknown }[] = [];
+  const push = (async (userId: number, payload: { title: string; body: string; data?: unknown }, category?: string) => { sent.push({ userId, title: payload.title, body: payload.body, category, data: payload.data }); }) as never;
   return { sent, push };
 };
 
@@ -132,6 +132,7 @@ test("while the earnings hold is still running the rental is completed, the payo
   assert.equal(note.title, "Claim resolved");
   assert.match(note.message, /^The claim on "[^"]+" is resolved\. Your \$44\.00 in rental earnings will be available on /);
   assert.deepEqual(sent.map((p) => [p.userId, p.title, p.body, p.category]), [[ownerId, "Claim resolved", note.message, "payments"]]);
+  assert.deepEqual(sent[0].data, { screen: "wallet" }, "tapping it opens the balance screen");
 
   const job = await releaseStrandedRentalPayouts({ onlyRequestIds: [f.request.id], now: new Date(Date.now() + 3 * DAY) });
   assert.equal(job.released, 1);

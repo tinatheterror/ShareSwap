@@ -185,8 +185,8 @@ export default function NotificationsScreen() {
       router.push("/sharecoin-wallet" as never);
       return;
     }
-    // "Rental Payment Ready": the money is on the balance screen.
-    if (notif.type === "payment_received") {
+    // Rental earnings (ready, on hold, claim resolved): the money is on the balance screen.
+    if (notif.type === "payment_received" || notif.type === "rental_earnings_on_hold" || notif.type === "rental_claim_resolved") {
       router.push("/wallet" as never);
       return;
     }

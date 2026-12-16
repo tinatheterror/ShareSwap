@@ -75,7 +75,7 @@ function getNotificationIcon(type: string) {
   if (type === "security_deposit_retained") return <Scale className="h-4 w-4 text-orange-600" />;
   if (type === "deposit_hold_released") return <Unlock className="h-4 w-4 text-blue-600" />;
   if (type === "security_deposit_released") return <Unlock className="h-4 w-4 text-green-500" />;
-  if (type === "payment_received") return <DollarSign className="h-4 w-4 text-green-500" />;
+  if (type === "payment_received" || type === "rental_earnings_on_hold" || type === "rental_claim_resolved") return <DollarSign className="h-4 w-4 text-green-500" />;
   if (type === "verification_failed") return <ShieldAlert className="h-4 w-4 text-red-500" />;
   if (type === "terms_accepted") return <UserCheck className="h-4 w-4 text-teal-500" />;
   return <Bell className="h-4 w-4 text-primary" />;
@@ -221,7 +221,7 @@ function NotificationBell() {
     }
     if (n.type === "dispute_evidence_requested") { navigate(n.requestId ? `/dispute-evidence?requestId=${n.requestId}` : "/dispute-evidence"); return; }
     if (n.type === "sharecoin_earned") { navigate("/wallet"); return; }
-    if (["dispute_resolved", "security_deposit_released", "payment_received"].includes(n.type)) {
+    if (["dispute_resolved", "security_deposit_released", "payment_received", "rental_earnings_on_hold", "rental_claim_resolved"].includes(n.type)) {
       navigate("/my-balance");
       return;
     }

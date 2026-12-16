@@ -300,7 +300,7 @@ export async function releaseHeldRentalPayout(args: {
   });
   if (pushCopy) {
     const { title, body } = pushCopy as { title: string; body: string };
-    sendPushToUser(ownerId, { title, body, data: { screen: "notifications" } }, "payments").catch(() => {});
+    sendPushToUser(ownerId, { title, body, data: { screen: "wallet" } }, "payments").catch(() => {});
   }
   if (released === null) {
     const [stillHeld] = await db.select({ createdAt: rentalPayouts.createdAt }).from(rentalPayouts)

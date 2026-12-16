@@ -39,7 +39,7 @@ const TRUST_TYPES = new Set([
 ]);
 
 const COIN_TYPES = new Set([
-  "sharecoin_earned", "security_deposit_released", "payment_received",
+  "sharecoin_earned", "security_deposit_released", "payment_received", "rental_earnings_on_hold", "rental_claim_resolved",
 ]);
 
 const SYSTEM_TYPES = new Set([
@@ -73,7 +73,7 @@ export function getNotificationRoute(n: SelectNotification): { type: "chat"; req
   }
   if (n.type === "sharecoin_earned") return { type: "url", url: "/wallet" };
   if (n.type === "new_review_received") return { type: "url", url: "/profile#reviews" };
-  if (n.type === "dispute_resolved" || n.type === "security_deposit_released" || n.type === "payment_received" || n.type === "claim_settled") {
+  if (n.type === "dispute_resolved" || n.type === "security_deposit_released" || n.type === "payment_received" || n.type === "rental_earnings_on_hold" || n.type === "rental_claim_resolved" || n.type === "claim_settled") {
     return { type: "url", url: "/my-balance" };
   }
   if (n.type === "wishlist_match" && n.itemId) return { type: "url", url: `/items/${n.itemId}` };
@@ -130,7 +130,7 @@ function getIcon(type: string) {
     case "new_review_received": return <Star className={`${cls} text-yellow-500`} />;
     case "referral_joined": return <Users className={`${cls} text-teal-500`} />;
     case "security_deposit_released": return <Unlock className={`${cls} text-green-600`} />;
-    case "payment_received": return <DollarSign className={`${cls} text-green-600`} />;
+    case "payment_received": case "rental_earnings_on_hold": case "rental_claim_resolved": return <DollarSign className={`${cls} text-green-600`} />;
     case "verification_failed": return <ShieldAlert className={`${cls} text-red-500`} />;
     default: return <Bell className={`${cls} text-gray-500`} />;
   }

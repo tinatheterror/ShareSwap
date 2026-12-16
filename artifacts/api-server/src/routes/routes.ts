@@ -38,6 +38,7 @@ import { blockUser, listBlockedUsers, unblockUser } from "../blocks-service";
 import { createReport, listReports, reportQueueStats, resolveReport } from "../reports-service";
 import { reportLimiter } from "../report-limit";
 import { moderationEmail } from "../moderation-config";
+import { registerSupportContactRoutes } from "../support-contact";
 import { announceReport, sweepAdminAlerts } from "../moderation-alerts";
 import { MAX_MESSAGE_LENGTH, messageLimiter } from "../message-limit";
 import { unverifiedWishlistLimiter } from "../wishlist-limit";
@@ -2060,6 +2061,7 @@ export function registerRoutes(
   setupAuth(app);
   // Write actions wait on acceptance of the current Terms (see terms-enforcement.ts).
   app.use("/api", requireCurrentTerms);
+  registerSupportContactRoutes(app);
   registerAiConsentRoutes(app);
   registerBiometricConsentRoutes(app);
   app.use(usernameScrubMiddleware);

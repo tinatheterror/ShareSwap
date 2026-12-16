@@ -6,7 +6,10 @@ import { Toaster } from "@/components/ui/toaster";
 import { AuthProvider } from "./hooks/use-auth";
 import { ChatWidget } from "@/components/chat-widget";
 import NotFound from "@/pages/not-found";
+import { Loader2 } from "lucide-react";
 import AuthPage from "@/pages/auth-page";
+import LandingPage from "@/pages/landing-page";
+import SupportPage from "@/pages/support-page";
 import RegisterLandingPage from "@/pages/register-landing-page";
 
 /**
@@ -93,6 +96,13 @@ function ReturnAfterSignIn() {
   return null;
 }
 
+/** Signed in: the home page. Signed out: a public landing page, so / never bounces a visitor to the login screen. */
+function HomeOrLanding() {
+  const { user, isLoading } = useAuth();
+  if (isLoading) return <div className="flex items-center justify-center min-h-screen"><Loader2 className="h-8 w-8 animate-spin text-border" /></div>;
+  return user ? <HomePage /> : <LandingPage />;
+}
+
 function Router() {
   return (
     <Switch>
@@ -100,7 +110,8 @@ function Router() {
       <Route path="/reset-password" component={ResetPasswordPage} />
       <Route path="/register" component={RegisterLandingPage} />
       <Route path="/join" component={RegisterLandingPage} />
-      <ProtectedRoute path="/" component={HomePage} />
+      <Route path="/" component={HomeOrLanding} />
+      <Route path="/support" component={SupportPage} />
       <ProtectedRoute path="/verification" component={VerificationPage} />
       <ProtectedRoute path="/share-options" component={ShareOptionsPage} />
       <ProtectedRoute path="/borrow" component={BorrowPage} />

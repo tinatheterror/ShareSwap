@@ -81,6 +81,10 @@ describe("Community Guidelines: launch facts", () => {
 });
 
 describe("Privacy Policy: launch facts", () => {
+  it("says we do not sell personal information", () => {
+    expect(privacy).toContain("We do not sell your personal information or share it for advertising.");
+  });
+
   it("says the web plan goes through Stripe and the app plan through Apple or Google, and names no Pro plan", () => {
     expect(privacy).toContain("subscriptions bought on the web");
     expect(privacy).toContain("If you buy the Member plan in the iPhone or Android app, Apple or Google takes the payment");

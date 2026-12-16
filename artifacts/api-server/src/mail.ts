@@ -5,7 +5,7 @@ import { assertRealSendAllowed, chooseEmailMode } from './email-guard';
 
 const RESEND_URL = 'https://api.resend.com/emails';
 
-type MailMessage = { to: string | string[]; from?: string; subject: string; text?: string; html?: string };
+type MailMessage = { to: string | string[]; from?: string; reply_to?: string; subject: string; text?: string; html?: string };
 
 function getCredentials() {
   const apiKey = (process.env.RESEND_API_KEY ?? '').trim();
@@ -533,6 +533,29 @@ export async function sendAlertSummaryEmail(toEmail: string, summary: { subject:
     return true;
   } catch (error) {
     console.error('[Mail] Error sending alert summary:', error);
+    return false;
+  }
+}
+
+const escapeMailHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+// A message from the public Support page, sent to the support inbox. Reply-To is the sender, so answering is one click.
+export async function sendSupportMessageEmail(toEmail: string, message: { name: string; email: string; message: string }) {
+  try {
+    const { client, fromEmail } = await getMailClient();
+    const lines = [`From: ${message.name} <${message.email}>`, message.message];
+    await client.send({
+      to: toEmail,
+      from: fromEmail,
+      reply_to: message.email,
+      subject: `ShareSwap support: ${message.name.replace(/[\r\n]+/g, ' ').slice(0, 60)}`,
+      text: lines.join('\n\n'),
+      html: emailShell('Support message', lines.map((l) => escapeMailHtml(l).replace(/\n/g, '<br />'))),
+    });
+    console.log('[Mail] Support message sent');
+    return true;
+  } catch (error) {
+    console.error('[Mail] Error sending support message:', error);
     return false;
   }
 }

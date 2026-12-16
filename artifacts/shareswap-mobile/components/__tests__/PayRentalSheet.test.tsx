@@ -62,7 +62,7 @@ const textOf = (node: renderer.ReactTestInstance | string): string =>
 const hasText = (needle: string) => (node: renderer.ReactTestInstance) => textOf(node).includes(needle);
 const consentError = (processingFee: number) => Object.assign(new Error("consent"), {
   selectionState: "consent_required", consentRequired: true, consentEndpoint: "/api/requests/42/confirm-refundable-deposit",
-  consentMessage: "A deposit hold isn’t available for this rental. Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.", depositAmount: DEPOSIT, processingFee,
+  consentMessage: "A deposit hold isn’t available for this rental. Charged now. Deposit refunded after return unless there's a claim. Fee isn't refunded if you cancel.", depositAmount: DEPOSIT, processingFee,
 });
 
 afterEach(() => { act(() => { for (const t of trees.splice(0)) t.unmount(); }); jest.mocked(apiPost).mockReset(); });
@@ -86,7 +86,7 @@ test("a 5-day rental: definite wording, the fee on rental + deposit, and one Pay
   jest.mocked(apiPost).mockRejectedValueOnce(consentError(chargedFee)).mockResolvedValueOnce({ selectionState: "confirmed" } as never);
   const tree = renderSheet(FIVE_DAYS);
   expect(tree.root.findByProps({ testID: "rental-processing-fee" }).props.children).toEqual(["$", chargedFee.toFixed(2)]);
-  expect(textOf(tree.root.findByProps({ testID: "rental-processing-fee-note" }))).toBe("Not refundable");
+  expect(textOf(tree.root.findByProps({ testID: "rental-processing-fee-note" }))).toBe("Kept if you cancel");
   const text = textOf(tree.root);
   expect(text).toContain("Charged now. Only the security deposit is refunded after a normal return.");
   // The duplicate notes and the blue info box are gone.
@@ -109,7 +109,7 @@ test("the breakdown runs rental, security deposit, processing fee, total, then t
   const fee = processingFeeFor(BANDS, RENTAL + DEPOSIT) as number;
   const tree = renderSheet();
   const text = textOf(tree.root);
-  const order = ["Rental (3 days", "Security deposit", "Refunded after a normal return", "Processing fee", "Not refundable", "Total", "Charged now. Only the security deposit is refunded after a normal return."].map((label) => text.indexOf(label));
+  const order = ["Rental (3 days", "Security deposit", "Refunded after a normal return", "Processing fee", "Kept if you cancel", "Total", "Charged now. Only the security deposit is refunded after a normal return."].map((label) => text.indexOf(label));
   expect(order.every((at) => at >= 0)).toBe(true);
   expect([...order].sort((a, b) => a - b)).toEqual(order);
   // No discount at 3 days, so no Rental total row.

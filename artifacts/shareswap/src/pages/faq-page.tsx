@@ -986,8 +986,8 @@ export default function FAQPage() {
                 </AccordionTrigger>
                 <AccordionContent className="text-gray-600 space-y-2">
                   <p>
-                    Yes. Ask the owner from the request chat, and they accept or
-                    decline.
+                    Yes. Ask the owner from the request chat for 1, 2 or 3 extra
+                    days, once per request, and they accept or decline.
                   </p>
                   <ul className="list-disc list-inside space-y-1 text-sm">
                     <li>
@@ -1882,8 +1882,8 @@ export default function FAQPage() {
                       <li>Connect your bank account through Stripe, the first time you cash out</li>
                       <li>Tap "Cash Out" when you have $10 or more available (Pending earnings can't be cashed out yet)</li>
                       <li>
-                        Funds will be deposited to your bank within 2-3 business
-                        days
+                        Payouts usually take 2–3 business days after you cash
+                        out; your first payout may take longer
                       </li>
                     </ul>
                   </div>

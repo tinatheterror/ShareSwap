@@ -216,7 +216,7 @@ const FAQS: { section: string; items: Faq[] }[] = [
     items: [
       { q: "What happens if I don't pay after my request is accepted?", blocks: [{ t: "p", text: "You have 48 hours from acceptance to pay, or the request expires. We remind you 24 hours and 6 hours before it does. If a request expires or the owner cancels or blocks you after you paid, you get everything back, the processing fee included. Refunds take 5–10 business days to appear on your card." }] },
       { q: "Can I extend a borrow or a rental?", blocks: [
-        { t: "p", text: "Yes. Ask the owner from the request chat, and they accept or decline." },
+        { t: "p", text: "Yes. Ask the owner from the request chat for 1, 2 or 3 extra days, once per request, and they accept or decline." },
         { t: "bullets", items: ["Borrows — free, before or after the due time (after it, the new date counts from now).", "Rentals — you pay the item's daily rate for the extra days plus a processing fee, only if the owner accepts, and only before the return deadline. Once applied, an extension charge isn't refunded."] },
       ] },
       { q: "What does \"Notify me\" do?", blocks: [{ t: "p", text: "When an item is out, tap Notify me on it. You get one alert when it is available again, and then the notification is used up. Tap it again if you want another one." }] },
@@ -361,7 +361,7 @@ const FAQS: { section: string; items: Faq[] }[] = [
         { t: "h", text: "How it works:" },
         { t: "bullets", items: ["Renter pays the rental fee upfront; the security deposit is a refundable charge, taken in the same payment as the rental", "The rental payment is held until your earnings are released; the refundable deposit is refunded after a normal return", "Your earnings are available after handoff, once 3 days have passed since payment. Until then they show as Pending with the date they become available", "Earnings appear in your balance (Settings → My Balance)"] },
         { t: "h", text: "To cash out:" },
-        { t: "bullets", items: ["Go to Settings → My Balance", "Connect your bank account through Stripe, the first time you cash out", "Tap \"Cash Out\" when you have $10 or more available (Pending earnings can't be cashed out yet)", "Funds will be deposited to your bank within 2-3 business days"] },
+        { t: "bullets", items: ["Go to Settings → My Balance", "Connect your bank account through Stripe, the first time you cash out", "Tap \"Cash Out\" when you have $10 or more available (Pending earnings can't be cashed out yet)", "Payouts usually take 2–3 business days after you cash out; your first payout may take longer"] },
         { t: "i", text: "There is no platform fee on rentals until June 1, 2027. After that, your earnings are the rental price less the 5% platform fee. A claim only decides the deposit: you keep your rental earnings either way." },
       ] },
       { q: "Item Exchange Options", blocks: COURIER_AVAILABLE ? EXCHANGE_WITH_COURIER : EXCHANGE_IN_PERSON_ONLY },

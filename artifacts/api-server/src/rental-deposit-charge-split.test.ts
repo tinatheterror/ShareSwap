@@ -429,7 +429,7 @@ test("long rentals still require consent before creating any Stripe authorizatio
     assert.equal(result.body.consentRequired, true);
     // A rental's deposit is charged, decided before any card is touched.
     assert.equal(result.body.selectionReason, "rental_exceeds_hold_length");
-    assert.equal(result.body.consentMessage, "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.");
+    assert.equal(result.body.consentMessage, "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refunded if you cancel.");
     assert.deepEqual(fakeStripe.calls.paymentIntentsCreate, []);
     assert.deepEqual(fakeStripe.calls.paymentIntentsCancel, []);
   } finally {
@@ -449,7 +449,7 @@ test("every rental is a charge with consent, whatever its length (1 to 8 days), 
       assert.equal(result.status, 409, `${inclusiveDays} days`);
       assert.equal(result.body.selectionReason, "rental_exceeds_hold_length");
       assert.equal(result.body.depositMode, "refundable_charge");
-      assert.equal(result.body.consentMessage, "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.");
+      assert.equal(result.body.consentMessage, "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refunded if you cancel.");
       assert.ok(result.body.processingFee > 0, "the fee, on rental + deposit, is the server's and is shown before anything is charged");
       assert.deepEqual(fakeStripe.calls.paymentIntentsCreate, [], "no card is touched");
     } finally {
@@ -674,7 +674,7 @@ test("a deposit that must be charged: the consent states the fee on rental + dep
     assert.ok(chargedFee > processingFeeFor(rental));
     assert.equal(consent.body.depositAmount, deposit);
     assert.equal(consent.body.processingFee, chargedFee, "the body carries the fee for the case that is about to be charged");
-    assert.equal(consent.body.consentMessage, "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.");
+    assert.equal(consent.body.consentMessage, "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refunded if you cancel.");
     assert.deepEqual(fakeStripe.calls.paymentIntentsCreate, [], "nothing is charged before the consent is confirmed");
 
     const confirmed = await confirmRefundableDeposit({ requestId, userId: renterId, stripeClient: fakeStripe as any });

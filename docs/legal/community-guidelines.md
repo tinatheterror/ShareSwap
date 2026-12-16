@@ -21,7 +21,7 @@ ShareSwap works because neighbours trust each other with their things. These gui
 
 ## Be honest
 
-- No scams. Do not ask anyone to pay, or hold a deposit, outside ShareSwap.
+- No scams. Do not ask anyone to pay you outside ShareSwap. The only exception is an in-person deposit on a borrow that you agree in the app: ShareSwap does not handle or protect it.
 - No fake or traded reviews, and no pretending to be someone else.
 - Do not use ShareSwap for spam, advertising or selling services.
 

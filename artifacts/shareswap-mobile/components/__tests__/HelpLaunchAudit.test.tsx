@@ -67,6 +67,7 @@ test("unpaid requests: 48 hours, reminders at 24 and 6, refunds in 5–10 busine
 test("extensions: borrows free before or after due; rentals paid only if accepted, before the deadline, not refunded once applied", async () => {
   const text = await openOne("Can I extend a borrow or a rental?");
   expect(text).toContain("free, before or after the due time");
+  expect(text).toContain("1, 2 or 3 extra days, once per request, and they accept or decline");
   expect(text).toContain("daily rate");
   expect(text).toContain("only if the owner accepts, and only before the return deadline");
   expect(text).toContain("an extension charge isn't refunded");
@@ -98,6 +99,8 @@ test("earnings are available after handoff once 3 days have passed since payment
   const text = await openOne("How do I get my rental earnings paid out?");
   expect(text).toContain("available after handoff, once 3 days have passed since payment");
   expect(text).toContain("through Stripe");
+  expect(text).toContain("Payouts usually take 2–3 business days after you cash out; your first payout may take longer");
+  expect(text).not.toContain("will be deposited to your bank within");
   expect(text).toContain("no platform fee on rentals until June 1, 2027");
   expect(text).toContain("5% platform fee");
   expect(text).toContain("you keep your rental earnings either way");

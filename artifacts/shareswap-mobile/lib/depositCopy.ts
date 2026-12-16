@@ -172,14 +172,14 @@ export const PROCESSING_FEE_NOT_REFUNDABLE = "The processing fee isn't refundabl
  * The one line on the borrow and rent confirm sheets (and their success views) when the deposit is a refundable charge (4+ days, and every rental).
  * Tapping the one button is the consent; the server's consent message is the same words. "Learn more" opens the FAQ deposit section.
  */
-export const CHARGE_CONFIRM_LINE = "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.";
+export const CHARGE_CONFIRM_LINE = "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refunded if you cancel.";
 /** The sub-line under the deposit row: a hold (under 5 days) or a charge (4+ days, and every rental). */
 export const DEPOSIT_SUBLINE_HOLD = "Authorized hold, not charged";
 export const DEPOSIT_SUBLINE_CHARGE = "Refundable charge";
 
 /** The rental pay sheet (mobile and web): the notes under the security deposit and the processing fee, and the one line under the total. */
 export const RENTAL_DEPOSIT_NOTE = "Refunded after a normal return";
-export const RENTAL_FEE_NOTE = "Not refundable";
+export const RENTAL_FEE_NOTE = "Kept if you cancel";
 export const RENTAL_CHARGED_NOW_LINE = "Charged now. Only the security deposit is refunded after a normal return.";
 export const HOLD_COVERAGE_NOTE = "The hold covers your return date plus one extra day for return processing.";
 

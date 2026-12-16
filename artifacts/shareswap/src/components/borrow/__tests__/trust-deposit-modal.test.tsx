@@ -31,7 +31,7 @@ const renderModal = (over: { replacementValue?: number | null; startDate?: strin
 );
 const consentError = (processingFee: number) => Object.assign(new Error("consent"), {
   status: 409, consentRequired: true, consentEndpoint: "/api/requests/42/confirm-refundable-deposit",
-  consentMessage: "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.", depositAmount: 60, processingFee,
+  consentMessage: "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refunded if you cancel.", depositAmount: 60, processingFee,
 });
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -59,10 +59,10 @@ describe("TrustDepositModal: the borrow deposit and its processing fee", () => {
     mocks.apiRequest.mockRejectedValueOnce(consentError(2.75)).mockResolvedValueOnce(ok({ selectionState: "confirmed", nextStep: "await_handoff" }));
     renderModal({ startDate: "2026-12-03", endDate: "2026-12-08" });
     const note = screen.getByTestId("text-deposit-hold-explainer");
-    expect(note).toHaveTextContent("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.");
+    expect(note).toHaveTextContent("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refunded if you cancel.");
     expect(note).not.toHaveTextContent("real, refundable charge");
     const consentText = screen.getByTestId("text-refundable-consent");
-    expect(consentText).toHaveTextContent("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable. Learn more");
+    expect(consentText).toHaveTextContent("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refunded if you cancel. Learn more");
     // The charge case's Learn more opens the processing fee answer; the hold case's opens the deposit answer.
     expect(screen.getByTestId("link-hold-learn-more")).toHaveAttribute("href", "/faq#processing-fee");
     expect(screen.getByTestId("text-deposit-subline")).toHaveTextContent("Refundable charge");

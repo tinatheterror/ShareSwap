@@ -57,7 +57,7 @@ const hasText = (needle: string) => (node: renderer.ReactTestInstance) => textOf
 const json = (tree: renderer.ReactTestRenderer) => JSON.stringify(tree.toJSON());
 const consentError = (processingFee: number) => Object.assign(new Error("consent"), {
   selectionState: "consent_required", consentRequired: true, consentEndpoint: "/api/requests/42/confirm-refundable-deposit",
-  consentMessage: "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.", depositAmount: 60, processingFee,
+  consentMessage: "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refunded if you cancel.", depositAmount: 60, processingFee,
 });
 
 afterEach(() => { act(() => { for (const t of trees.splice(0)) t.unmount(); }); jest.mocked(apiPost).mockReset(); });
@@ -82,7 +82,7 @@ test("a refundable charge pays straight from the one sheet: the consent wording 
   jest.mocked(apiPost).mockRejectedValueOnce(consentError(2.75)).mockResolvedValueOnce({ selectionState: "confirmed" } as never);
   const tree = renderSheet({ startDate: "2026-12-03", endDate: "2026-12-08" });
   const before = json(tree);
-  expect(before).toContain("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.");
+  expect(before).toContain("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refunded if you cancel.");
   expect(before).not.toContain("real, refundable charge");
   expect(before).toContain("Learn more");
   expect(before).not.toContain("will be charged now and refunded after return");

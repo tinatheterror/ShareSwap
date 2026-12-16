@@ -59,7 +59,7 @@ test("the apps are given the rule and the rates, so what they show is what the s
 });
 
 test("the consent message is the one short line; when a hold was expected and could not be placed it says so first", () => {
-  const LINE = "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.";
+  const LINE = "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refunded if you cancel.";
   assert.equal(CHARGE_CONFIRM_LINE, LINE);
   assert.equal(refundableConsentMessage(63, "borrow", { processingFee: 3.15, longBorrow: true }), LINE);
   assert.equal(refundableConsentMessage(63, "rental", { processingFee: 3.15, longBorrow: true }), LINE);
@@ -118,8 +118,8 @@ test("a rental's and a borrow's refundable consent say the same short thing", ()
 test("no separate rental fee rate is published, and the consent line is the same sentence everywhere", () => {
   assert.equal("processingFeeRate" in pricingBandsPayload(), false);
   assert.equal(PROCESSING_FEE_NOT_REFUNDABLE, "The processing fee isn't refundable if you cancel.");
-  assert.ok(refundableConsentMessage(100, "rental").endsWith("Fee isn't refundable."));
-  assert.ok(refundableConsentMessage(100, "borrow", { processingFee: 4.35, longBorrow: true }).endsWith("Fee isn't refundable."));
+  assert.ok(refundableConsentMessage(100, "rental").endsWith("Fee isn't refunded if you cancel."));
+  assert.ok(refundableConsentMessage(100, "borrow", { processingFee: 4.35, longBorrow: true }).endsWith("Fee isn't refunded if you cancel."));
 });
 
 test("one payment, one Stripe fixed fee: a charged-deposit rental's fee covers the cost of ONE charge of rental + deposit + fee", () => {

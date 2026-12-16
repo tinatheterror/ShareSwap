@@ -36,7 +36,7 @@ const renderModal = (dates: { startDate: string; endDate: string } = { startDate
 );
 const consentError = (processingFee: number) => Object.assign(new Error("consent"), {
   status: 409, consentRequired: true, consentEndpoint: "/api/requests/42/confirm-refundable-deposit",
-  consentMessage: "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.", depositAmount: DEPOSIT, processingFee,
+  consentMessage: "Charged now. Deposit refunded after return unless there's a claim. Fee isn't refunded if you cancel.", depositAmount: DEPOSIT, processingFee,
 });
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -78,7 +78,7 @@ describe("RentalDepositModal: the processing fee is on what is actually charged"
     expect(screen.getByTestId("text-rental-deposit-note")).toHaveTextContent("Refunded after a normal return");
     expect(screen.getByTestId("text-rental-charged-now-note")).toHaveTextContent("Charged now. Only the security deposit is refunded after a normal return.");
     expect(screen.getByTestId("text-rental-processing-fee")).toHaveTextContent(`$${chargedFee.toFixed(2)}`);
-    expect(screen.getByTestId("text-rental-fee-note").textContent).toBe("Not refundable");
+    expect(screen.getByTestId("text-rental-fee-note").textContent).toBe("Kept if you cancel");
     // The duplicate notes and the blue info box are gone.
     for (const gone of ["Learn more", "Refundable charge", "isn't refundable if you cancel", "Deposit refunded after return unless there's a claim", "Charged today"]) expect(document.body.textContent).not.toContain(gone);
     expect(screen.queryByTestId("text-rental-refundable-consent")).toBeNull();
@@ -133,7 +133,7 @@ describe("RentalDepositModal: the breakdown order", () => {
     renderModal();
     await screen.findByTestId("form-rental-charge-confirm");
     const text = document.body.textContent ?? "";
-    const order = ["Rental (3 days", "Security deposit", "Refunded after a normal return", "Processing fee", "Not refundable", "Total", "Charged now. Only the security deposit is refunded after a normal return."].map((label) => text.indexOf(label));
+    const order = ["Rental (3 days", "Security deposit", "Refunded after a normal return", "Processing fee", "Kept if you cancel", "Total", "Charged now. Only the security deposit is refunded after a normal return."].map((label) => text.indexOf(label));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(text).not.toContain("Rental total"); // no discount at 3 days

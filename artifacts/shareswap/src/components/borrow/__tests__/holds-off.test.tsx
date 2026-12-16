@@ -61,7 +61,7 @@ describe("with holds off, every in-app deposit is a refundable charge with the f
     renderModal("2026-12-03", "2026-12-05");
     expect(screen.getByTestId("button-authorize-deposit").textContent).toMatch(/^Pay \$\d+\.\d\d fee \+ Place \$60\.00 deposit$|^Pay \$\d+\.\d\d fee \+ Place \$60 deposit$/);
     expect(screen.getByTestId("text-deposit-subline")).toHaveTextContent("Refundable charge");
-    expect(screen.getByTestId("text-deposit-hold-explainer")).toHaveTextContent("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refundable.");
+    expect(screen.getByTestId("text-deposit-hold-explainer")).toHaveTextContent("Charged now. Deposit refunded after return unless there's a claim. Fee isn't refunded if you cancel.");
     expect(screen.getByTestId("text-deposit-processing-fee").textContent).toMatch(/^\$\d+\.\d\d$/);
     expect(document.body.textContent ?? "").not.toMatch(HOLD_ONLY);
   });

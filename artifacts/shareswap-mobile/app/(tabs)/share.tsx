@@ -541,7 +541,7 @@ export default function ShareScreen() {
           >
             <View style={[cm.iconWrap, { backgroundColor: "#ccfbf1" }]}>
               <Image
-                source={require("../../assets/icons/sharechest-chest.png")}
+                source={require("../../assets/icons/sharechest-chest-teal.png")}
                 style={{ width: 20, height: 20 }}
                 resizeMode="contain"
               />

@@ -41,6 +41,7 @@ describe("Terms of Service: launch facts", () => {
     const refunds = para(terms, "Refunds and cancellations");
     expect(refunds).toContain("only when the owner accepts it; a borrow extension is free, and the owner accepts or declines it too");
     expect(refunds).toContain("1, 2 or 3 extra days, once per request");
+    expect(refunds).toContain("declined automatically (at the return date if it was made before it, or 24 hours after it was made if it was made late");
     expect(refunds).toContain("its charge, including the processing fee, is not refundable");
     expect(refunds).not.toContain("deposit hold");
   });

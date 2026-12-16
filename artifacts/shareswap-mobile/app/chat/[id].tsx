@@ -54,6 +54,7 @@ import {
 } from "@/lib/depositCopy";
 import { ownerWaitingText } from "@/lib/ownerWaiting";
 import { notReceivedPrompt } from "@/lib/notReceivedPrompt";
+import { rentalPastReturnDeadline } from "@/lib/extensionEligibility";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Message {
@@ -462,7 +463,7 @@ export default function ChatScreen() {
     reqId && activeExtensions?.some((e) => e.requestId === reqId && e.status === "accepted")
   );
   // A rental can only be extended before its return deadline (rental extensions are paid); a borrow can be extended before or after.
-  const rentalPastDue = request?.requestType === "RENT" && !!request.endDate && new Date(request.endDate).getTime() <= Date.now();
+  const rentalPastDue = rentalPastReturnDeadline(request as any);
   const allowsPreDueExtension = lifecycle?.lifecycle.stage === "ACTIVE" && !rentalPastDue;
 
   // Buzz when the OTHER side accepts the request or confirms the hand-off (our own taps buzz in their handlers).

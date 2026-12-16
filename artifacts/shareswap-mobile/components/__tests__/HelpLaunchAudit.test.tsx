@@ -68,6 +68,7 @@ test("extensions: borrows free before or after due; rentals paid only if accepte
   const text = await openOne("Can I extend a borrow or a rental?");
   expect(text).toContain("free, before or after the due time");
   expect(text).toContain("1, 2 or 3 extra days, once per request, and they accept or decline");
+  expect(text).toContain("the request is declined for you: at the return deadline if you asked before it, or 24 hours after you asked if you asked late (borrows only)");
   expect(text).toContain("daily rate");
   expect(text).toContain("only if the owner accepts, and only before the return deadline");
   expect(text).toContain("an extension charge isn't refunded");

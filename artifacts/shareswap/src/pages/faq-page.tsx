@@ -987,7 +987,11 @@ export default function FAQPage() {
                 <AccordionContent className="text-gray-600 space-y-2">
                   <p>
                     Yes. Ask the owner from the request chat for 1, 2 or 3 extra
-                    days, once per request, and they accept or decline.
+                    days, once per request, and they accept or decline. If they
+                    don't answer, the request is declined for you: at the return
+                    deadline if you asked before it, or 24 hours after you asked
+                    if you asked late (borrows only). Nothing is charged for a
+                    declined request.
                   </p>
                   <ul className="list-disc list-inside space-y-1 text-sm">
                     <li>

@@ -58,7 +58,7 @@ Items parked while building on Stripe test mode. Nothing here has been done; tic
 - [x] Subscriptions vs In-App Purchase (#6): decided 2026-12-13 to sell Member with In-App Purchase / Google Play Billing in the mobile apps (RevenueCat) and keep Stripe on the web. Built; the accounts and products still have to be set up and tested: docs/iap-setup.md. (Earlier decision, now replaced: Stripe in the app.)
 - [x] Raw server errors reaching users (#10): done 2026-11-12. Every 5xx body is replaced with a friendly message and a support reference id (`SS-XXXXXXXX`) and the detail is logged under that id (`friendly-errors.ts`); web and mobile never show a raw or technical body. To find a member's error, search the server log for the reference id they read out.
 - [x] eas.json submit config (#11: ascAppId and appleTeamId; the App Store Connect key is in EAS credentials) and Android FCM (#12: FCM V1 key uploaded to EAS for com.shareswap.mobile, google-services.json read from the GOOGLE_SERVICES_JSON file variable). Not yet verified: a push received on a real Android build.
-- [ ] Icon and splash placeholders (#14)
+- [x] Icon and splash placeholders (#14): done 2026-12-18. New ShareSwap symbol on brand mint `#0AA383` (white symbol, 67% of the icon width): iOS icon 1024px opaque, Android adaptive icon (symbol inside the 66% safe zone, same background), splash (symbol centred on the same mint, not stretched), Android notification icon. All drawn from the vector `artifacts/shareswap-mobile/assets/icon-source/symbol.svg`; regenerate any size with `assets/icon-source/make-app-icons.sh`. Still to check on a real build: how the icon and splash look on an iPhone and an Android device.
 
 ### Product
 

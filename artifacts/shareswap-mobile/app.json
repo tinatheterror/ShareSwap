@@ -9,9 +9,9 @@
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/images/icon.png",
+      "image": "./assets/images/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0D9488"
+      "backgroundColor": "#0AA383"
     },
     "ios": {
       "supportsTablet": false,
@@ -23,8 +23,8 @@
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/images/icon.png",
-        "backgroundColor": "#0D9488"
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "backgroundColor": "#0AA383"
       },
       "package": "com.shareswap.mobile"
     },
@@ -52,8 +52,8 @@
       [
         "expo-notifications",
         {
-          "icon": "./assets/images/icon.png",
-          "color": "#0D9488",
+          "icon": "./assets/images/notification-icon.png",
+          "color": "#0AA383",
           "defaultChannel": "default"
         }
       ]

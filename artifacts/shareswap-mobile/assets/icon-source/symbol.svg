@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ShareSwap symbol: master vector. Square viewBox centred on the symbol (544 units wide).
+     Built from stroked paths; the right half is the left half rotated 180 degrees.
+     Recreated from the original 1024px icon (no vector source existed). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="233 244 544 544" width="544" height="544">
+<g fill="none" stroke="#0DCEA1" stroke-linecap="round" stroke-linejoin="round">
+<g id="half">
+<path stroke-width="79" d="M738.5 397 V374.5 A90 90 0 0 0 648.5 284.5 H362.5 A90 90 0 0 0 272.5 374.5 V507 C272.5 540 310 540 330 515 C355 485 385 478 470 478"/>
+<path stroke-width="62" d="M433 417 L484 477 L428 535"/>
+</g>
+<use href="#half" transform="rotate(180 505 516)"/>
+</g>
+</svg>

@@ -30,6 +30,17 @@ const windowExpired = (resetAt: Date | string | null | undefined, now: Date) =>
   Boolean(resetAt) && now.getTime() - new Date(resetAt as Date | string).getTime() > WINDOW_MS;
 
 /**
+ * What the plan screens show of the allowance: the borrows used in the CURRENT window and when that window ends (its start + 30 days).
+ * A window that has run out, or never began, shows 0 used and no date, which is what the checks above treat it as. The stored
+ * `monthlyBorrowResetAt` is the START of the window and the stored count is only zeroed when the next borrow is accepted, so
+ * neither is sent to the apps as it is.
+ */
+export function borrowAllowanceView(count: number | null | undefined, windowStart: Date | string | null | undefined, now = new Date()): { monthlyBorrowCount: number; monthlyBorrowResetAt: string | null } {
+  if (!windowStart || windowExpired(windowStart, now)) return { monthlyBorrowCount: 0, monthlyBorrowResetAt: null };
+  return { monthlyBorrowCount: count ?? 0, monthlyBorrowResetAt: new Date(new Date(windowStart).getTime() + WINDOW_MS).toISOString() };
+}
+
+/**
  * Read-only: has this person used the monthly allowance up? Used when a request is SENT, so one that could never be
  * accepted is not sent. It counts nothing.
  */

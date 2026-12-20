@@ -10,6 +10,7 @@ import {
   BORROW_LIMIT_MESSAGE,
   FREE_MONTHLY_BORROW_LIMIT,
   FREE_PENDING_BORROW_LIMIT,
+  borrowAllowanceView,
   PENDING_BORROW_LIMIT_MESSAGE,
 } from "./borrow-allowance.js";
 import { REQUEST_NOT_ACCEPTABLE_NOW_CODE, REQUEST_NOT_ACCEPTABLE_NOW_MESSAGE, releaseHold } from "./sharecoin-funds.js";
@@ -63,6 +64,13 @@ class Client {
   }
 
   post(path: string, body: unknown = {}) { return this.call("POST", path, body); }
+  async get(path: string) {
+    const response = await this.send(path);
+    const text = await response.text();
+    let json: any = null;
+    try { json = JSON.parse(text); } catch { /* not json */ }
+    return { status: response.status, json, text };
+  }
   patch(path: string, body: unknown = {}) { return this.call("PATCH", path, body); }
 
   async signIn(username: string) {
@@ -359,4 +367,32 @@ test("an unpaid in-app deposit that times out gives the slot back too", async ()
   const result = await processHandoffDeadlines({ onlyRequestIds: [request.id] });
   assert.equal(result.depositExpiredCount, 1);
   assert.equal((await counters(requesterId)).n, 0);
+});
+
+// What the plan screens are told: the borrows used in the current window and the day it ends (start + 30 days), never the stored start.
+test("borrowAllowanceView: a live window shows its count and its end; an expired or missing one shows 0 and no date", () => {
+  const now = new Date("2026-12-19T12:00:00.000Z");
+  const start = new Date("2026-12-10T00:00:00.000Z");
+  assert.deepEqual(borrowAllowanceView(2, start, now), { monthlyBorrowCount: 2, monthlyBorrowResetAt: "2027-01-09T00:00:00.000Z" });
+  assert.deepEqual(borrowAllowanceView(2, start.toISOString(), now), { monthlyBorrowCount: 2, monthlyBorrowResetAt: "2027-01-09T00:00:00.000Z" });
+  assert.deepEqual(borrowAllowanceView(3, new Date(now.getTime() - 31 * DAY), now), { monthlyBorrowCount: 0, monthlyBorrowResetAt: null }, "ran out: stale count hidden");
+  assert.deepEqual(borrowAllowanceView(3, new Date(now.getTime() - 30 * DAY), now), { monthlyBorrowCount: 3, monthlyBorrowResetAt: now.toISOString() }, "the window is still on at exactly 30 days, as the checks treat it");
+  assert.deepEqual(borrowAllowanceView(3, null, now), { monthlyBorrowCount: 0, monthlyBorrowResetAt: null });
+  assert.deepEqual(borrowAllowanceView(null, start, now), { monthlyBorrowCount: 0, monthlyBorrowResetAt: "2027-01-09T00:00:00.000Z" });
+});
+
+test("GET /api/subscription/status reports the window's end and a count of 0 once the window has run out", async () => {
+  const start = new Date(Date.now() - 9 * DAY);
+  await setAllowance(requesterId, 2, start);
+  const live = (await requester.get("/api/subscription/status")).json;
+  assert.equal(live.monthlyBorrowCount, 2);
+  assert.equal(live.monthlyBorrowResetAt, new Date(start.getTime() + 30 * DAY).toISOString());
+  await setAllowance(requesterId, FREE_MONTHLY_BORROW_LIMIT, new Date(Date.now() - 31 * DAY));
+  const expired = (await requester.get("/api/subscription/status")).json;
+  assert.equal(expired.monthlyBorrowCount, 0, "a used-up window that ended shows 0 used, as the checks treat it");
+  assert.equal(expired.monthlyBorrowResetAt, null);
+  await setAllowance(requesterId, 0, null);
+  const none = (await requester.get("/api/subscription/status")).json;
+  assert.deepEqual([none.monthlyBorrowCount, none.monthlyBorrowResetAt], [0, null]);
+  assert.equal((await counters(requesterId)).n, 0, "the stored values are not touched by reading the status");
 });

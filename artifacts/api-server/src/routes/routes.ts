@@ -130,7 +130,7 @@ import { findReservationConflict, heldItemIdSet, ITEM_ALREADY_COMMITTED_CODE, IT
 import { handoffDeadlineLabel, requestExpiredError, REQUEST_EXPIRED_CODE } from "../request-expiry-copy";
 import { validateBorrowPeriod } from "../borrow-period";
 import { DUPLICATE_PENDING_REQUEST_CODE, DUPLICATE_PENDING_REQUEST_MESSAGE, ITEM_NO_LONGER_AVAILABLE_CODE, ITEM_NO_LONGER_AVAILABLE_MESSAGE, declineRequestsForGoneItems, goneItemFor } from "../item-availability";
-import { borrowLimitBody, monthlyAllowanceUsedUp, pendingBorrowCapReached, pendingBorrowLimitBody } from "../borrow-allowance";
+import { borrowAllowanceView, borrowLimitBody, monthlyAllowanceUsedUp, pendingBorrowCapReached, pendingBorrowLimitBody } from "../borrow-allowance";
 import { acceptFailureResponse, acceptWithFunds, applyFundsGate, ensureFundsHeld, gateRequestFunds, notifyUnblockedRequests, quoteRequest, quoteSwap, releaseHold, releaseHoldsOfEndedRequests, settleRequestCoins } from "../sharecoin-funds";
 import { exchangeExpiryDeadline } from "../exchange-expiry-service";
 import { handoffOneCodeEnabled, handoffClientFlags, HANDOFF_CODE_MAX_TRIES, HANDOFF_CODE_LOCKOUT_MINUTES } from "../handoff-flags";
@@ -15403,6 +15403,8 @@ Respond with ONLY the category name, nothing else.`
       const onStore = plan?.source === "apple" || plan?.source === "google";
       return res.json({
         ...user,
+        // The borrows used in the current 30-day window and the day it ends (not the stored window start).
+        ...borrowAllowanceView((user as any).monthlyBorrowCount, (user as any).monthlyBorrowResetAt),
         ...(synced && {
           stripeSubscriptionId: synced.stripeSubscriptionId,
           stripeSubscriptionStatus: synced.stripeSubscriptionStatus,

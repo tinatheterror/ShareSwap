@@ -9,21 +9,24 @@
       "distribution": "internal",
       "env": {
         "EXPO_PUBLIC_DOMAIN": "shareswap.app",
-        "EXPO_PUBLIC_FEEDBACK_URL": "https://shareswap.userjot.com"
+        "EXPO_PUBLIC_FEEDBACK_URL": "https://shareswap.userjot.com",
+        "EXPO_PUBLIC_REVENUECAT_IOS_KEY": "appl_XFVotLrnmyTfDsZYLBKsYBLWDzL"
       }
     },
     "preview": {
       "distribution": "internal",
       "env": {
         "EXPO_PUBLIC_DOMAIN": "shareswap.app",
-        "EXPO_PUBLIC_FEEDBACK_URL": "https://shareswap.userjot.com"
+        "EXPO_PUBLIC_FEEDBACK_URL": "https://shareswap.userjot.com",
+        "EXPO_PUBLIC_REVENUECAT_IOS_KEY": "appl_XFVotLrnmyTfDsZYLBKsYBLWDzL"
       }
     },
     "production": {
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_DOMAIN": "shareswap.app",
-        "EXPO_PUBLIC_FEEDBACK_URL": "https://shareswap.userjot.com"
+        "EXPO_PUBLIC_FEEDBACK_URL": "https://shareswap.userjot.com",
+        "EXPO_PUBLIC_REVENUECAT_IOS_KEY": "appl_XFVotLrnmyTfDsZYLBKsYBLWDzL"
       }
     }
   },

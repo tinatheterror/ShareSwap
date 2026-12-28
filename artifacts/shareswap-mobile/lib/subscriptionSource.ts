@@ -4,6 +4,8 @@
 //   source "google"  bought in the Android app (Google Play, through RevenueCat)
 // A store subscription can only be managed or cancelled in that store; ShareSwap cannot do it for the member.
 
+import { billingRow } from "./subscriptionPlan";
+
 export type PlanSource = "stripe" | "apple" | "google" | null;
 export type AppOS = "ios" | "android" | "web" | string;
 
@@ -78,4 +80,65 @@ export function classifyPurchaseError(error: unknown, codes: { cancelled: string
   if (code === codes.pending) return { status: "pending" };
   if (code === codes.alreadyPurchased) return { status: "already_owned" };
   return { status: "error", message: "We couldn't complete the purchase. You have not been charged. Please try again." };
+}
+
+// ── What the store charges, and how a screen may say it ──
+
+/** The store's own monthly price as RevenueCat returns it. */
+export interface StoreOffering { priceString: string; currencyCode?: string | null }
+
+/** The store's price with its currency: "$4.99 CAD". A bare "$" is ambiguous (Canada, the US and others), so the ISO code follows unless the store's text already has it. */
+export function storePriceLabel(offering: StoreOffering): string {
+  const code = offering.currencyCode?.trim().toUpperCase();
+  if (!code || offering.priceString.toUpperCase().includes(code)) return offering.priceString;
+  return `${offering.priceString} ${code}`;
+}
+
+/** The web price of Member, for the web build only. The iOS and Android apps never show a number the store did not give them. */
+export const WEB_MEMBER_PRICE = "$4.99";
+
+/**
+ * The Member price a screen may show. On iOS and Android that is only the store's own price (null until it has loaded, or when the
+ * store has none: the screen then shows no price at all). Only the web build shows its own price.
+ */
+export function memberPriceLabel(os: AppOS, offering: StoreOffering | null | undefined): string | null {
+  if (os === "ios" || os === "android") return offering ? storePriceLabel(offering) : null;
+  return WEB_MEMBER_PRICE;
+}
+
+// ── One reading of the plan, for every screen that shows it ──
+
+export interface PlanStatusFields {
+  subscriptionTier?: string | null;
+  source?: PlanSource;
+  stripeSubscriptionStatus?: string | null;
+  currentPeriodEnd?: string | null;
+  monthlyBorrowResetAt?: string | null;
+  storeExpiresAt?: string | null;
+  storeWillRenew?: boolean | null;
+}
+
+/**
+ * Which plan the member is on, whether it is paid, and the date row under it ("Renews on" / "Ends on" for a store plan, "Next billing"
+ * for Stripe, "Resets on" for Free). The Subscription screen and the Profile card both read the server's answer through this, so they
+ * cannot disagree: a store plan is paid and active whatever Stripe says.
+ */
+export function currentPlanState(sub: PlanStatusFields | null | undefined) {
+  const tier = (sub?.subscriptionTier ?? "free") as "free" | "member" | "pro";
+  const onStore = isStoreSource(sub?.source);
+  const hasActivePaidSub = tier !== "free" && (onStore || sub?.stripeSubscriptionStatus === "active");
+  const billing = onStore
+    ? storeBillingRow({ expiresAt: sub?.storeExpiresAt, willRenew: sub?.storeWillRenew })
+    : billingRow({ hasActivePaidSub, currentPeriodEnd: sub?.currentPeriodEnd, monthlyBorrowResetAt: sub?.monthlyBorrowResetAt });
+  return { tier, onStore, hasActivePaidSub, billing };
+}
+
+/** What "Restore purchases" tells the member. `alreadyMember`: the plan was already Member before they tapped. */
+export function restoreMessage(opts: { found: boolean; alreadyMember: boolean; os: AppOS }): { title: string; message: string } {
+  if (!opts.found) {
+    return { title: "Nothing to restore", message: `We couldn't find a Member plan on this ${opts.os === "android" ? "Google" : "Apple"} account.` };
+  }
+  return opts.alreadyMember
+    ? { title: "All set", message: "You're all set. Your Member plan is active." }
+    : { title: "Purchases restored", message: "Your Member plan is back." };
 }

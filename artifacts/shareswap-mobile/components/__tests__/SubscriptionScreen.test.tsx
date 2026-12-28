@@ -1,5 +1,5 @@
 import React, { act } from "react";
-import { Platform } from "react-native";
+import { Alert, Platform } from "react-native";
 import renderer from "react-test-renderer";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -8,6 +8,8 @@ const mockApiPost = jest.fn();
 const mockPurchaseMember = jest.fn();
 const mockRestore = jest.fn();
 const mockOpenURL = jest.fn();
+let mockOffering: { priceString: string; currencyCode: string | null } | null = { priceString: "$4.99", currencyCode: "CAD" };
+const mockAlert = jest.spyOn(Alert, "alert");
 
 jest.mock("@/lib/api", () => ({ apiGet: (...a: unknown[]) => mockApiGet(...a), apiPost: (...a: unknown[]) => mockApiPost(...a), BASE_URL: "https://shareswap.test" }));
 jest.mock("@/hooks/useColors", () => ({
@@ -27,7 +29,7 @@ jest.mock("@expo/vector-icons", () => {
 });
 jest.mock("@/lib/purchases", () => ({
   purchasesAvailable: () => true,
-  getMemberOffering: async () => ({ priceString: "$4.99" }),
+  getMemberOffering: async () => mockOffering,
   purchaseMember: (...a: unknown[]) => mockPurchaseMember(...a),
   restoreMemberPurchases: (...a: unknown[]) => mockRestore(...a),
 }));
@@ -65,6 +67,7 @@ afterEach(() => {
   while (clients.length) clients.pop()!.clear();
 });
 beforeEach(() => {
+  mockOffering = { priceString: "$4.99", currencyCode: "CAD" }; mockAlert.mockReset().mockImplementation(() => {});
   mockApiGet.mockReset(); mockApiPost.mockReset().mockResolvedValue({}); mockPurchaseMember.mockReset(); mockRestore.mockReset(); mockOpenURL.mockReset().mockResolvedValue(undefined);
 });
 afterAll(() => { (Platform as { OS: string }).OS = "ios"; });
@@ -73,7 +76,7 @@ describe("the Subscription screen in the iOS and Android apps", () => {
   test("a Free member buys Member through the store at the store's price, never through Stripe", async () => {
     mockPurchaseMember.mockResolvedValue({ status: "purchased" });
     const tree = await mount(FREE);
-    const buy = pressables(tree, "Subscribe — $4.99/mo");
+    const buy = pressables(tree, "Subscribe — $4.99 CAD/mo");
     expect(buy.length).toBeGreaterThan(0);
     await act(async () => { await buy[0].props.onPress(); });
     expect(mockPurchaseMember).toHaveBeenCalledTimes(1);
@@ -85,7 +88,7 @@ describe("the Subscription screen in the iOS and Android apps", () => {
   test("cancelling the store sheet is silent: no sync, no error", async () => {
     mockPurchaseMember.mockResolvedValue({ status: "cancelled" });
     const tree = await mount(FREE);
-    await act(async () => { await pressables(tree, "Subscribe — $4.99/mo")[0].props.onPress(); });
+    await act(async () => { await pressables(tree, "Subscribe — $4.99 CAD/mo")[0].props.onPress(); });
     expect(mockApiPost).not.toHaveBeenCalled();
   });
 
@@ -94,7 +97,7 @@ describe("the Subscription screen in the iOS and Android apps", () => {
     const tree = await mount(FREE);
     const text = textOf(tree.root);
     expect(text).toContain("charged to your Apple ID");
-    expect(text).toContain("$4.99 per month");
+    expect(text).toContain("$4.99 CAD per month");
     expect(text).toContain("Terms of Use");
     expect(text).toContain("Privacy Policy");
     await act(async () => { await pressables(tree, "Restore purchases")[0].props.onPress(); });
@@ -153,5 +156,80 @@ describe("the Subscription screen in the iOS and Android apps", () => {
     const text = textOf((await mount(FREE)).root);
     expect(text).not.toContain("Pro");
     expect(text).not.toContain("4%");
+  });
+
+  // ── Prices: only the store's own, with its currency ──
+  test("every price on the screen is the store's, with its currency; nothing is hardcoded", async () => {
+    mockOffering = { priceString: "$3.99", currencyCode: "USD" };
+    const text = textOf((await mount(FREE)).root);
+    expect(text).toContain("Subscribe — $3.99 USD/mo");
+    expect(text).toContain("$3.99 USD / month");
+    expect(text).toContain("$3.99 USD per month");
+    expect(text).not.toContain("$4.99");
+  });
+
+  test("a Member's header and Amount row show the store's price too", async () => {
+    mockOffering = { priceString: "$3.99", currencyCode: "USD" };
+    const text = textOf((await mount(MEMBER("apple"))).root);
+    expect(text).toContain("$3.99 USD/mo");
+    expect(text).not.toContain("$4.99");
+  });
+
+  test("until the store's price has loaded, or when the store has none, no price is shown anywhere", async () => {
+    mockOffering = null;
+    const text = textOf((await mount(FREE)).root);
+    expect(text).not.toMatch(/\$[1-9]/);
+    expect(text).not.toContain("$4.99");
+    expect(text).not.toContain("Member costs $");
+    expect(pressables(await mount(FREE), "Subscribe — ")).toHaveLength(0);
+    const member = textOf((await mount(MEMBER("apple"))).root);
+    expect(member).not.toContain("Amount");
+    expect(member).not.toContain("$4.99");
+  });
+
+  test("a web subscriber on iPhone sees no hardcoded Member price either", async () => {
+    mockOffering = null;
+    expect(textOf((await mount(MEMBER("stripe"))).root)).not.toContain("$4.99");
+  });
+
+  // ── Restore purchases ──
+  test("Free: a short line above Restore purchases, and the restore link is not inside a plan card", async () => {
+    const text = textOf((await mount(FREE)).root);
+    expect(text).toContain("Already paid for Member? Restore it here.");
+    expect(text).toContain("Restore purchases");
+  });
+
+  test("Member: Restore purchases is a small link under Manage in App Store, once, without the Free hint", async () => {
+    const tree = await mount(MEMBER("apple"));
+    const text = textOf(tree.root);
+    expect(text).not.toContain("Already paid for Member?");
+    expect(pressables(tree, "Restore purchases").length).toBeGreaterThan(0);
+    expect(text.indexOf("Manage in App Store")).toBeGreaterThan(-1);
+    expect(text.indexOf("Restore purchases")).toBeGreaterThan(text.indexOf("Manage in App Store"));
+    expect(text.match(/Restore purchases/g)).toHaveLength(1);
+  });
+
+  test("Restore, plan found for a Free member: 'Your Member plan is back.'", async () => {
+    mockRestore.mockResolvedValue(true);
+    const tree = await mount(FREE);
+    await act(async () => { await pressables(tree, "Restore purchases")[0].props.onPress(); });
+    expect(mockAlert).toHaveBeenCalledWith("Purchases restored", "Your Member plan is back.");
+  });
+
+  test("Restore, Member already active: 'You're all set. Your Member plan is active.'", async () => {
+    mockRestore.mockResolvedValue(true);
+    const tree = await mount(MEMBER("apple"));
+    await act(async () => { await pressables(tree, "Restore purchases")[0].props.onPress(); });
+    expect(mockAlert).toHaveBeenCalledWith("All set", "You're all set. Your Member plan is active.");
+  });
+
+  test("Restore, nothing found: names the Apple account on iPhone and the Google account on Android", async () => {
+    mockRestore.mockResolvedValue(false);
+    let tree = await mount(FREE, "ios");
+    await act(async () => { await pressables(tree, "Restore purchases")[0].props.onPress(); });
+    expect(mockAlert).toHaveBeenLastCalledWith("Nothing to restore", "We couldn't find a Member plan on this Apple account.");
+    tree = await mount(FREE, "android");
+    await act(async () => { await pressables(tree, "Restore purchases")[0].props.onPress(); });
+    expect(mockAlert).toHaveBeenLastCalledWith("Nothing to restore", "We couldn't find a Member plan on this Google account.");
   });
 });

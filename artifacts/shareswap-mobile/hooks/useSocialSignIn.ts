@@ -8,6 +8,7 @@ import { registerPushToken } from "@/hooks/usePushNotifications";
 import { BASE_URL, apiRequest } from "@/lib/api";
 import { APPLE_USER_KEY, AppleSignInCancelled, appleSignInAvailable, requestAppleCredential } from "@/lib/appleSignIn";
 import { parseAppleRedirect, parseGoogleRedirect } from "@/lib/appleRedirect";
+import { forgetAppleName, withKeptAppleName } from "@/lib/appleNameKeep";
 import { REFERRAL_NOT_FOUND_MESSAGE } from "@/lib/referralCopy";
 
 /**
@@ -77,7 +78,9 @@ export function useSocialSignIn(referralCode: string = "", onReferralNotFound?: 
       let signedIn: boolean;
       let appleUser: string | null = null;
       if (Platform.OS === "ios") {
-        const { appleUser: credentialUser, ...payload } = await requestAppleCredential();
+        const { appleUser: credentialUser, ...credential } = await requestAppleCredential();
+        // Apple names a person only the first time: keep what it sent so a retry of a lost first attempt does not ask for the name.
+        const payload = await withKeptAppleName(credential, credentialUser);
         appleUser = credentialUser;
         pendingAppleUser.current = credentialUser;
         const ref = referralCode.trim();
@@ -113,6 +116,7 @@ export function useSocialSignIn(referralCode: string = "", onReferralNotFound?: 
         }
       }
       if (!signedIn) return;
+      await forgetAppleName();
       await AsyncStorage.setItem(LAST_AUTH_METHOD_KEY, "apple");
       if (appleUser) await AsyncStorage.setItem(APPLE_USER_KEY, appleUser);
       registerPushToken().catch(() => {});
@@ -141,6 +145,7 @@ export function useSocialSignIn(referralCode: string = "", onReferralNotFound?: 
       if (!body?.id) return "Unable to finish signing up. Please try again.";
       setUserData(body);
       setNameNeeded(false);
+      await forgetAppleName();
       await AsyncStorage.setItem(LAST_AUTH_METHOD_KEY, "apple");
       if (pendingAppleUser.current) await AsyncStorage.setItem(APPLE_USER_KEY, pendingAppleUser.current);
       registerPushToken().catch(() => {});

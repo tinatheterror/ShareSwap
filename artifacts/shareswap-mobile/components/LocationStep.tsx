@@ -83,7 +83,7 @@ export function LocationStep({
         </View>
         <Text style={[styles.title, { color: colors.foreground }]}>Find items near you</Text>
         <Text style={[styles.body, { color: colors.mutedForeground }]}>
-          We only use the area of your postal code to show nearby neighbours. Your address is kept secure.
+          We only use the area of your postal code to show nearby items.
         </Text>
 
         <Text style={[styles.label, { color: colors.foreground }]}>Postal code</Text>

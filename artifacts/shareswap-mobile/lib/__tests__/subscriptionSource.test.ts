@@ -1,5 +1,5 @@
 import {
-  APPLE_MANAGE_URL, GOOGLE_MANAGE_URL, buysThroughStore, classifyPurchaseError, isStoreSource, manageAction, purchaseDisclosure, storeBillingRow, storeNotice,
+  APPLE_MANAGE_URL, GOOGLE_MANAGE_URL, buysThroughStore, classifyPurchaseError, currentPlanState, isStoreSource, manageAction, memberPriceLabel, purchaseDisclosure, restoreMessage, storeBillingRow, storeNotice, storePriceLabel,
 } from "../subscriptionSource";
 
 describe("buysThroughStore", () => {
@@ -96,5 +96,61 @@ describe("classifyPurchaseError", () => {
   });
   it("uses the codes it is given", () => {
     expect(classifyPurchaseError({ code: "99" }, { cancelled: "99", alreadyPurchased: "x", pending: "y" })).toEqual({ status: "cancelled" });
+  });
+});
+
+describe("the store's price, with its currency", () => {
+  it("adds the ISO code to the store's own text, once", () => {
+    expect(storePriceLabel({ priceString: "$3.99", currencyCode: "USD" })).toBe("$3.99 USD");
+    expect(storePriceLabel({ priceString: "$4.99", currencyCode: "cad" })).toBe("$4.99 CAD");
+    expect(storePriceLabel({ priceString: "CAD 4.99", currencyCode: "CAD" })).toBe("CAD 4.99");
+    expect(storePriceLabel({ priceString: "$4.99", currencyCode: null })).toBe("$4.99");
+  });
+  it("iOS and Android show the store's price or nothing, never a number of our own", () => {
+    for (const os of ["ios", "android"]) {
+      expect(memberPriceLabel(os, { priceString: "$3.99", currencyCode: "USD" })).toBe("$3.99 USD");
+      expect(memberPriceLabel(os, null)).toBeNull();
+      expect(memberPriceLabel(os, undefined)).toBeNull();
+    }
+    expect(memberPriceLabel("web", null)).toBe("$4.99");
+  });
+});
+
+describe("currentPlanState: one reading of the plan for the Subscription screen and the Profile card", () => {
+  const appleMember = { subscriptionTier: "member", source: "apple" as const, stripeSubscriptionStatus: null, storeExpiresAt: "2027-01-05T00:00:00.000Z", storeWillRenew: true, monthlyBorrowResetAt: "2027-01-23T00:00:00.000Z" };
+  const fmt = (iso: string) => iso.slice(0, 10);
+  it("a plan bought in the App Store is Active with 'Renews on <date>', not 'Free' with a borrow reset date (the Profile card bug)", () => {
+    const state = currentPlanState(appleMember);
+    expect(state.tier).toBe("member");
+    expect(state.onStore).toBe(true);
+    expect(state.hasActivePaidSub).toBe(true);
+    expect(state.billing?.label).toBe("Renews on");
+    expect(state.billing).not.toEqual(expect.objectContaining({ label: "Resets on" }));
+    expect(storeBillingRow({ expiresAt: appleMember.storeExpiresAt, willRenew: true, formatDate: fmt })).toEqual({ label: "Renews on", date: "2027-01-05" });
+  });
+  it("a cancelled store plan is still Active until its end date and says 'Ends on'", () => {
+    const state = currentPlanState({ ...appleMember, storeWillRenew: false });
+    expect(state.hasActivePaidSub).toBe(true);
+    expect(state.billing?.label).toBe("Ends on");
+  });
+  it("a web plan is Active when Stripe says so, with 'Next billing'", () => {
+    const state = currentPlanState({ subscriptionTier: "member", source: "stripe", stripeSubscriptionStatus: "active", currentPeriodEnd: "2027-01-05T00:00:00.000Z" });
+    expect([state.onStore, state.hasActivePaidSub, state.billing?.label]).toEqual([false, true, "Next billing"]);
+  });
+  it("a Free member is not Active and sees when the borrow window ends", () => {
+    const state = currentPlanState({ subscriptionTier: "free", source: null, monthlyBorrowResetAt: "2027-01-09T00:00:00.000Z" });
+    expect([state.hasActivePaidSub, state.billing?.label]).toEqual([false, "Resets on"]);
+  });
+  it("no answer yet reads as Free", () => {
+    expect(currentPlanState(undefined)).toEqual({ tier: "free", onStore: false, hasActivePaidSub: false, billing: null });
+  });
+});
+
+describe("restoreMessage", () => {
+  it("says what happened, in the account's own words", () => {
+    expect(restoreMessage({ found: true, alreadyMember: true, os: "ios" }).message).toBe("You're all set. Your Member plan is active.");
+    expect(restoreMessage({ found: true, alreadyMember: false, os: "ios" }).message).toBe("Your Member plan is back.");
+    expect(restoreMessage({ found: false, alreadyMember: false, os: "ios" }).message).toBe("We couldn't find a Member plan on this Apple account.");
+    expect(restoreMessage({ found: false, alreadyMember: true, os: "android" }).message).toBe("We couldn't find a Member plan on this Google account.");
   });
 });

@@ -147,8 +147,7 @@ export function LocationSetupModal({
             Find items near you
           </DialogTitle>
           <DialogDescription className="text-center text-gray-600">
-            We only use the area of your postal code to show nearby neighbours.
-            Your address is kept secure.
+            We only use the area of your postal code to show nearby items.
           </DialogDescription>
         </DialogHeader>
 

@@ -22,10 +22,11 @@ import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/context/AuthContext";
 import { apiGet, apiPost } from "@/lib/api";
 import { PendingPlanBanner } from "@/components/PendingPlanBanner";
-import { getMemberOffering, purchaseMember, purchasesAvailable, restoreMemberPurchases } from "@/lib/purchases";
-import { buysThroughStore, isStoreSource, manageAction, purchaseDisclosure, storeBillingRow, storeNotice, type PlanSource } from "@/lib/subscriptionSource";
+import { purchaseMember, restoreMemberPurchases } from "@/lib/purchases";
+import { useMemberOffering } from "@/hooks/useMemberOffering";
+import { currentPlanState, manageAction, memberPriceLabel, purchaseDisclosure, restoreMessage, storeNotice, type PlanSource } from "@/lib/subscriptionSource";
 import { PRIVACY_URL, TERMS_URL, openLegalLink } from "@/lib/legalLinks";
-import { proPlanFeatures, freePlanFeatures, paidTierCards, showMostPopular, SUBSCRIPTION_FOOTER, billingRow, planButtonAction, sheetCopy, cardLabel, pendingChangeLabel, type PendingPlanChange, type PlanPreview } from "@/lib/subscriptionPlan";
+import { proPlanFeatures, freePlanFeatures, paidTierCards, showMostPopular, SUBSCRIPTION_FOOTER, planButtonAction, sheetCopy, cardLabel, pendingChangeLabel, type PendingPlanChange, type PlanPreview } from "@/lib/subscriptionPlan";
 
 interface SubStatus {
   subscriptionTier: string;
@@ -145,9 +146,8 @@ export default function SubscriptionScreen() {
   });
 
   const currentTier: Tier = (subStatus?.subscriptionTier ?? "free") as Tier;
-  const onStore = isStoreSource(subStatus?.source);
-  const hasActivePaidSub =
-    currentTier !== "free" && (onStore || subStatus?.stripeSubscriptionStatus === "active");
+  // The same reading of the plan as the Profile card (lib/subscriptionSource.ts): a store plan is active whatever Stripe says.
+  const { onStore, hasActivePaidSub, billing } = currentPlanState(subStatus);
   const plan = PLAN_META[currentTier] ?? PLAN_META.free;
 
   // Upgrades use the saved card (no Checkout redirect). Stripe Checkout stays for web.
@@ -250,13 +250,12 @@ export default function SubscriptionScreen() {
   // Member is sold through the App Store / Google Play in the iOS and Android apps (never Stripe there); the web build keeps Stripe.
   // (When Pro comes back it needs its own store product before the app can sell it: the saved-card sheet below is the web path.)
   const isNative = Platform.OS === "ios" || Platform.OS === "android";
-  const storeReady = buysThroughStore(Platform.OS, purchasesAvailable());
-  const { data: offering, isError: offeringFailed } = useQuery({
-    queryKey: ["store-offering"],
-    queryFn: getMemberOffering,
-    enabled: !!user && storeReady,
-    staleTime: 5 * 60_000,
-  });
+  const { offering, offeringFailed, storeReady } = useMemberOffering();
+  // The Member price a screen may show: on iOS and Android only the store's own (with its currency), nothing until it has loaded.
+  const memberPrice = memberPriceLabel(Platform.OS, offering);
+  const memberPerMonth = memberPrice ? `${memberPrice}/mo` : null;
+  /** The price text of a plan, or null when there is none to show. Member is the store's on iOS and Android; Pro is the web's. */
+  const priceOf = (tier: Tier): string | null => (tier === "member" ? memberPerMonth : PLAN_META[tier].price);
 
   const afterStoreChange = () => qc.invalidateQueries({ queryKey: ["/api/subscription/status"] });
   const purchaseMutation = useMutation({
@@ -292,7 +291,8 @@ export default function SubscriptionScreen() {
     },
     onSuccess: (found) => {
       afterStoreChange();
-      Alert.alert(found ? "Purchases restored" : "Nothing to restore", found ? "Your Member plan is back." : "We couldn't find a Member subscription on this store account.");
+      const { title, message } = restoreMessage({ found, alreadyMember: currentTier !== "free", os: Platform.OS });
+      Alert.alert(title, message);
     },
     onError: () => Alert.alert("Couldn't restore", "We couldn't reach the store. Please try again."),
   });
@@ -331,10 +331,7 @@ export default function SubscriptionScreen() {
     );
   };
 
-  // A paid plan's "Next billing" is Stripe's period end, not the borrow-count reset date.
-  const billing = onStore
-    ? storeBillingRow({ expiresAt: subStatus?.storeExpiresAt, willRenew: subStatus?.storeWillRenew })
-    : billingRow({ hasActivePaidSub, currentPeriodEnd: subStatus?.currentPeriodEnd, monthlyBorrowResetAt: subStatus?.monthlyBorrowResetAt });
+  // (`billing`, from currentPlanState above: a paid plan's date is its renewal, never the borrow-count reset date.)
   const notice = storeNotice({ source: subStatus?.source, willRenew: subStatus?.storeWillRenew, billingIssue: subStatus?.storeBillingIssue, expiresAt: subStatus?.storeExpiresAt });
 
   const borrowUsed = subStatus?.monthlyBorrowCount ?? 0;
@@ -382,7 +379,7 @@ export default function SubscriptionScreen() {
                     <Text style={[s.activePillText, { color: "#64748b" }]}>Free</Text>
                   </View>
                 )}
-                <Text style={[s.planPrice, { color: colors.foreground }]}>{plan.price}</Text>
+                {priceOf(currentTier) && <Text style={[s.planPrice, { color: colors.foreground }]}>{priceOf(currentTier)}</Text>}
               </View>
             </View>
 
@@ -398,10 +395,10 @@ export default function SubscriptionScreen() {
                   <Text style={[s.infoValue, { color: colors.foreground }]}>{billing.date}</Text>
                 </View>
               )}
-              {hasActivePaidSub && (
+              {hasActivePaidSub && priceOf(currentTier) && (
                 <View style={s.infoRow}>
                   <Text style={[s.infoLabel, { color: colors.mutedForeground }]}>Amount</Text>
-                  <Text style={[s.infoValue, { color: colors.foreground }]}>{onStore && offering ? `${offering.priceString}/mo` : plan.price}</Text>
+                  <Text style={[s.infoValue, { color: colors.foreground }]}>{priceOf(currentTier)}</Text>
                 </View>
               )}
               {currentTier === "free" ? (
@@ -447,6 +444,14 @@ export default function SubscriptionScreen() {
                 </View>
               )}
               {renderManage(false)}
+              {/* A Member's Restore purchases is a small text link under Manage (a Free member's is at the foot of the page). */}
+              {isNative && storeReady && currentTier === "member" && (
+                <Pressable onPress={() => restoreMutation.mutate()} disabled={anyMutating} accessibilityRole="button" style={{ alignItems: "center", paddingVertical: 4, opacity: anyMutating ? 0.6 : 1 }}>
+                  <Text style={{ color: colors.mutedForeground, fontSize: 12, textDecorationLine: "underline" }}>
+                    {restoreMutation.isPending ? "Restoring…" : "Restore purchases"}
+                  </Text>
+                </Pressable>
+              )}
             </View>
           </View>
         )}
@@ -520,15 +525,17 @@ export default function SubscriptionScreen() {
                       <View style={{ flex: 1 }}>
                         <Text style={[s.tierName, { color: colors.foreground }]}>{p.name}</Text>
                         <Text style={[s.tierNote, { color: colors.mutedForeground }]}>
-                          {tier === "free" ? "Free forever" : tier === "member" ? "$4.99 / month" : "$9.99 / month"}
+                          {tier === "free" ? "Free forever" : tier === "member" ? (memberPrice ? `${memberPrice} / month` : "Monthly plan") : "$9.99 / month"}
                         </Text>
                       </View>
-                      <Text style={[s.tierPrice, { color: tier === "free" ? "#475569" : colors.foreground }]}>
-                        {tier === "free" ? "$0" : tier === "member" ? "$4.99" : "$9.99"}
-                        {tier !== "free" && (
-                          <Text style={[s.tierPriceSuffix, { color: colors.mutedForeground }]}> /mo</Text>
-                        )}
-                      </Text>
+                      {(tier !== "member" || memberPrice) && (
+                        <Text style={[s.tierPrice, { color: tier === "free" ? "#475569" : colors.foreground }]}>
+                          {tier === "free" ? "$0" : tier === "member" ? memberPrice : "$9.99"}
+                          {tier !== "free" && (
+                            <Text style={[s.tierPriceSuffix, { color: colors.mutedForeground }]}> /mo</Text>
+                          )}
+                        </Text>
+                      )}
                     </View>
 
                     {/* Feature list */}
@@ -587,7 +594,7 @@ export default function SubscriptionScreen() {
                         ) : (
                           <Text style={s.solidBtnText}>
                             {offering
-                              ? `Subscribe — ${offering.priceString}/mo`
+                              ? `Subscribe — ${memberPerMonth}`
                               : storeReady && !offeringFailed
                               ? "Loading price…"
                               : "Not available right now"}
@@ -629,15 +636,20 @@ export default function SubscriptionScreen() {
               <View style={{ gap: 10, marginTop: 8 }}>
                 {currentTier === "free" && (
                   <Text style={[s.pricingFooter, { color: colors.mutedForeground, marginTop: 0 }]}>
-                    {purchaseDisclosure(Platform.OS, offering?.priceString ?? null)}
+                    {purchaseDisclosure(Platform.OS, memberPrice)}
                   </Text>
                 )}
-                {storeReady && (
-                  <Pressable onPress={() => restoreMutation.mutate()} disabled={anyMutating} style={{ alignItems: "center", padding: 8, opacity: anyMutating ? 0.6 : 1 }}>
-                    <Text style={{ color: "#0d9488", fontSize: 14, fontFamily: "Inter_500Medium" }}>
-                      {restoreMutation.isPending ? "Restoring…" : "Restore purchases"}
-                    </Text>
-                  </Pressable>
+                {storeReady && currentTier !== "member" && (
+                  <View style={{ alignItems: "center" }}>
+                    {currentTier === "free" && (
+                      <Text style={{ color: colors.mutedForeground, fontSize: 12, marginTop: 4 }}>Already paid for Member? Restore it here.</Text>
+                    )}
+                    <Pressable onPress={() => restoreMutation.mutate()} disabled={anyMutating} accessibilityRole="button" style={{ alignItems: "center", padding: 8, opacity: anyMutating ? 0.6 : 1 }}>
+                      <Text style={{ color: "#0d9488", fontSize: 14, fontFamily: "Inter_500Medium" }}>
+                        {restoreMutation.isPending ? "Restoring…" : "Restore purchases"}
+                      </Text>
+                    </Pressable>
+                  </View>
                 )}
                 <View style={{ flexDirection: "row", justifyContent: "center", gap: 18 }}>
                   <Text accessibilityRole="link" style={{ color: colors.mutedForeground, fontSize: 12, textDecorationLine: "underline" }} onPress={() => openLegalLink(TERMS_URL)}>

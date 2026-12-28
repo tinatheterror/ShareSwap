@@ -83,6 +83,7 @@ Items parked while building on Stripe test mode. Nothing here has been done; tic
 - [ ] Async Vision check on new item photos: send a flagged photo to the moderation queue instead of blocking the upload. Reporting is the only photo safeguard at launch.
 - [ ] Web report and block UI. The server-side enforcement (blocks, removals, bans) applies to web from day one; only the buttons are missing.
 - [ ] Phone verification as an optional trust step in Account Settings (not a sign-in method): Twilio Verify on a new account we control, rate limits and country restrictions, one number per account, a profile badge, and added to the deletion manifest and Privacy Policy. Until then, make sure no UI asks users to verify a phone.
+- [ ] **Xcode 27 / iOS 27 SDK before April 2027.** From April 2027 Apple only accepts iOS builds made with Xcode 27 (the iOS 27 SDK); App Store Connect already warns about it (ITMS-90725). Plan the upgrade for February or March 2027: move the project to the Expo SDK that supports the iOS 27 SDK (check which one), then run a preview build and the full test plan (docs/iap-setup.md, section 5, plus Sign in with Apple and the tour) before the production build and TestFlight. Do not leave it to April: the last build made with the old SDK is the last one that can ship.
 
 ## Parked improvement: in-app card authentication
 

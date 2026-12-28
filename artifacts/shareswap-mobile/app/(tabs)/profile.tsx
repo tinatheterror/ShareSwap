@@ -19,7 +19,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { apiGet, apiPost, photoUrl } from "@/lib/api";
 import { PendingPlanBanner } from "@/components/PendingPlanBanner";
-import { billingRow, freePlanFeatures, proPlanFeatures, type PendingPlanChange } from "@/lib/subscriptionPlan";
+import { freePlanFeatures, proPlanFeatures, type PendingPlanChange } from "@/lib/subscriptionPlan";
+import { currentPlanState, memberPriceLabel, type PlanSource } from "@/lib/subscriptionSource";
+import { useMemberOffering } from "@/hooks/useMemberOffering";
 import * as Haptics from "expo-haptics";
 import * as Linking from "expo-linking";
 import { useAuth } from "@/context/AuthContext";
@@ -89,24 +91,30 @@ export default function ProfileScreen() {
     currentPeriodEnd?: string | null;
     pendingPlanChange?: PendingPlanChange | null;
     rentalFeeNote?: string;
+    /** Where the plan is paid for (web, App Store, Google Play) and, for a store plan, its renewal facts. */
+    source?: PlanSource;
+    storeExpiresAt?: string | null;
+    storeWillRenew?: boolean | null;
   }
   const { data: subStatus } = useQuery<SubStatus>({
     queryKey: ["/api/subscription/status"],
     queryFn: () => apiGet<SubStatus>("/api/subscription/status"),
     enabled: !!user,
   });
-  const subTier = (subStatus?.subscriptionTier ?? "free") as "free" | "member" | "pro";
-  const hasActivePaidSub = subTier !== "free" && subStatus?.stripeSubscriptionStatus === "active";
+  // The same reading of the plan as the Subscription screen (lib/subscriptionSource.ts): a plan bought in the App Store or Google Play is
+  // Active with "Renews on <date>", not judged by Stripe's status.
+  const { tier: subTier, hasActivePaidSub, billing: subBilling } = currentPlanState(subStatus);
+  const { offering: memberOffering } = useMemberOffering();
+  const memberPrice = memberPriceLabel(Platform.OS, memberOffering);
   const hasOpenedStripe = React.useRef(false);
 
   const SUB_PLAN: Record<"free" | "member" | "pro", { name: string; price: string; icon: string; iconBg: string; iconColor: string; borderColor: string; features: string[]; limitations: string[] }> = {
     free:   { name: "Free",   price: "$0",       icon: "zap",   iconBg: "#f1f5f9", iconColor: "#64748b", borderColor: "#2dd4bf", features: freePlanFeatures(subStatus?.rentalFeeNote), limitations: [] },
-    member: { name: "Member", price: "$4.99/mo", icon: "star",  iconBg: "#f0fdfa", iconColor: "#0d9488", borderColor: "#2dd4bf", features: ["Unlimited borrows"], limitations: [] },
+    member: { name: "Member", price: memberPrice ? `${memberPrice}/mo` : "", icon: "star",  iconBg: "#f0fdfa", iconColor: "#0d9488", borderColor: "#2dd4bf", features: ["Unlimited borrows"], limitations: [] },
     pro:    { name: "Pro",    price: "$9.99/mo", icon: "award", iconBg: "#fffbeb", iconColor: "#f59e0b", borderColor: "#fbbf24", features: proPlanFeatures(), limitations: [] },
   };
   const subPlan = SUB_PLAN[subTier];
 
-  const subBilling = billingRow({ hasActivePaidSub, currentPeriodEnd: subStatus?.currentPeriodEnd, monthlyBorrowResetAt: subStatus?.monthlyBorrowResetAt });
   const subBorrowUsed = subStatus?.monthlyBorrowCount ?? 0;
   const subBorrowPct = Math.min((subBorrowUsed / 3) * 100, 100);
 
@@ -424,7 +432,7 @@ export default function ProfileScreen() {
                   <Text style={[styles.subActivePillText, { color: "#64748b" }]}>Free</Text>
                 </View>
               )}
-              <Text style={[styles.subPrice, { color: colors.foreground }]}>{subPlan.price}</Text>
+              {!!subPlan.price && <Text style={[styles.subPrice, { color: colors.foreground }]}>{subPlan.price}</Text>}
             </View>
           </View>
 
@@ -483,7 +491,7 @@ export default function ProfileScreen() {
                 onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); router.push("/subscription" as any); }}
               >
                 <Feather name="star" size={15} color="#fff" />
-                <Text style={styles.subUpgradeBtnText}>Upgrade to Member — $4.99/mo</Text>
+                <Text style={styles.subUpgradeBtnText}>{memberPrice ? `Upgrade to Member — ${memberPrice}/mo` : "Upgrade to Member"}</Text>
               </Pressable>
             )}
             <Pressable

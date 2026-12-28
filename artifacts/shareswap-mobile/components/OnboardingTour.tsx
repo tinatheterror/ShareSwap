@@ -4,10 +4,12 @@ import { isLiquidGlassAvailable } from "expo-glass-effect";
 import { useRouter } from "expo-router";
 import React, { useEffect, useSyncExternalStore } from "react";
 import { BackHandler, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import Svg, { Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOnboarding } from "@/context/OnboardingContext";
 import { useColors } from "@/hooks/useColors";
 import { getAnchor, padRect, subscribeAnchors } from "@/lib/tourAnchors";
+import { RING_RADIUS, dimPathWithHole } from "@/lib/tourDim";
 import { tabBarRect, tabIndexFor, tabRouteFor, tabSpotlightRect, type BarKind } from "@/lib/tabSpotlight";
 
 const STEPS = stepsFor("mobile");
@@ -145,10 +147,10 @@ export function OnboardingTour() {
       <View style={styles.fill} testID="tour-overlay">
         {ring ? (
           <>
-            <View style={[styles.dim, { top: 0, left: 0, right: 0, height: ring.y }]} />
-            <View style={[styles.dim, { top: ring.y + ring.height, left: 0, right: 0, bottom: 0 }]} />
-            <View style={[styles.dim, { top: ring.y, left: 0, width: ring.x, height: ring.height }]} />
-            <View style={[styles.dim, { top: ring.y, left: ring.x + ring.width, right: 0, height: ring.height }]} />
+            {/* One dimming layer with a rounded opening of the ring's own radius: no square corners behind the border. */}
+            <Svg width={width} height={height} style={StyleSheet.absoluteFill} testID="tour-dim">
+              <Path d={dimPathWithHole(width, height, ring)} fill={DIM} fillRule="evenodd" />
+            </Svg>
             <View
               testID="tour-ring"
               pointerEvents="none"
@@ -171,7 +173,7 @@ const styles = StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFillObject, zIndex: 9999, elevation: 9999 },
   fill: { flex: 1 },
   dim: { position: "absolute", backgroundColor: DIM },
-  ring: { position: "absolute", borderWidth: 3, borderRadius: 16 },
+  ring: { position: "absolute", borderWidth: 3, borderRadius: RING_RADIUS },
   cardAnchor: { position: "absolute", left: 0, right: 0, paddingHorizontal: 16 },
   centered: { top: 0, bottom: 0, justifyContent: "center" },
   card: { borderRadius: 18, borderWidth: 2, padding: 18, gap: 8 },

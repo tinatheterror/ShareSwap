@@ -10,6 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useColors } from "@/hooks/useColors";
 import { useAuth } from "@/context/AuthContext";
 import { apiGet } from "@/lib/api";
+import { tabSelectedColor } from "@/lib/tabTint";
 
 function useInboxUnread() {
   const { user } = useAuth();
@@ -25,9 +26,11 @@ function useInboxUnread() {
 function NativeTabLayout() {
   const totalUnread = useInboxUnread();
   const badgeText = totalUnread > 0 ? String(totalUnread > 99 ? "99+" : totalUnread) : undefined;
+  // The selected tab's icon and label: our green, in a shade that reads on the bar (the system's blue is the default).
+  const selected = tabSelectedColor(useColorScheme());
 
   return (
-    <NativeTabs>
+    <NativeTabs tintColor={selected}>
       <NativeTabs.Trigger name="index">
         <Icon sf={{ default: "house", selected: "house.fill" }} />
         <Label>Home</Label>
@@ -64,7 +67,7 @@ function ClassicTabLayout() {
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: colors.primary,
+        tabBarActiveTintColor: tabSelectedColor(colorScheme),
         tabBarInactiveTintColor: colors.mutedForeground,
         headerShown: false,
         tabBarStyle: {

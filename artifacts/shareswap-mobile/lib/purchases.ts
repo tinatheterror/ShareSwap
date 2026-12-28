@@ -70,6 +70,8 @@ export async function signOutPurchases(): Promise<void> {
 export interface MemberOffering {
   /** The store's own price text for the monthly plan, in the member's storefront currency, e.g. "$4.99". */
   priceString: string;
+  /** The ISO currency code of that price (e.g. "CAD", "USD"), so a bare "$" is never ambiguous. */
+  currencyCode: string | null;
 }
 
 async function memberPackage() {
@@ -83,7 +85,7 @@ async function memberPackage() {
 /** The price to show on the button. Null when the store has not got the product (not set up yet, or no network). */
 export async function getMemberOffering(): Promise<MemberOffering | null> {
   const pkg = await memberPackage();
-  return pkg ? { priceString: pkg.product.priceString } : null;
+  return pkg ? { priceString: pkg.product.priceString, currencyCode: pkg.product.currencyCode || null } : null;
 }
 
 /** Opens the store's purchase sheet. Cancelling and a pending approval are outcomes, not errors. */

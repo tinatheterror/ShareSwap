@@ -1,7 +1,7 @@
 import { pathToFileURL } from "node:url";
 import type { ScheduledJobRunners } from "../routes/routes";
 import { heartbeatAfterRun } from "../heartbeat";
-import { REQUEST_EXPIRY_JOB, resolveJobSwitch, type SwitchDecision } from "../job-switches";
+import { ACCOUNT_DELETION_JOB, REQUEST_EXPIRY_JOB, resolveAccountDeletionEnvMode, resolveJobSwitch, type SwitchDecision } from "../job-switches";
 import {
   EXPIRY_SWEEP_MAX_CUTOFF_AGE_MS,
   buildExpirySweepOptions,
@@ -37,12 +37,13 @@ export type { JobMode };
 //   SCHEDULED_JOBS_EXPIRY_MODE         off | dry-run (default) | live
 //   SCHEDULED_JOBS_EXPIRY_REMINDERS    off (default) | on     all expiry reminders: borrows/rentals 4h, swaps/gifts 72h and 24h
 //   SCHEDULED_JOBS_HANDOFF_MODE        off | dry-run (default) | live
+//   ACCOUNT_DELETION_FINALIZE_MODE     off (default) | dry-run | live   deletes accounts whose 14-day grace period is over (every 15 min)
 //   HEARTBEAT_URL                      optional: requested once at the end of every real run that finished
 //                                      without a failed step (heartbeat.ts), for an external dead-man's-switch monitor
 // Anything unrecognised is a dry run, never a live one.
 //
 // Every step also honours a kill switch in the database: a job_switches row named after the step
-// (return-recovery, request-expiry, handoff-deadlines, overdue-reminders, rate-limit-cleanup; mode
+// (return-recovery, request-expiry, handoff-deadlines, overdue-reminders, rate-limit-cleanup, account-deletion-finalize; mode
 // live | dry-run | off) overrides the environment mode in either direction; no row means the
 // environment decides; a table that cannot be read skips the step for that run (nothing is run,
 // nothing is enabled). Steps with no dry-run (all but the two sweeps) skip on dry-run. A skipped step
@@ -57,6 +58,8 @@ export const RUN_TIMEOUT_MS = 5 * 60_000;
 export const DUE_TOLERANCE_MS = 30_000;
 export const OVERDUE_REMINDER_EVERY_MS = 6 * 3_600_000;
 export const RATE_LIMIT_CLEANUP_EVERY_MS = 10 * 60_000;
+/** Accounts whose 14 days are over are deleted within about this long. */
+export const ACCOUNT_DELETION_EVERY_MS = 15 * 60_000;
 const MAX_REPORTED_LINES = 500;
 
 // ── Secrets ─────────────────────────────────────────────────────────────────────
@@ -428,6 +431,28 @@ export function buildSteps(
       return { summary: `removed=${await deleteExpiredRateLimitRows()}` };
     },
   });
+
+  // Deleting an account is never the default: the mode is off unless ACCOUNT_DELETION_FINALIZE_MODE or a job_switches row says
+  // otherwise. The API server's own hourly timer does the same work; both take a per-account lock, so an account is never
+  // deleted twice. Unlike the timer, this runs even while the API server is asleep.
+  const accountDeletionMode = resolveAccountDeletionEnvMode(env.ACCOUNT_DELETION_FINALIZE_MODE);
+  if (accountDeletionMode !== "off" || resolveSwitch) {
+    steps.push({
+      name: ACCOUNT_DELETION_JOB,
+      everyMs: ACCOUNT_DELETION_EVERY_MS,
+      async run({ log }) {
+        const g = await gate(ACCOUNT_DELETION_JOB, accountDeletionMode, true, log);
+        if (!g.run) return g.result;
+        const r = await jobs.runAccountDeletionSweep(g.mode);
+        if (r.failed > 0) log(`[${ACCOUNT_DELETION_JOB}] ${r.failed} account(s) could not be deleted; see the error lines above, the next run tries again`);
+        return {
+          summary:
+            `mode=${g.mode} due=${r.due} deleted=${r.deleted} wouldDelete=${r.wouldDelete} blocked=${r.blocked} busy=${r.busy} ` +
+            `failed=${r.failed} connectRetried=${r.connectTried} connectResolved=${r.connectResolved}`,
+        };
+      },
+    });
+  }
 
   return steps;
 }

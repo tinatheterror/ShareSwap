@@ -13,7 +13,7 @@ import { hashBannedEmail, isBannedEmail } from "./banned-email.js";
 import { reservedBalance, spendableBalance } from "../sharecoin-funds.js";
 import { createStripeCleanup, type StripeCleanupClient } from "./stripe-cleanup.js";
 import {
-  DeletionError, cancelDeletion, finalizeDeletion, finalizeDueDeletions, requestDeletion, retryConnectFailures, scheduledFor,
+  DELETION_LOCK_NAMESPACE, DeletionError, cancelDeletion, finalizeDeletion, finalizeDueDeletions, requestDeletion, retryConnectFailures, scheduledFor,
   type DeletionDeps, type StripeCleanupTarget,
 } from "./service.js";
 
@@ -442,6 +442,35 @@ test("the finalize job leaves recent requests alone, only counts in a dry run, a
   assert.equal((await userRow(due.id)).accountStatus, "deleted");
   assert.equal((await userRow(fresh.id)).accountStatus, "pending_deletion", "inside the grace period");
   assert.equal((await userRow(blockedUser.id)).accountStatus, "pending_deletion", "a blocked account waits");
+});
+
+test("only one process at a time deletes an account: a second one backs off and nothing is done twice", async () => {
+  const user = await makeUser("race");
+  await pending(user.id);
+
+  // Another process (the API server's timer, or the scheduled script) is in the middle of this account.
+  const other = await pool.connect();
+  try {
+    await other.query("SELECT pg_advisory_lock($1::integer, $2::integer)", [DELETION_LOCK_NAMESPACE, user.id]);
+    const before = stripeCalls.filter((c) => c.userId === user.id).length;
+    await assert.rejects(finalizeDeletion(user.id, deps()), (e: unknown) => e instanceof DeletionError && e.code === "in_progress");
+    const sweep = await finalizeDueDeletions({ ...deps(), limit: 500, only: [user.id] });
+    assert.deepEqual([sweep.due, sweep.busy, sweep.deleted, sweep.failed], [1, 1, 0, 0], "the sweep counts it as busy, not failed");
+    assert.equal((await userRow(user.id)).accountStatus, "pending_deletion", "nothing changed");
+    assert.equal(stripeCalls.filter((c) => c.userId === user.id).length, before, "Stripe was not touched");
+  } finally {
+    await other.query("SELECT pg_advisory_unlock($1::integer, $2::integer)", [DELETION_LOCK_NAMESPACE, user.id]);
+    other.release();
+  }
+
+  // Two at the same moment: the account is deleted once, and the Stripe cleanup and the completion email happen once.
+  const emailsBefore = sent.deleted.length;
+  const results = await Promise.allSettled([finalizeDeletion(user.id, deps()), finalizeDeletion(user.id, deps())]);
+  assert.equal((await userRow(user.id)).accountStatus, "deleted");
+  assert.ok(results.some((r) => r.status === "fulfilled"));
+  for (const r of results) if (r.status === "rejected") assert.ok(r.reason instanceof DeletionError && r.reason.code === "in_progress");
+  assert.equal(stripeCalls.filter((c) => c.userId === user.id).length, 1);
+  assert.equal(sent.deleted.length - emailsBefore, 1, "one completion email");
 });
 
 test("a deleted account cannot sign in by password or Google, and its session ends", async () => {

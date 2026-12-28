@@ -3,7 +3,7 @@ import { notPassedOnItemSql } from "../passed-on-items";
 import { deletePrivateFile } from "../storage";
 import path from "node:path";
 import { and, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
-import { appleLinks, bannedAppleHashes, bannedEmailHashes, connectCleanupFailures, db, items, notifications, requestLifecycleEvents, users } from "@workspace/db";
+import { appleLinks, bannedAppleHashes, bannedEmailHashes, connectCleanupFailures, db, items, notifications, pool, requestLifecycleEvents, users } from "@workspace/db";
 import { sendAccountDeletedEmail, sendAccountDeletionRequestedEmail } from "../mail";
 import { publicName } from "../public-identity";
 import { anonymizeUser } from "./anonymize";
@@ -170,8 +170,52 @@ export async function cancelDeletion(userId: number): Promise<DeletionState> {
 
 export type FinalizeResult = { deleted: true; alreadyDeleted: boolean; requestsCancelled: number };
 
-/** Deletes the account now. Safe to call again: a deleted account answers `alreadyDeleted` and nothing else happens. */
+/** Namespace of the per-account advisory lock (the second key is the user id). Distinct from the other advisory locks in the server. */
+export const DELETION_LOCK_NAMESPACE = 1380012401;
+
+/**
+ * Takes the lock that lets one process at a time delete a given account, or returns null when another holds it. The lock lives on a
+ * dedicated connection and is released explicitly; Postgres also drops it if that process dies, so a crashed run never blocks the next.
+ */
+async function tryDeletionLock(userId: number): Promise<(() => Promise<void>) | null> {
+  const client = await pool.connect();
+  try {
+    const { rows } = await client.query("SELECT pg_try_advisory_lock($1::integer, $2::integer) AS locked", [DELETION_LOCK_NAMESPACE, userId]);
+    if (!rows[0]?.locked) {
+      client.release();
+      return null;
+    }
+  } catch (error) {
+    client.release(error as Error);
+    throw error;
+  }
+  return async () => {
+    try {
+      await client.query("SELECT pg_advisory_unlock($1::integer, $2::integer)", [DELETION_LOCK_NAMESPACE, userId]);
+      client.release();
+    } catch (error) {
+      console.error(`[account-deletion] advisory lock release failed for user ${userId}:`, error);
+      client.release(error as Error);
+    }
+  };
+}
+
+/**
+ * Deletes the account now. Safe to call again: a deleted account answers `alreadyDeleted` and nothing else happens.
+ * Only one process at a time works on an account (the API server's timer, the scheduled script and "Delete now" can all
+ * reach the same one): the second gets `in_progress` and nothing is done twice.
+ */
 export async function finalizeDeletion(userId: number, deps: DeletionDeps = {}): Promise<FinalizeResult> {
+  const release = await tryDeletionLock(userId);
+  if (!release) throw new DeletionError("in_progress", "This account is already being deleted. Try again in a minute.", 409);
+  try {
+    return await finalizeDeletionLocked(userId, deps);
+  } finally {
+    await release();
+  }
+}
+
+async function finalizeDeletionLocked(userId: number, deps: DeletionDeps): Promise<FinalizeResult> {
   const user = await loadUser(userId);
   if (user.accountStatus === "deleted") return { deleted: true, alreadyDeleted: true, requestsCancelled: 0 };
   const banned = user.accountStatus === "banned" || !!user.bannedAt;
@@ -354,7 +398,7 @@ export async function retryConnectFailures(deps: Pick<DeletionDeps, "deleteConne
   return result;
 }
 
-export type DueSweepResult = { due: number; deleted: number; blocked: number; failed: number; wouldDelete: number; connectTried: number; connectResolved: number };
+export type DueSweepResult = { due: number; deleted: number; blocked: number; /** Another process was already deleting the account. */ busy: number; failed: number; wouldDelete: number; connectTried: number; connectResolved: number };
 
 /** Accounts whose grace period is over. A banned account that asked to be deleted is deleted too. */
 export async function finalizeDueDeletions(deps: DeletionDeps & { dryRun?: boolean; limit?: number; /** Only these accounts (tests, a manual run). */ only?: number[] } = {}): Promise<DueSweepResult> {
@@ -383,7 +427,7 @@ export async function finalizeDueDeletions(deps: DeletionDeps & { dryRun?: boole
     .where(and(isNotNull(users.deletionRequestedAt), lte(users.deletionRequestedAt, cutoff), inArray(users.accountStatus, ["pending_deletion", "banned"]), ...(deps.only ? [inArray(users.id, deps.only.length ? deps.only : [0])] : [])))
     .orderBy(users.deletionRequestedAt)
     .limit(deps.limit ?? 25);
-  const result: DueSweepResult = { due: due.length, deleted: 0, blocked: 0, failed: 0, wouldDelete: 0, connectTried, connectResolved };
+  const result: DueSweepResult = { due: due.length, deleted: 0, blocked: 0, busy: 0, failed: 0, wouldDelete: 0, connectTried, connectResolved };
   for (const { id } of due) {
     try {
       if (deps.dryRun) {
@@ -396,6 +440,7 @@ export async function finalizeDueDeletions(deps: DeletionDeps & { dryRun?: boole
       result.deleted++;
     } catch (error) {
       if (error instanceof DeletionError && error.code === "blocked") result.blocked++;
+      else if (error instanceof DeletionError && error.code === "in_progress") result.busy++;
       else {
         result.failed++;
         console.error(`[account-deletion] could not delete user ${id}:`, error instanceof Error ? error.message : error);

@@ -94,6 +94,7 @@ import {
   requestDeletion,
   scheduledFor as deletionScheduledFor,
   type DeletionDeps,
+  type DueSweepResult,
 } from "../account-deletion/service";
 import { createConnectDeleter, createStripeCleanup, type StripeCleanupClient } from "../account-deletion/stripe-cleanup";
 import { createAppleCleanup } from "../account-deletion/apple-cleanup";
@@ -1970,6 +1971,8 @@ export interface ScheduledJobRunners {
     scope?: { onlyRequestIds?: number[] },
   ): Promise<HandoffDeadlineResult>;
   runExpirySweep(options: RequestExpirySweepOptions): Promise<RequestExpirySweepResult>;
+  /** Deletes the accounts whose 14-day grace period is over (dry-run only counts them). Shares its per-account lock with the server's timer. */
+  runAccountDeletionSweep(mode: "dry-run" | "live"): Promise<DueSweepResult>;
 }
 
 export function registerRoutes(
@@ -11698,6 +11701,7 @@ Respond with ONLY the category name, nothing else.`
     runHandoffSweep: (mode, log, scope) =>
       runHandoffDeadlineSweep(mode, log, { requestTypes: HANDOFF_SWEEP_REQUEST_TYPES, ...(scope?.onlyRequestIds ? { onlyRequestIds: scope.onlyRequestIds } : {}) }),
     runExpirySweep: (sweepOptions) => runRequestExpirySweep(requestExpiryDeps, sweepOptions),
+    runAccountDeletionSweep: (mode) => finalizeDueDeletions({ ...deletionDeps(), dryRun: mode !== "live" }),
   });
   if (
     options.startBackgroundJobs !== false &&
@@ -11869,7 +11873,7 @@ Respond with ONLY the category name, nothing else.`
         supportsDryRun: true,
         run: async (mode) => {
           const result = await finalizeDueDeletions({ ...deletionDeps(), dryRun: mode !== "live" });
-          return `mode=${mode} due=${result.due} deleted=${result.deleted} wouldDelete=${result.wouldDelete} blocked=${result.blocked} failed=${result.failed} connectRetried=${result.connectTried} connectResolved=${result.connectResolved}`;
+          return `mode=${mode} due=${result.due} deleted=${result.deleted} wouldDelete=${result.wouldDelete} blocked=${result.blocked} busy=${result.busy} failed=${result.failed} connectRetried=${result.connectTried} connectResolved=${result.connectResolved}`;
         },
       });
       void runAccountDeletionSweep();

@@ -1,3 +1,9 @@
-<svg width="180" height="180" viewBox="0 0 180 180" fill="none" xmlns="http://www.w3.org/2000/svg">
-<rect width="180" height="180" rx="36" fill="#FF3C00"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<rect width="1024" height="1024" rx="224" ry="224" fill="#0CB992"/>
+<g transform="translate(512 512) scale(1.3552941176470588) translate(-505 -516)" fill="none" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round">
+<g id="half">
+<path stroke-width="79" d="M738.5 397 V374.5 A90 90 0 0 0 648.5 284.5 H362.5 A90 90 0 0 0 272.5 374.5 V507 C272.5 540 310 540 330 515 C355 485 385 478 470 478"/>
+<path stroke-width="62" d="M433 417 L484 477 L428 535"/>
+</g>
+<use href="#half" transform="rotate(180 505 516)"/>
+</g></svg>

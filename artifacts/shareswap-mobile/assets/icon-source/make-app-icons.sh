@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Regenerates the shipped app icon files from symbol.svg (all rasterised from the vector).
-# Brand teal for icon/splash background: #0AA383. Run from anywhere.
+# Icon/splash/adaptive-icon background: #0CB992, a teal between the old icon colour (#0AA383) and the in-app brand mint (#0DCEA1).
+# The brand colour inside the app stays #0DCEA1 (constants/colors.ts). Run from anywhere.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/build-icons.sh"
 out="$here/../images"
-TEAL="#0AA383"
+TEAL="#0CB992"
 # iOS / store icon: 1024, opaque (no alpha), square corners, symbol 67% wide
 render "$TEAL" "#FFFFFF" 0.67 1024 "$out/icon.png"
 # Android adaptive foreground: transparent 1024 canvas. The safe zone is a circle 66% of the

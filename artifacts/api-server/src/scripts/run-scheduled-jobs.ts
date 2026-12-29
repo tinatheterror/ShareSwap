@@ -1,6 +1,7 @@
 import { pathToFileURL } from "node:url";
 import type { ScheduledJobRunners } from "../routes/routes";
 import { heartbeatAfterRun } from "../heartbeat";
+import { JOB_ALERTS_JOB, runJobAlertMonitor, type MonitorDeps } from "../job-alerts";
 import { ACCOUNT_DELETION_JOB, REQUEST_EXPIRY_JOB, resolveAccountDeletionEnvMode, resolveJobSwitch, type SwitchDecision } from "../job-switches";
 import {
   EXPIRY_SWEEP_MAX_CUTOFF_AGE_MS,
@@ -43,7 +44,7 @@ export type { JobMode };
 // Anything unrecognised is a dry run, never a live one.
 //
 // Every step also honours a kill switch in the database: a job_switches row named after the step
-// (return-recovery, request-expiry, handoff-deadlines, overdue-reminders, rate-limit-cleanup, account-deletion-finalize; mode
+// (return-recovery, request-expiry, handoff-deadlines, overdue-reminders, rate-limit-cleanup, account-deletion-finalize, earnings-release, job-alerts; mode
 // live | dry-run | off) overrides the environment mode in either direction; no row means the
 // environment decides; a table that cannot be read skips the step for that run (nothing is run,
 // nothing is enabled). Steps with no dry-run (all but the two sweeps) skip on dry-run. A skipped step
@@ -301,8 +302,11 @@ export function buildSteps(
   {
     reportOnly = false,
     resolveSwitch,
+    jobAlerts,
   }: {
     reportOnly?: boolean;
+    /** The job alert monitor's lookups and mail sender. Without them the monitor is not a step (tests, and runs that only report). */
+    jobAlerts?: Pick<MonitorDeps, "query" | "checks" | "send">;
     /**
      * Reads a job's kill switch from job_switches (plain job name), given the mode the environment asks
      * for. A row wins over the environment; no row means the environment; an unreadable table skips the
@@ -411,6 +415,19 @@ export function buildSteps(
     });
   }
 
+  // Releases the rental earnings that are due (and completes the borrows and rentals whose claims were all decided). Also run by the
+  // API server's timer, which records itself as timer:earnings-release; each payout is claimed, so the two cannot pay twice.
+  steps.push({
+    name: "earnings-release",
+    everyMs: 0,
+    async run({ log }) {
+      const g = await gate("earnings-release", "live", false, log);
+      if (!g.run) return g.result;
+      const r = await jobs.runEarningsRelease();
+      return { summary: `found=${r.found} released=${r.released}` };
+    },
+  });
+
   steps.push({
     name: "overdue-reminders",
     everyMs: OVERDUE_REMINDER_EVERY_MS,
@@ -449,6 +466,25 @@ export function buildSteps(
           summary:
             `mode=${g.mode} due=${r.due} deleted=${r.deleted} wouldDelete=${r.wouldDelete} blocked=${r.blocked} busy=${r.busy} ` +
             `failed=${r.failed} connectRetried=${r.connectTried} connectResolved=${r.connectResolved}`,
+        };
+      },
+    });
+  }
+
+  // Last, so every other step's run is already on record when it looks. Emails support when a money, deadline or deletion job fails
+  // 3 times in a row, stops succeeding, or keeps failing on one request or account (job-alerts.ts). A dry-run switch logs and sends nothing.
+  if (jobAlerts) {
+    steps.push({
+      name: JOB_ALERTS_JOB,
+      everyMs: 0,
+      async run({ now, state, log }) {
+        const g = await gate(JOB_ALERTS_JOB, "live", true, log);
+        if (!g.run) return g.result;
+        const r = await runJobAlertMonitor({ ...jobAlerts, now, env, state, log, dryRun: g.mode !== "live", resolveSwitch: resolveSwitch ? async (name, envMode) => resolveSwitch(name, envMode) : undefined });
+        return {
+          summary: `mode=${g.mode} open=${Object.keys(r.state.open).length} active=${r.active} started=${r.opened.length} fixed=${r.fixed.length} emailsSent=${r.emailsSent} emailsFailed=${r.emailsFailed}`,
+          // A dry run leaves the saved state alone, so a later live run still reports what it found.
+          state: g.mode === "live" ? (r.state as unknown as Record<string, unknown>) : undefined,
         };
       },
     });
@@ -624,11 +660,13 @@ export async function main(
   }, RUN_TIMEOUT_MS);
 
   try {
-    const [{ pool }, { ensureScheduledJobRunsTable, ensureJobSwitchesTable, ensureCancellationRecord, ensurePaymentCurrencyColumn }, { registerRoutes }, { default: express }] = await Promise.all([
+    // Imported here, after the secrets check: these load the database module, which throws without DATABASE_URL.
+    const [{ pool }, { ensureScheduledJobRunsTable, ensureJobSwitchesTable, ensureCancellationRecord, ensurePaymentCurrencyColumn }, { registerRoutes }, { default: express }, { jobAlertDeps }] = await Promise.all([
       import("@workspace/db"),
       import("../startup-migrations"),
       import("../routes/routes"),
       import("express"),
+      import("../job-alert-checks"),
     ]);
 
     if (!reportOnly) {
@@ -655,6 +693,7 @@ export async function main(
         reportOnly,
         resolveSwitch: (name, envMode) =>
           resolveJobSwitch(name, envMode, (text, params) => pool.query(text, params as unknown[])),
+        jobAlerts: jobAlertDeps(jobs, (text, params) => pool.query(text, params as unknown[]), env),
       },
     );
     const store = reportOnly ? createMemoryJobStore() : createPgJobStore(pool as unknown as PgPoolLike);

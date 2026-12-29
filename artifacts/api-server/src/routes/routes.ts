@@ -1973,6 +1973,8 @@ export interface ScheduledJobRunners {
   runExpirySweep(options: RequestExpirySweepOptions): Promise<RequestExpirySweepResult>;
   /** Deletes the accounts whose 14-day grace period is over (dry-run only counts them). Shares its per-account lock with the server's timer. */
   runAccountDeletionSweep(mode: "dry-run" | "live"): Promise<DueSweepResult>;
+  /** Completes borrows and rentals whose claims are all decided, then releases the rental earnings that are due. Throws when it fails. */
+  runEarningsRelease(): Promise<{ found: number; released: number }>;
 }
 
 export function registerRoutes(
@@ -11687,6 +11689,13 @@ Respond with ONLY the category name, nothing else.`
       return checks.map((c) => `${c.job}=${c.health}${c.alerted ? "(alerted)" : ""}`).join(" ");
     },
   });
+  // Borrows and rentals whose claims were all decided are completed first, so the release below sees them (and any it could not pay at once).
+  // The release itself is claimed per payout (conditional UPDATE, Stripe idempotency key), so the server's timer and the scheduled script
+  // can both run it. Failures are thrown, not swallowed, so the job's run record shows them (the job alerts watch it).
+  const earningsReleasePass = async () => {
+    await completeRequestsWithResolvedClaims({ stripe: stripe as any });
+    return releaseStrandedRentalPayouts({ stripe: stripe as any });
+  };
   options.onScheduledJobs?.({
     runReturnRecovery: async () => {
       const { checked, completed, pending } = await recoverPendingApprovedReturns({
@@ -11702,6 +11711,7 @@ Respond with ONLY the category name, nothing else.`
       runHandoffDeadlineSweep(mode, log, { requestTypes: HANDOFF_SWEEP_REQUEST_TYPES, ...(scope?.onlyRequestIds ? { onlyRequestIds: scope.onlyRequestIds } : {}) }),
     runExpirySweep: (sweepOptions) => runRequestExpirySweep(requestExpiryDeps, sweepOptions),
     runAccountDeletionSweep: (mode) => finalizeDueDeletions({ ...deletionDeps(), dryRun: mode !== "live" }),
+    runEarningsRelease: () => earningsReleasePass(),
   });
   if (
     options.startBackgroundJobs !== false &&
@@ -11770,10 +11780,16 @@ Respond with ONLY the category name, nothing else.`
       backgroundJobs.setInterval(() => void runExtensionExpiry(), EXTENSION_EXPIRY_INTERVAL_MS);
 
       // Borrows and rentals whose claims were all decided are completed first, so the release below sees them (and any it could not pay at once).
-      const runEarningsRelease = async () => {
-        await completeRequestsWithResolvedClaims({ stripe: stripe as any });
-        await runRentalEarningsRelease(undefined, undefined, stripe as any);
-      };
+      const runEarningsRelease = guardedJob({
+        name: "earnings-release",
+        envMode: "live",
+        supportsDryRun: false,
+        run: async () => {
+          const result = await earningsReleasePass();
+          if (result.found > 0) console.log(`[earnings-release] found=${result.found} released=${result.released}`);
+          return `found=${result.found} released=${result.released}`;
+        },
+      });
       void runEarningsRelease();
       backgroundJobs.setInterval(() => void runEarningsRelease(), EARNINGS_RELEASE_INTERVAL_MS);
 

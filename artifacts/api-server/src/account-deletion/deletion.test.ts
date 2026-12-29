@@ -13,7 +13,7 @@ import { hashBannedEmail, isBannedEmail } from "./banned-email.js";
 import { reservedBalance, spendableBalance } from "../sharecoin-funds.js";
 import { createStripeCleanup, type StripeCleanupClient } from "./stripe-cleanup.js";
 import {
-  DELETION_LOCK_NAMESPACE, DeletionError, cancelDeletion, finalizeDeletion, finalizeDueDeletions, requestDeletion, retryConnectFailures, scheduledFor,
+  DELETION_LOCK_NAMESPACE, DeletionError, cancelDeletion, finalizeDeletion, findStalledDeletions, finalizeDueDeletions, requestDeletion, retryConnectFailures, scheduledFor,
   type DeletionDeps, type StripeCleanupTarget,
 } from "./service.js";
 
@@ -471,6 +471,21 @@ test("only one process at a time deletes an account: a second one backs off and 
   for (const r of results) if (r.status === "rejected") assert.ok(r.reason instanceof DeletionError && r.reason.code === "in_progress");
   assert.equal(stripeCalls.filter((c) => c.userId === user.id).length, 1);
   assert.equal(sent.deleted.length - emailsBefore, 1, "one completion email");
+});
+
+test("the stalled-deletion lookup lists accounts past their 14 days that nothing blocks, and no others", async () => {
+  const due = await makeUser("stall-due");
+  const fresh = await makeUser("stall-fresh");
+  const blocked = await makeUser("stall-blocked", { pendingRentalBalance: "4.00" });
+  await pending(due.id);
+  await pending(blocked.id);
+  await db.update(users).set({ accountStatus: "pending_deletion", deletionRequestedAt: new Date(Date.now() - 2 * 86_400_000) }).where(eq(users.id, fresh.id));
+
+  const stalled = await findStalledDeletions(new Date(), 1000);
+  const mine = stalled.filter((s) => [due.id, fresh.id, blocked.id].includes(s.userId));
+  assert.deepEqual(mine.map((s) => s.userId), [due.id], "only the unblocked account that is past its date");
+  const requestedAt = (await userRow(due.id)).deletionRequestedAt!;
+  assert.equal(mine[0].dueAt.getTime(), scheduledFor(new Date(requestedAt)).getTime());
 });
 
 test("a deleted account cannot sign in by password or Google, and its session ends", async () => {

@@ -253,6 +253,7 @@ function fakeJobs(calls: { expiry?: any; handoffMode?: string }): ScheduledJobRu
     runReturnRecovery: async () => ({ checked: 0, completed: 0, pending: 0 }),
     runOverdueReminders: async () => ({ remindersCreated: 0 }),
     runAccountDeletionSweep: async () => ({ due: 0, deleted: 0, blocked: 0, busy: 0, failed: 0, wouldDelete: 0, connectTried: 0, connectResolved: 0 }),
+    runEarningsRelease: async () => ({ found: 0, released: 0 }),
     runHandoffSweep: async (mode: "dry-run" | "live", log: (l: string) => void) => {
       calls.handoffMode = mode;
       log("[handoff-deadlines] DRY-RUN would change request 7 (BORROW, \"Tent\") deposit_timeout");
@@ -281,6 +282,7 @@ test("by default the expiry and handoff sweeps are dry runs and every expiry rem
     "return-recovery",
     "request-expiry",
     "handoff-deadlines",
+    "earnings-release",
     "overdue-reminders",
     "rate-limit-cleanup",
   ]);
@@ -351,6 +353,7 @@ test("a dry run needs only the database and cannot reach any live runner", async
     runReturnRecovery: async () => (touched.push("recovery"), { checked: 0, completed: 0, pending: 0 }),
     runOverdueReminders: async () => (touched.push("overdue"), { remindersCreated: 0 }),
     runAccountDeletionSweep: async (mode) => (touched.push(`deletion:${mode}`), { due: 0, deleted: 0, blocked: 0, busy: 0, failed: 0, wouldDelete: 0, connectTried: 0, connectResolved: 0 }),
+    runEarningsRelease: async () => (touched.push("earnings"), { found: 0, released: 0 }),
     runHandoffSweep: async (mode) => {
       touched.push(`handoff:${mode}`);
       return { depositExpiredCount: 0, dryRun: true, candidates: [] } as any;
@@ -438,7 +441,7 @@ test("report-only runs never read the switch", async () => {
 
 // ── Every step honours its own switch row, under the plain job name ─────────────
 
-const ALL_STEPS = ["return-recovery", "request-expiry", "handoff-deadlines", "overdue-reminders", "rate-limit-cleanup", "account-deletion-finalize"];
+const ALL_STEPS = ["return-recovery", "request-expiry", "handoff-deadlines", "earnings-release", "overdue-reminders", "rate-limit-cleanup", "account-deletion-finalize"];
 
 function countingJobs() {
   const ran: string[] = [];
@@ -447,6 +450,7 @@ function countingJobs() {
     runReturnRecovery: async () => (ran.push("return-recovery"), { checked: 0, completed: 0, pending: 0 }),
     runOverdueReminders: async () => (ran.push("overdue-reminders"), { remindersCreated: 0 }),
     runAccountDeletionSweep: async (mode) => (ran.push(`account-deletion-finalize:${mode}`), { due: 0, deleted: 0, blocked: 0, busy: 0, failed: 0, wouldDelete: 0, connectTried: 0, connectResolved: 0 }),
+    runEarningsRelease: async () => (ran.push("earnings-release"), { found: 0, released: 0 }),
     runHandoffSweep: async (mode, log) => (ran.push(`handoff-deadlines:${mode}`), jobs.runHandoffSweep(mode, log)),
     runExpirySweep: async (o) => (ran.push(`request-expiry:${o.expireDryRun ? "dry-run" : "live"}`), jobs.runExpirySweep(o)),
   };
@@ -465,7 +469,7 @@ async function runAll(resolve: (name: string, envMode: string) => Promise<Switch
   return { ran, cleanups, logs, calls, report };
 }
 
-test("a disabled job's work is not called, for each of the six steps", async () => {
+test("a disabled job's work is not called, for each of the seven steps", async () => {
   for (const off of ALL_STEPS) {
     const asked: string[] = [];
     const result = await runAll(async (name, envMode) => {
@@ -485,8 +489,8 @@ test("a failed switch read skips every step and enables nothing", async () => {
   assert.deepEqual(result.ran, []);
   assert.equal(result.cleanups, 0);
   assert.equal(result.report.exitCode, 0);
-  assert.equal(result.logs.filter((l) => /SKIPPED: could not read the job switch/.test(l)).length, 6);
-  assert.deepEqual(result.report.outcomes.map((o) => o.status), ["skipped", "skipped", "skipped", "skipped", "skipped", "skipped"]);
+  assert.equal(result.logs.filter((l) => /SKIPPED: could not read the job switch/.test(l)).length, 7);
+  assert.deepEqual(result.report.outcomes.map((o) => o.status), ["skipped", "skipped", "skipped", "skipped", "skipped", "skipped", "skipped"]);
 });
 
 test("a dry-run switch skips the jobs that have no dry-run, and dry-runs the sweeps", async () => {
@@ -495,7 +499,7 @@ test("a dry-run switch skips the jobs that have no dry-run, and dry-runs the swe
   assert.equal(result.cleanups, 0);
   assert.deepEqual(
     result.calls.skippedFinish.sort(),
-    ["overdue-reminders", "rate-limit-cleanup", "return-recovery"],
+    ["earnings-release", "overdue-reminders", "rate-limit-cleanup", "return-recovery"],
   );
 });
 
@@ -540,4 +544,24 @@ test("account deletion is off by default, follows ACCOUNT_DELETION_FINALIZE_MODE
   assert.deepEqual(await run(undefined, "live"), ["account-deletion-finalize:live"], "a live row turns it on");
   assert.deepEqual(await run("live", "off"), [], "an off row beats a live env");
   assert.deepEqual(await run("live", "dry-run"), ["account-deletion-finalize:dry-run"]);
+});
+
+test("the job alert monitor is the last step, runs live by default, and is dry-run on a dry-run switch", async () => {
+  const emptyChecks = { returns: async () => [], deletions: async () => [], earnings: async () => [], handoffs: async () => [], expiries: async () => [] };
+  const jobAlerts = { query: async () => ({ rows: [] }), checks: emptyChecks, send: async () => true };
+  const build = (row?: "dry-run" | "off") =>
+    buildSteps(countingJobs().wrapped, {} as NodeJS.ProcessEnv, async () => 0, {
+      jobAlerts,
+      resolveSwitch: async (name, envMode) => (name === "job-alerts" && row ? switchDecision(row) : { ok: true, mode: envMode, maxCutoffAgeMs: null, source: "env" }),
+    });
+  const steps = build();
+  assert.equal(steps[steps.length - 1].name, "job-alerts");
+  assert.ok(!buildSteps(countingJobs().wrapped, {} as NodeJS.ProcessEnv, async () => 0).some((s) => s.name === "job-alerts"), "no lookups given: not a step");
+
+  const live = await runScheduledJobs({ steps, store: fakeStore().store, log: () => {} });
+  assert.match(live.outcomes.find((o) => o.name === "job-alerts")!.summary!, /mode=live/);
+  const dry = await runScheduledJobs({ steps: build("dry-run"), store: fakeStore().store, log: () => {} });
+  assert.match(dry.outcomes.find((o) => o.name === "job-alerts")!.summary!, /mode=dry-run/);
+  const off = await runScheduledJobs({ steps: build("off"), store: fakeStore().store, log: () => {} });
+  assert.equal(off.outcomes.find((o) => o.name === "job-alerts")!.status, "skipped");
 });

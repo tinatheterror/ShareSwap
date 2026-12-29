@@ -1295,6 +1295,26 @@ async function assertOwnedReturnFence(
   if (activeClaim) throw new Error("An active security claim is holding the deposit");
 }
 
+/**
+ * Returns whose deposit release has been pending since before `olderThan` (the job alert monitor reads this). Same selection as
+ * recoverPendingApprovedReturns, without its back-off, so it also lists a return the job keeps failing on. Ids and dates only.
+ */
+export async function findStuckReturnReleases(olderThan: Date, limit = 50): Promise<{ requestId: number; since: Date }[]> {
+  return db.select({ requestId: depositSettlementOperations.requestId, since: depositSettlementOperations.createdAt })
+    .from(depositSettlementOperations)
+    .innerJoin(itemRequests, eq(itemRequests.id, depositSettlementOperations.requestId))
+    .where(and(
+      like(depositSettlementOperations.operationKey, `${RETURN_OPERATION_PREFIX}%`),
+      inArray(depositSettlementOperations.status, ["PENDING", "PROCESSING", "INDETERMINATE"]),
+      eq(itemRequests.status, "RETURN_REQUESTED"),
+      eq(itemRequests.depositRenewalStatus, "terminal_action"),
+      eq(itemRequests.depositOperationType, RETURN_OPERATION_TYPE),
+      lte(depositSettlementOperations.createdAt, olderThan),
+    ))
+    .orderBy(asc(depositSettlementOperations.createdAt))
+    .limit(limit);
+}
+
 export async function recoverPendingApprovedReturns({
   stripeClient,
   onCompleted,

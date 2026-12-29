@@ -449,3 +449,23 @@ export async function finalizeDueDeletions(deps: DeletionDeps & { dryRun?: boole
   }
   return result;
 }
+
+/**
+ * Accounts that are past their 14 days and that nothing blocks, so the finalize job should already have deleted them (the job alert
+ * monitor reads this). A blocked account is waiting for good reason and is not listed. Ids and dates only.
+ */
+export async function findStalledDeletions(now: Date, limit = 100): Promise<{ userId: number; dueAt: Date }[]> {
+  const cutoff = new Date(now.getTime() - DELETION_GRACE_DAYS * DAY_MS);
+  const due = await db
+    .select({ id: users.id, requestedAt: users.deletionRequestedAt })
+    .from(users)
+    .where(and(isNotNull(users.deletionRequestedAt), lte(users.deletionRequestedAt, cutoff), inArray(users.accountStatus, ["pending_deletion", "banned"])))
+    .orderBy(users.deletionRequestedAt)
+    .limit(limit);
+  const stalled: { userId: number; dueAt: Date }[] = [];
+  for (const row of due) {
+    if (!row.requestedAt) continue;
+    if ((await getDeletionEligibility(row.id)).eligible) stalled.push({ userId: row.id, dueAt: scheduledFor(new Date(row.requestedAt)) });
+  }
+  return stalled;
+}

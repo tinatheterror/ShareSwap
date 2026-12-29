@@ -225,6 +225,21 @@ test("nobody is told before it opens, after it was already open at acceptance, o
   for (const id of ids) assert.equal((await notified(id)).length, 0);
 });
 
+test("nobody is told late: a request whose start date has passed gets no 'you can now pay' notice, and two runs at once send one", async () => {
+  const old = await seed({ startOffset: -1, days: 2 });
+  const fresh = await seed({ startOffset: 1, days: 2 });
+  const { sent, push } = noPush();
+  const ids = [old.id, fresh.id];
+  const runs = await Promise.all([
+    sendDepositOpenNotifications(new Date(), { onlyRequestIds: ids, push }),
+    sendDepositOpenNotifications(new Date(), { onlyRequestIds: ids, push }),
+  ]);
+  assert.equal(runs[0] + runs[1], 1, "the server's timer and the script together send it once");
+  assert.equal((await notified(old.id)).length, 0, "the old one is not told about");
+  assert.equal((await notified(fresh.id)).length, 1);
+  assert.equal(sent.length, 1);
+});
+
 // ── the owner's overdue notifications on a hold ─────────────────────────────────────────────────
 
 const ownerNotice = async (requestId: number, type: string) =>

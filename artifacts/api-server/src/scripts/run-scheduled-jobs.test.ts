@@ -254,6 +254,10 @@ function fakeJobs(calls: { expiry?: any; handoffMode?: string }): ScheduledJobRu
     runOverdueReminders: async () => ({ remindersCreated: 0 }),
     runAccountDeletionSweep: async () => ({ due: 0, deleted: 0, blocked: 0, busy: 0, failed: 0, wouldDelete: 0, connectTried: 0, connectResolved: 0 }),
     runEarningsRelease: async () => ({ found: 0, released: 0 }),
+    runDepositPaymentReminders: async () => 0,
+    runDepositOpenNotifications: async () => 0,
+    runClaimResponseReminders: async () => 0,
+    runExtensionExpiry: async () => ({ declined: 0 }),
     runHandoffSweep: async (mode: "dry-run" | "live", log: (l: string) => void) => {
       calls.handoffMode = mode;
       log("[handoff-deadlines] DRY-RUN would change request 7 (BORROW, \"Tent\") deposit_timeout");
@@ -283,6 +287,10 @@ test("by default the expiry and handoff sweeps are dry runs and every expiry rem
     "request-expiry",
     "handoff-deadlines",
     "earnings-release",
+    "deposit-payment-reminders",
+    "deposit-open-notifications",
+    "claim-response-reminders",
+    "extension-expiry",
     "overdue-reminders",
     "rate-limit-cleanup",
   ]);
@@ -354,6 +362,10 @@ test("a dry run needs only the database and cannot reach any live runner", async
     runOverdueReminders: async () => (touched.push("overdue"), { remindersCreated: 0 }),
     runAccountDeletionSweep: async (mode) => (touched.push(`deletion:${mode}`), { due: 0, deleted: 0, blocked: 0, busy: 0, failed: 0, wouldDelete: 0, connectTried: 0, connectResolved: 0 }),
     runEarningsRelease: async () => (touched.push("earnings"), { found: 0, released: 0 }),
+    runDepositPaymentReminders: async () => (touched.push("deposit-payment"), 0),
+    runDepositOpenNotifications: async () => (touched.push("deposit-open"), 0),
+    runClaimResponseReminders: async () => (touched.push("claim-response"), 0),
+    runExtensionExpiry: async () => (touched.push("extension-expiry"), { declined: 0 }),
     runHandoffSweep: async (mode) => {
       touched.push(`handoff:${mode}`);
       return { depositExpiredCount: 0, dryRun: true, candidates: [] } as any;
@@ -441,7 +453,7 @@ test("report-only runs never read the switch", async () => {
 
 // ── Every step honours its own switch row, under the plain job name ─────────────
 
-const ALL_STEPS = ["return-recovery", "request-expiry", "handoff-deadlines", "earnings-release", "overdue-reminders", "rate-limit-cleanup", "account-deletion-finalize"];
+const ALL_STEPS = ["return-recovery", "request-expiry", "handoff-deadlines", "earnings-release", "deposit-payment-reminders", "deposit-open-notifications", "claim-response-reminders", "extension-expiry", "overdue-reminders", "rate-limit-cleanup", "account-deletion-finalize"];
 
 function countingJobs() {
   const ran: string[] = [];
@@ -451,6 +463,10 @@ function countingJobs() {
     runOverdueReminders: async () => (ran.push("overdue-reminders"), { remindersCreated: 0 }),
     runAccountDeletionSweep: async (mode) => (ran.push(`account-deletion-finalize:${mode}`), { due: 0, deleted: 0, blocked: 0, busy: 0, failed: 0, wouldDelete: 0, connectTried: 0, connectResolved: 0 }),
     runEarningsRelease: async () => (ran.push("earnings-release"), { found: 0, released: 0 }),
+    runDepositPaymentReminders: async () => (ran.push("deposit-payment-reminders"), 0),
+    runDepositOpenNotifications: async () => (ran.push("deposit-open-notifications"), 0),
+    runClaimResponseReminders: async () => (ran.push("claim-response-reminders"), 0),
+    runExtensionExpiry: async () => (ran.push("extension-expiry"), { declined: 0 }),
     runHandoffSweep: async (mode, log) => (ran.push(`handoff-deadlines:${mode}`), jobs.runHandoffSweep(mode, log)),
     runExpirySweep: async (o) => (ran.push(`request-expiry:${o.expireDryRun ? "dry-run" : "live"}`), jobs.runExpirySweep(o)),
   };
@@ -469,7 +485,7 @@ async function runAll(resolve: (name: string, envMode: string) => Promise<Switch
   return { ran, cleanups, logs, calls, report };
 }
 
-test("a disabled job's work is not called, for each of the seven steps", async () => {
+test("a disabled job's work is not called, for each of the eleven steps", async () => {
   for (const off of ALL_STEPS) {
     const asked: string[] = [];
     const result = await runAll(async (name, envMode) => {
@@ -489,8 +505,8 @@ test("a failed switch read skips every step and enables nothing", async () => {
   assert.deepEqual(result.ran, []);
   assert.equal(result.cleanups, 0);
   assert.equal(result.report.exitCode, 0);
-  assert.equal(result.logs.filter((l) => /SKIPPED: could not read the job switch/.test(l)).length, 7);
-  assert.deepEqual(result.report.outcomes.map((o) => o.status), ["skipped", "skipped", "skipped", "skipped", "skipped", "skipped", "skipped"]);
+  assert.equal(result.logs.filter((l) => /SKIPPED: could not read the job switch/.test(l)).length, 11);
+  assert.deepEqual(result.report.outcomes.map((o) => o.status), Array(11).fill("skipped"));
 });
 
 test("a dry-run switch skips the jobs that have no dry-run, and dry-runs the sweeps", async () => {
@@ -499,7 +515,7 @@ test("a dry-run switch skips the jobs that have no dry-run, and dry-runs the swe
   assert.equal(result.cleanups, 0);
   assert.deepEqual(
     result.calls.skippedFinish.sort(),
-    ["earnings-release", "overdue-reminders", "rate-limit-cleanup", "return-recovery"],
+    ["claim-response-reminders", "deposit-open-notifications", "deposit-payment-reminders", "earnings-release", "extension-expiry", "overdue-reminders", "rate-limit-cleanup", "return-recovery"],
   );
 });
 

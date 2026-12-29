@@ -52,6 +52,11 @@ export function watchedJobs(env: NodeJS.ProcessEnv = process.env): WatchedJob[] 
     { job: HANDOFF_DEADLINES_JOB, label: "Handoff sweep", runNames: both(HANDOFF_DEADLINES_JOB), envMode: resolveJobMode(env.SCHEDULED_JOBS_HANDOFF_MODE), staleAfterMs: 15 * MINUTES },
     // The API server's timer never expires anything, so only the script's own row counts.
     { job: REQUEST_EXPIRY_JOB, label: "Request expiry", runNames: [REQUEST_EXPIRY_JOB], envMode: resolveJobMode(env.SCHEDULED_JOBS_EXPIRY_MODE), staleAfterMs: 15 * MINUTES },
+    // The message jobs: the script's steps run every 5 or 10 minutes, so a few runs missing is already late.
+    { job: "deposit-payment-reminders", label: "Deposit payment reminders", runNames: both("deposit-payment-reminders"), envMode: "live", staleAfterMs: 25 * MINUTES },
+    { job: "deposit-open-notifications", label: "Deposit-open notifications", runNames: both("deposit-open-notifications"), envMode: "live", staleAfterMs: 35 * MINUTES },
+    { job: "claim-response-reminders", label: "Claim response reminders", runNames: both("claim-response-reminders"), envMode: "live", staleAfterMs: 35 * MINUTES },
+    { job: "extension-expiry", label: "Extension expiry", runNames: both("extension-expiry"), envMode: "live", staleAfterMs: 25 * MINUTES },
     // Off unless switched on; the script's step runs every 15 minutes, the server's timer every hour.
     { job: ACCOUNT_DELETION_JOB, label: "Account deletion", runNames: both(ACCOUNT_DELETION_JOB), envMode: resolveAccountDeletionEnvMode(env.ACCOUNT_DELETION_FINALIZE_MODE), staleAfterMs: 2 * 3_600_000 },
   ];

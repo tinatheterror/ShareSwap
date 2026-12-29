@@ -107,3 +107,15 @@ test("no reminder for a claim whose deadline has passed, that was already answer
   assert.equal(pushes.length, 0);
   for (const id of ids) assert.equal((await reminders(id)).length, 0);
 });
+
+test("two runs at the same moment (the server's timer and the script) remind the borrower once", async () => {
+  const due = await newClaim(10);
+  pushes.length = 0;
+  const runs = await Promise.all([
+    sendClaimResponseReminders(NOW, { onlyClaimIds: [due.claimId], push }),
+    sendClaimResponseReminders(NOW, { onlyClaimIds: [due.claimId], push }),
+  ]);
+  assert.equal(runs[0] + runs[1], 1);
+  assert.equal(pushes.length, 1);
+  assert.equal((await borrowerNotices(due.requestId)).length, 1);
+});

@@ -44,7 +44,7 @@ export type { JobMode };
 // Anything unrecognised is a dry run, never a live one.
 //
 // Every step also honours a kill switch in the database: a job_switches row named after the step
-// (return-recovery, request-expiry, handoff-deadlines, overdue-reminders, rate-limit-cleanup, account-deletion-finalize, earnings-release, job-alerts; mode
+// (return-recovery, request-expiry, handoff-deadlines, overdue-reminders, rate-limit-cleanup, account-deletion-finalize, earnings-release, deposit-payment-reminders, deposit-open-notifications, claim-response-reminders, extension-expiry, job-alerts; mode
 // live | dry-run | off) overrides the environment mode in either direction; no row means the
 // environment decides; a table that cannot be read skips the step for that run (nothing is run,
 // nothing is enabled). Steps with no dry-run (all but the two sweeps) skip on dry-run. A skipped step
@@ -59,6 +59,14 @@ export const RUN_TIMEOUT_MS = 5 * 60_000;
 export const DUE_TOLERANCE_MS = 30_000;
 export const OVERDUE_REMINDER_EVERY_MS = 6 * 3_600_000;
 export const RATE_LIMIT_CLEANUP_EVERY_MS = 10 * 60_000;
+/**
+ * The message jobs run as often as the API server's timers do. Written out here, not imported, because importing the job modules loads the
+ * database before the secrets check; a test checks each equals the interval exported next to its job.
+ */
+export const DEPOSIT_PAYMENT_REMINDER_STEP_EVERY_MS = 5 * 60_000;
+export const CLAIM_RESPONSE_REMINDER_STEP_EVERY_MS = 10 * 60_000;
+export const DEPOSIT_OPEN_STEP_EVERY_MS = 10 * 60_000;
+export const EXTENSION_EXPIRY_STEP_EVERY_MS = 5 * 60_000;
 /** Accounts whose 14 days are over are deleted within about this long. */
 export const ACCOUNT_DELETION_EVERY_MS = 15 * 60_000;
 const MAX_REPORTED_LINES = 500;
@@ -427,6 +435,25 @@ export function buildSteps(
       return { summary: `found=${r.found} released=${r.released}` };
     },
   });
+
+  // The four jobs that send people a message or settle a deadline: reminders to pay a deposit, the notice that the deposit button is open,
+  // the reminder to answer a claim, and the decline of extension requests nobody answered. The API server's timers run them too (recorded as
+  // timer:<job>); every message is claimed in the database, so whichever gets there first sends it and the other sends nothing. They only
+  // look at requests inside their own time window, so the first run sends nothing about old requests.
+  const messageStep = (name: string, everyMs: number, run: () => Promise<string>) =>
+    steps.push({
+      name,
+      everyMs,
+      async run({ log }) {
+        const g = await gate(name, "live", false, log);
+        if (!g.run) return g.result;
+        return { summary: await run() };
+      },
+    });
+  messageStep("deposit-payment-reminders", DEPOSIT_PAYMENT_REMINDER_STEP_EVERY_MS, async () => `reminded=${await jobs.runDepositPaymentReminders()}`);
+  messageStep("deposit-open-notifications", DEPOSIT_OPEN_STEP_EVERY_MS, async () => `notified=${await jobs.runDepositOpenNotifications()}`);
+  messageStep("claim-response-reminders", CLAIM_RESPONSE_REMINDER_STEP_EVERY_MS, async () => `reminded=${await jobs.runClaimResponseReminders()}`);
+  messageStep("extension-expiry", EXTENSION_EXPIRY_STEP_EVERY_MS, async () => `declined=${(await jobs.runExtensionExpiry()).declined}`);
 
   steps.push({
     name: "overdue-reminders",

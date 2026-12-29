@@ -1975,6 +1975,11 @@ export interface ScheduledJobRunners {
   runAccountDeletionSweep(mode: "dry-run" | "live"): Promise<DueSweepResult>;
   /** Completes borrows and rentals whose claims are all decided, then releases the rental earnings that are due. Throws when it fails. */
   runEarningsRelease(): Promise<{ found: number; released: number }>;
+  /** The four message jobs. Each message is claimed in the database (a lifecycle event's idempotency key, or a conditional UPDATE), so the server's timer and the script cannot both send it. They throw when they fail. */
+  runDepositPaymentReminders(): Promise<number>;
+  runClaimResponseReminders(): Promise<number>;
+  runDepositOpenNotifications(): Promise<number>;
+  runExtensionExpiry(): Promise<{ declined: number }>;
 }
 
 export function registerRoutes(
@@ -11147,12 +11152,15 @@ Respond with ONLY the category name, nothing else.`
   });
 
   // Delivers what a committed extension step produced: the live frames and the pushes.
-  const deliverExtension = (deliveries: ExtensionDelivery[]) => {
+  // Returns when the pushes are on their way, so a caller that is about to exit (the scheduled script) can wait for them.
+  const deliverExtension = (deliveries: ExtensionDelivery[]): Promise<void> => {
+    const pushes: Promise<unknown>[] = [];
     for (const d of deliveries) {
       if (d.message) sendFrame(d.userId, { type: "new_message", message: d.message });
       if (d.notification) sendFrame(d.userId, { type: "new_notification", notification: d.notification });
-      if (d.push) sendPushToUser(d.userId, { title: d.push.title, body: d.push.body, data: d.push.data }, "requests").catch(() => {});
+      if (d.push) pushes.push(sendPushToUser(d.userId, { title: d.push.title, body: d.push.body, data: d.push.data }, "requests").catch(() => {}));
     }
+    return Promise.all(pushes).then(() => undefined);
   };
   const extensionStripe = () => (options.stripe ?? stripe) as any;
 
@@ -11696,6 +11704,14 @@ Respond with ONLY the category name, nothing else.`
     await completeRequestsWithResolvedClaims({ stripe: stripe as any });
     return releaseStrandedRentalPayouts({ stripe: stripe as any });
   };
+  // Declines the extension requests nobody answered (rental-extensions.ts); each is claimed by a conditional UPDATE inside a transaction, so the
+  // server's timer and the scheduled script cannot both decline it or both tell the two people. Throws when one could not be declined.
+  const extensionExpiryPass = async () => {
+    const { declined, failed, deliveries } = await autoDeclineExpiredExtensions(currentTime());
+    await deliverExtension(deliveries);
+    if (failed > 0) throw new Error(`${failed} extension request(s) could not be declined`);
+    return { declined };
+  };
   options.onScheduledJobs?.({
     runReturnRecovery: async () => {
       const { checked, completed, pending } = await recoverPendingApprovedReturns({
@@ -11712,6 +11728,10 @@ Respond with ONLY the category name, nothing else.`
     runExpirySweep: (sweepOptions) => runRequestExpirySweep(requestExpiryDeps, sweepOptions),
     runAccountDeletionSweep: (mode) => finalizeDueDeletions({ ...deletionDeps(), dryRun: mode !== "live" }),
     runEarningsRelease: () => earningsReleasePass(),
+    runDepositPaymentReminders: () => sendDepositPaymentReminders(currentTime()),
+    runClaimResponseReminders: () => sendClaimResponseReminders(currentTime()),
+    runDepositOpenNotifications: () => sendDepositOpenNotifications(currentTime()),
+    runExtensionExpiry: () => extensionExpiryPass(),
   });
   if (
     options.startBackgroundJobs !== false &&
@@ -11767,15 +11787,16 @@ Respond with ONLY the category name, nothing else.`
       // This job credits the ones whose hold has passed. It is not behind the handoff sweep's switch (which defaults to dry-run):
       // without it, held earnings would never reach the owner.
       // Extension requests nobody answered by the return deadline they were asked before are declined (and nobody is charged).
-      const runExtensionExpiry = async () => {
-        try {
-          const { declined, deliveries } = await autoDeclineExpiredExtensions(currentTime());
-          deliverExtension(deliveries);
+      const runExtensionExpiry = guardedJob({
+        name: "extension-expiry",
+        envMode: "live",
+        supportsDryRun: false,
+        run: async () => {
+          const { declined } = await extensionExpiryPass();
           if (declined > 0) console.log(`[extension-expiry] declined=${declined}`);
-        } catch (error) {
-          console.error("[extension-expiry] run failed:", error);
-        }
-      };
+          return `declined=${declined}`;
+        },
+      });
       void runExtensionExpiry();
       backgroundJobs.setInterval(() => void runExtensionExpiry(), EXTENSION_EXPIRY_INTERVAL_MS);
 

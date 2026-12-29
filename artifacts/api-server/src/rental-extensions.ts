@@ -365,7 +365,7 @@ export const LATE_EXTENSION_ANSWER_MS = 24 * 3_600_000;
  * - one asked after the deadline (only a borrow can be: a rental cannot be extended once due), 24 hours after it was sent.
  * Nobody is charged for a declined request.
  */
-export async function autoDeclineExpiredExtensions(now: Date = new Date()): Promise<{ declined: number; deliveries: ExtensionDelivery[] }> {
+export async function autoDeclineExpiredExtensions(now: Date = new Date()): Promise<{ declined: number; failed: number; deliveries: ExtensionDelivery[] }> {
   const lateCutoff = new Date(now.getTime() - LATE_EXTENSION_ANSWER_MS);
   const due = await db.select().from(extensionRequests).where(and(
     inArray(extensionRequests.status, ["pending", "payment_failed"]),
@@ -377,6 +377,7 @@ export async function autoDeclineExpiredExtensions(now: Date = new Date()): Prom
   ));
   const deliveries: ExtensionDelivery[] = [];
   let declined = 0;
+  let failed = 0;
   for (const ext of due) {
     try {
       const out = await db.transaction(async (tx) => {
@@ -412,10 +413,11 @@ export async function autoDeclineExpiredExtensions(now: Date = new Date()): Prom
       });
       if (out) { declined++; deliveries.push(...out); }
     } catch (error) {
+      failed++;
       console.error(`[extension-expiry] could not decline extension ${ext.id}:`, error);
     }
   }
-  return { declined, deliveries };
+  return { declined, failed, deliveries };
 }
 
 export const EXTENSION_EXPIRY_INTERVAL_MS = 5 * 60 * 1000;

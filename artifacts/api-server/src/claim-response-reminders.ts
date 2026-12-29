@@ -90,6 +90,7 @@ export async function sendClaimResponseReminders(
     return sent;
   } catch (error) {
     console.error("[claims] could not send response reminders:", error);
-    return 0;
+    // Thrown so the run is recorded as failed (the job alerts watch it); the next run tries again, and what was sent is already claimed.
+    throw error;
   }
 }

@@ -163,3 +163,42 @@ test("with holds back on, a borrow whose deposit is a hold (not timed out, payab
   assert.equal(await run([id], push), 1, "with holds off it is a charged borrow like any other");
   assert.equal(sent.length, 1);
 });
+
+test("the server's timer and the scheduled script running at the same moment send each reminder once", async () => {
+  const id = await seed({ acceptedHoursAgo: 25 });
+  const { sent, push } = recorder();
+  const runs = await Promise.all([run([id], push), run([id], push), run([id], push)]);
+  assert.equal(runs.reduce((a, b) => a + b, 0), 1);
+  assert.equal(sent.length, 1);
+  assert.equal((await noticesFor(id)).length, 1);
+});
+
+test("a request that was never reminded and is already past its cancellation time gets nothing when the job first runs", async () => {
+  const id = await seed({ acceptedHoursAgo: 60 });
+  const { sent, push } = recorder();
+  assert.equal(await run([id], push), 0);
+  assert.equal(sent.length, 0);
+});
+
+test("a database failure is thrown, so the run is recorded as failed instead of looking like nothing to do", async () => {
+  const failing = { select: () => { throw new Error("db down"); } };
+  const original = (db as any).select;
+  (db as any).select = failing.select;
+  try {
+    await assert.rejects(sendDepositPaymentReminders(new Date(), { onlyRequestIds: [1], push: (async () => {}) as any }), /db down/);
+  } finally {
+    (db as any).select = original;
+  }
+});
+
+test("the scheduled script runs the four message jobs as often as the API server's timers do", async () => {
+  const script = await import("./scripts/run-scheduled-jobs.js");
+  const { DEPOSIT_OPEN_EVERY_MS } = await import("./deposit-open-reminders.js");
+  const { CLAIM_RESPONSE_REMINDER_EVERY_MS } = await import("./claim-response-reminders.js");
+  const { EXTENSION_EXPIRY_INTERVAL_MS } = await import("./rental-extensions.js");
+  const { DEPOSIT_PAYMENT_REMINDER_EVERY_MS } = await import("./deposit-payment-reminders.js");
+  assert.equal(script.DEPOSIT_PAYMENT_REMINDER_STEP_EVERY_MS, DEPOSIT_PAYMENT_REMINDER_EVERY_MS);
+  assert.equal(script.DEPOSIT_OPEN_STEP_EVERY_MS, DEPOSIT_OPEN_EVERY_MS);
+  assert.equal(script.CLAIM_RESPONSE_REMINDER_STEP_EVERY_MS, CLAIM_RESPONSE_REMINDER_EVERY_MS);
+  assert.equal(script.EXTENSION_EXPIRY_STEP_EVERY_MS, EXTENSION_EXPIRY_INTERVAL_MS);
+});

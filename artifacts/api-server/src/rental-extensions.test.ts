@@ -306,6 +306,18 @@ test("unanswered requests are declined at the return deadline they were asked be
   assert.equal((await autoDeclineExpiredExtensions(CLOCK)).deliveries.filter((d) => d.notification?.requestId === rent.id).length, 0, "once");
 });
 
+test("the server's timer and the scheduled script running together decline an extension once and tell each person once", async () => {
+  const rent = await rentalInProgress({ end: "2026-10-02T19:00:00.000Z" });
+  await db.insert(extensionRequests).values({
+    requestId: rent.id, borrowerId: renterId, ownerId, requestedEndDate: new Date("2026-10-04T19:00:00.000Z"), previousEndDate: rent.end,
+    status: "pending", message: "+2d", rentalAmount: "20.00", processingFee: "1.15", createdAt: new Date("2026-10-01T19:00:00.000Z"),
+  });
+  const [a, b] = await Promise.all([autoDeclineExpiredExtensions(CLOCK), autoDeclineExpiredExtensions(CLOCK)]);
+  const mine = [...a.deliveries, ...b.deliveries].filter((d) => d.notification?.requestId === rent.id);
+  assert.equal(mine.length, 2, "one message for the renter and one for the owner, not four");
+  assert.equal(a.failed + b.failed, 0);
+});
+
 test("the protection review flag is skipped when holds are off, and set when they are on", async () => {
   const hold = { depositMode: "authorization", depositAuthorizationExpiresAt: new Date("2026-10-05T00:00:00.000Z"), depositRenewalStatus: "none" } as const;
   setHoldsEnabledForTests(false);

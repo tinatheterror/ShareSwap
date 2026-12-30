@@ -54,6 +54,14 @@ export async function getReturnPin(requestId: number): Promise<ReturnPinRow | nu
   return row ?? null;
 }
 
+/** Of these requests, the ones whose borrower has already typed the Return PIN (a return waiting for its refund, or done). */
+export async function returnPinEnteredRequestIds(requestIds: number[]): Promise<Set<number>> {
+  if (requestIds.length === 0) return new Set();
+  const rows = await db.select({ id: returnPins.requestId }).from(returnPins)
+    .where(and(inArray(returnPins.requestId, requestIds), isNotNull(returnPins.enteredAt)));
+  return new Set(rows.map((r) => r.id));
+}
+
 /**
  * Whether a request is returned with its Return PIN. It has one, and either the switch is on or the borrower has already typed it (a return
  * already in its 48 hours always finishes the PIN way). With the switch off, a request not yet returned goes back to the old flow.
@@ -83,6 +91,8 @@ export function returnPinState(args: {
   role: Role;
   status: string;
   depositMethod: string | null;
+  /** The deposit was paid in the app (there is a payment to refund). */
+  hasAppDeposit?: boolean;
   now?: Date;
   enabled?: boolean;
 }) {
@@ -98,6 +108,8 @@ export function returnPinState(args: {
     // In-person deposits have no wait: only an in-app deposit has a day and time to report by.
     reportBy: row?.enteredAt && row.refundDueAt && !inPerson ? row.refundDueAt.toISOString() : null,
     reportByText: row?.enteredAt && row.refundDueAt && !inPerson ? formatReportBy(row.refundDueAt) : null,
+    // A Return PIN return with an in-app deposit whose refund is still to come: the apps say "refund pending" only then.
+    refundPending: !!row?.enteredAt && !inPerson && !!args.hasAppDeposit && args.status === "RETURN_REQUESTED",
     locked: !!lockedUntil,
     lockedUntil: lockedUntil ? lockedUntil.toISOString() : null,
     minutesRemaining: lockedUntil ? Math.max(1, Math.ceil((lockedUntil.getTime() - now.getTime()) / 60_000)) : 0,

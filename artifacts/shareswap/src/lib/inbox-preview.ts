@@ -1,5 +1,5 @@
 import { formatCalendarDate } from "@/lib/utils";
-import { depositConfirmedStampLabel, depositReleasedStampLabel } from "@/lib/deposit-copy";
+import { depositConfirmedStampLabel, depositReleasedStampLabel, returnCompleteLabel } from "@/lib/deposit-copy";
 
 /**
  * An inbox row whose last message is a chat event says what happened, worded exactly like that event's chat stamp (chat-widget.tsx), so the
@@ -36,6 +36,7 @@ export function inboxEventPreview(item: InboxEventItem, partnerName: string): st
       case "deposit_confirmed": return depositConfirmedStampLabel({ mode: meta.mode, refundable: meta.refundable === true });
       case "deposit_released":
         return depositReleasedStampLabel({ depositMode: meta.depositMode, amount: meta.amount, processingFeeRefunded: meta.processingFeeRefunded === true, rentalFeeRefunded: meta.rentalFeeRefunded === true, isOwnerView: iActor });
+      case "return_complete": return returnCompleteLabel(meta.returnDeposit, iActor);
       case "extension_accepted": {
         const date = meta.requestedEndDate ? formatCalendarDate(meta.requestedEndDate, "MMM d, yyyy") : null;
         return `✅ Extension accepted${date && date !== "–" ? ` — new return date: ${date}` : ""}`;

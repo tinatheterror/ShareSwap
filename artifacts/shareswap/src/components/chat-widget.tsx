@@ -83,9 +83,11 @@ import {
 import { getStripePromise } from "@/lib/stripe-client";
 import { RequestLifecyclePanel } from "@/components/request-lifecycle-panel";
 import { notReceivedPrompt } from "@/lib/not-received-prompt";
+import { RefundPendingText } from "@/components/borrow/return-refund-pending";
+import { REFUND_PENDING_BADGE, REFUND_PENDING_SHORT } from "@/lib/return-pin";
 import {
   claimOpenedExplainer, claimOpenedHeadline, CLAIM_OPENED_REFUND_NOTE, CLAIM_OPENED_TITLE, CLAIM_RESOLVED_PREVIOUSLY_CHARGED,
-  EVENT_ICONS, payDepositButton, claimOpenedChargedLine, claimOpenedOwnerLine, depositConfirmedStampLabel, depositReleasedStampLabel, inPersonDepositReminder, returnStampForViewer, toAmount,
+  EVENT_ICONS, payDepositButton, claimOpenedChargedLine, claimOpenedOwnerLine, depositConfirmedStampLabel, depositReleasedStampLabel, inPersonDepositReminder, returnCompleteLabel, returnStampForViewer, toAmount,
 } from "@/lib/deposit-copy";
 
 const stripePromise = getStripePromise();
@@ -1723,7 +1725,7 @@ export function ChatWidget() {
                       variant="secondary"
                       className="bg-amber-100 text-amber-800 text-[10px]"
                     >
-                      Awaiting confirmation
+                      <RefundPendingText requestId={request.id} pending={REFUND_PENDING_BADGE} old="Awaiting confirmation" />
                     </Badge>
                   )}
                 </>
@@ -1737,7 +1739,7 @@ export function ChatWidget() {
                       variant="secondary"
                       className="bg-amber-100 text-amber-800 text-[10px]"
                     >
-                      Awaiting confirmation
+                      <RefundPendingText requestId={request.id} pending={REFUND_PENDING_BADGE} old="Awaiting confirmation" />
                     </Badge>
                   )}
                 </>
@@ -2239,6 +2241,7 @@ export function ChatWidget() {
                         et === "handoff_confirmed" ? "🤝 Handoff confirmed" :
                         et === "deposit_confirmed" ? depositConfirmedStampLabel({ mode: msg.metadata?.mode, refundable: (msg.metadata as any)?.refundable === true }) :
                         et === "deposit_released" ? depositReleasedStampLabel({ depositMode: (msg.metadata as any)?.depositMode, amount: (msg.metadata as any)?.amount, processingFeeRefunded: (msg.metadata as any)?.processingFeeRefunded === true, rentalFeeRefunded: (msg.metadata as any)?.rentalFeeRefunded === true, isOwnerView: msg.senderId === user?.id }) :
+                        et === "return_complete" ? returnCompleteLabel((msg.metadata as any)?.returnDeposit, msg.senderId === user?.id) :
                         et === "extension_accepted" ? `✅ Extension accepted${extDateFmt ? ` — new return date: ${extDateFmt}` : ""}` :
                         et === "extension_declined" ? `❌ Extension declined` :
                         et === "extension_requested" ? null :
@@ -2589,14 +2592,18 @@ export function ChatWidget() {
                     return (
                       <div className="px-3 py-2 border-t border-amber-100 bg-amber-50 space-y-2">
                         <p className="text-xs text-amber-800 font-semibold text-center">
-                          {wasEarlyReturn ? "↩️ EARLY RETURN INITIATED" : "↩️ Return requested"} — waiting for owner to confirm
+                          <RefundPendingText
+                            requestId={pr.id}
+                            pending={REFUND_PENDING_SHORT}
+                            old={`${wasEarlyReturn ? "↩️ EARLY RETURN INITIATED" : "↩️ Return requested"} — waiting for owner to confirm`}
+                          />
                         </p>
                         <Button
                           className="w-full h-9 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-xl gap-2"
                           onClick={() => {
                             toast({
                               title: "Item return confirmed on your end",
-                              description: "The owner will confirm receipt to complete the return.",
+                              description: "Your return is recorded. The owner can confirm it to complete the return.",
                             });
                           }}
                         >

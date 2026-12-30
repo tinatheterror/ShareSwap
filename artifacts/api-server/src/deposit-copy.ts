@@ -281,6 +281,28 @@ export function returnConfirmedChat(hasPlatformDeposit: boolean, refundable = fa
     ? `✅ Item returned in good condition. Deposit refunded. ${REFUND_TIMING}`
     : "✅ Item returned in good condition. Deposit hold released.";
 }
+/**
+ * The line that closes a normal return, for a deposit that was refunded, one handled in person, or none. It is saved once as a neutral line that is
+ * true for both people (RETURN_COMPLETE_NEUTRAL, the message text) plus the deposit kind in the message's metadata; the web and mobile apps (and the
+ * inbox preview) word it for whoever is looking with returnCompleteLine. It says nothing about the item's condition: nobody may have checked it.
+ * A deposit hold keeps its own older line (returnConfirmedChat).
+ */
+export const RETURN_COMPLETE_NEUTRAL = "✅ Return complete.";
+export type ReturnCompleteDeposit = "refunded" | "in_person" | "none";
+export const RETURN_COMPLETE_EVENT = "return_complete";
+export function returnCompleteLine(deposit: ReturnCompleteDeposit | string | null | undefined, viewer: "owner" | "borrower"): string {
+  if (deposit === "refunded") {
+    return viewer === "owner" ? "✅ Return complete. The deposit was refunded to the borrower." : `✅ Return complete. Your deposit was refunded. ${REFUND_TIMING}`;
+  }
+  if (deposit === "in_person") {
+    return viewer === "owner" ? "✅ Return complete. Give the deposit back if you haven't already." : "✅ Return complete. Get your deposit back from the owner if you haven't already.";
+  }
+  return RETURN_COMPLETE_NEUTRAL;
+}
+/** The borrower's "Return Confirmed" notification for a return completed with returnCompleteLine's wording. */
+export function returnCompleteNotice(itemName: string, deposit: ReturnCompleteDeposit): string {
+  return `"${itemName}" — ${returnCompleteLine(deposit, "borrower").replace(/^✅ /, "").replace(/^Return complete\./, "return complete.")}`;
+}
 export const CANCELLED_HOLD_RELEASED_CHAT = "✅ Deposit hold released. You weren’t charged.";
 export function renewalFailedBorrowerBody(itemName: string) {
   return `We couldn't extend the deposit hold for "${itemName}". Retry now or update your saved payment method. You are not charged unless a claim is opened.`;

@@ -5,6 +5,8 @@ export interface ReturnPinState {
   usesReturnPin: boolean;
   entered: boolean;
   inPerson: boolean;
+  /** A Return PIN return with an in-app deposit whose refund is still to come. */
+  refundPending?: boolean;
   reportBy: string | null;
   reportByText: string | null;
   locked: boolean;
@@ -19,6 +21,16 @@ export const RETURN_PIN_SUPPORT_EMAIL = "support@shareswap.app";
 export const OWNER_RETURN_PIN_WARNING = "Check your item before sharing this PIN.";
 export const OWNER_RETURN_PIN_WINDOW = "You'll have 48 hours to report damage.";
 export const BORROWER_RETURN_PIN_TEXT = "Don't hand over the item until you get the PIN. You need it to get your deposit back.";
+
+/** What the borrower sees while a Return PIN return waits for its deposit refund (in-app deposits only). It does not say when the money arrives. */
+export const REFUND_PENDING_TEXT = "Item returned. Your deposit refund will be sent when the owner confirms, or automatically after 48 hours, unless they report a problem. Banks can take 5–10 business days.";
+export const REFUND_PENDING_SHORT = "Item returned. Your deposit refund will be sent when the owner confirms, or automatically after 48 hours, unless they report a problem.";
+export const REFUND_PENDING_BADGE = "Refund pending";
+
+/** The words to show: the refund-pending wording only for a Return PIN return with an in-app deposit; otherwise the old wording. */
+export function refundPendingOr(state: Pick<ReturnPinState, "refundPending"> | null | undefined, pending: string, old: string): string {
+  return state?.refundPending ? pending : old;
+}
 
 /** "Can't get the PIN?": an email to support with the request number filled in. */
 export function returnPinSupportMailto(requestId: number, email = RETURN_PIN_SUPPORT_EMAIL): string {

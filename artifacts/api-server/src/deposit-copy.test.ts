@@ -174,3 +174,19 @@ test("the refund stamp names the processing fee only when it came back with the 
   assert.equal(copy.refundableRefundedChat(42, true, true), "✅ Rental fee, deposit and processing fee refunded. It may take 5–10 business days to show on your card.");
   assert.equal(copy.refundableRefundedChat(42, false, true), "✅ Rental fee and deposit refunded. It may take 5–10 business days to show on your card.", "a renter who cancelled keeps the processing fee");
 });
+
+test("the Return complete line: each person gets their own wording, and none claims a condition", () => {
+  const refunded = { owner: copy.returnCompleteLine("refunded", "owner"), borrower: copy.returnCompleteLine("refunded", "borrower") };
+  assert.equal(refunded.borrower, "✅ Return complete. Your deposit was refunded. It may take 5–10 business days to show on your card.");
+  assert.equal(refunded.owner, "✅ Return complete. The deposit was refunded to the borrower.");
+  assert.equal(copy.returnCompleteLine("in_person", "borrower"), "✅ Return complete. Get your deposit back from the owner if you haven't already.");
+  assert.equal(copy.returnCompleteLine("in_person", "owner"), "✅ Return complete. Give the deposit back if you haven't already.");
+  for (const viewer of ["owner", "borrower"] as const) assert.equal(copy.returnCompleteLine("none", viewer), "✅ Return complete.");
+  // The one saved line is neutral and true for both people.
+  assert.equal(copy.RETURN_COMPLETE_NEUTRAL, "✅ Return complete.");
+  for (const kind of ["refunded", "in_person", "none"] as const) {
+    for (const viewer of ["owner", "borrower"] as const) assert.doesNotMatch(copy.returnCompleteLine(kind, viewer), /condition/i);
+  }
+  // The borrower's notification carries no name and never says the item was checked.
+  assert.doesNotMatch(copy.returnCompleteNotice("Mop", "refunded"), /condition/i);
+});

@@ -119,6 +119,8 @@ export async function resolveClaimedDepositIntents(
      * this on, only the deposit is refunded and the fee stays: a requester who cancels forfeits it. A hold has no fee, so it is unaffected.
      */
     keepProcessingFee?: boolean;
+    /** Refund only the deposit, as a normal return does: the processing fee and any rental in the same payment stay. */
+    depositOnly?: boolean;
   } = {},
 ): Promise<DepositRelease[]> {
   const releases: DepositRelease[] = [];
@@ -146,7 +148,11 @@ export async function resolveClaimedDepositIntents(
         if (!stripeClient.refunds) throw new Error("Stripe refunds are unavailable");
         // With the fee staying: the deposit, plus the rental when the same payment carries one (a rental whose deposit is charged is ONE
         // payment of deposit + rental + fee). undefined = the whole payment, which is also the answer for a charge that carries no fee.
-        const kept = options.keepProcessingFee ? cancelRefundOfRefundableCharge(intent as never) : { amount: undefined, rentalCents: 0 };
+        const chargedNow = Number((intent as { amount_received?: number | null; amount?: number | null }).amount_received || (intent as { amount?: number | null }).amount || 0);
+        const depositCents = refundableDepositCents(intent as never);
+        const kept = options.depositOnly
+          ? { amount: depositCents > 0 && depositCents < chargedNow ? depositCents : undefined, rentalCents: 0 }
+          : options.keepProcessingFee ? cancelRefundOfRefundableCharge(intent as never) : { amount: undefined, rentalCents: 0 };
         const partial = kept.amount;
         const refund = await stripeClient.refunds.create({ payment_intent: paymentIntentId, ...(partial ? { amount: partial } : {}) }, {
           idempotencyKey: `refundable-deposit-release-${request.id}-${paymentIntentId}${partial ? (kept.rentalCents ? "-deposit-rental" : "-deposit-only") : ""}`,

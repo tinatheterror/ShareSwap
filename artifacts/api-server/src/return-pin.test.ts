@@ -504,3 +504,74 @@ test("state and wording: the report-by text, and no deadline for an in-person de
   assert.equal(returnPinState({ row, role: "owner", status: "RETURN_REQUESTED", depositMethod: "in_person", now: T0 }).reportByText, null);
   assert.ok(!("pin" in returnPinState({ row: { ...row, enteredAt: null }, role: "borrower", status: "IN_PROGRESS", depositMethod: "in_app", now: T0 })));
 });
+
+const completeEvents = (requestId: number) => db.select().from(messages).where(and(eq(messages.requestId, requestId), eq(messages.messageType, "event")))
+  .then((rows) => rows.filter((m) => (m.metadata as any)?.eventType === "return_complete"));
+
+test("every normal return ends with one neutral 'Return complete' line, whatever the rating and whether or not the owner answered", async () => {
+  refundCalls.length = 0;
+  // Owner confirms with a Fair rating, the owner never answers (timer), and an in-person deposit.
+  const confirmed = await newRequest();
+  assert.equal((await enter(borrower, confirmed.id, PIN)).status, 200);
+  assert.equal((await owner.post(`/api/requests/${confirmed.id}/confirm-return`, { sameCondition: true, conditionRating: 3, conditionNotes: "" })).status, 200);
+  const silent = await newRequest();
+  assert.equal((await enter(borrower, silent.id, PIN)).status, 200);
+  clock = new Date(T0.getTime() + 49 * HOUR);
+  try { assert.equal((await runTimer(silent.id)).released, 1); } finally { clock = T0; }
+  const cash = await newRequest({ inPerson: true });
+  assert.equal((await enter(borrower, cash.id, PIN)).status, 200);
+
+  for (const [r, kind] of [[confirmed, "refunded"], [silent, "refunded"], [cash, "in_person"]] as const) {
+    const events = await completeEvents(r.id);
+    assert.equal(events.length, 1, `one chat line for request ${r.id}`);
+    assert.equal(events[0].content, "✅ Return complete.", "the saved text is neutral, true for both people");
+    assert.deepEqual(events[0].metadata, { eventType: "return_complete", returnDeposit: kind });
+    const all = await db.select().from(messages).where(eq(messages.requestId, r.id));
+    assert.ok(!all.some((m) => /in good condition/i.test(m.content ?? "")), "no line claims a condition nobody checked");
+    // The borrower's notification says the return is complete, with no condition and no name.
+    const [notice] = await notes(borrowerId, r.id, "return_confirmed");
+    assert.match(notice.message, /return complete/i);
+    assert.doesNotMatch(notice.message, /condition|Bella|borrower/i);
+  }
+});
+
+test("the borrower sees 'refund pending' only for a Return PIN return with an in-app deposit", async () => {
+  const r = await newRequest();
+  assert.equal((await enter(borrower, r.id, PIN)).status, 200);
+  const state = await (await borrower.get(`/api/requests/${r.id}/return-pin`)).json() as any;
+  assert.equal(state.refundPending, true);
+  assert.ok(!("pin" in state));
+  // The owner's inbox and the borrower's inbox word the waiting state for their own side.
+  const ownerInbox = await (await owner.get("/api/inbox")).json() as any[];
+  const borrowerInbox = await (await borrower.get("/api/inbox")).json() as any[];
+  assert.match(ownerInbox.find((x) => x.requestId === r.id).lane.statusLine, /returned the item with the Return PIN/);
+  assert.equal(borrowerInbox.find((x) => x.requestId === r.id).lane.statusLine, "Refund pending");
+  // The old flow and an in-person deposit keep their own wording: no refund is pending.
+  const old = await newRequest({ pin: false, status: "RETURN_REQUESTED" });
+  const borrowerInbox2 = await (await borrower.get("/api/inbox")).json() as any[];
+  assert.match(borrowerInbox2.find((x) => x.requestId === old.id).lane.statusLine, /Waiting on .* to confirm the return/);
+  const cash = await newRequest({ inPerson: true });
+  assert.equal((await enter(borrower, cash.id, PIN)).status, 200);
+  assert.equal(((await (await borrower.get(`/api/requests/${cash.id}/return-pin`)).json()) as any).refundPending, false);
+});
+
+test("Admin Complete refunds only the deposit, like a normal return: the processing fee stays", async () => {
+  refundCalls.length = 0;
+  const [admin] = await db.insert(users).values({ username: `${UNIQUE}-admin`, displayName: "admin", password: await hashPassword(PASSWORD), emailVerified: true, isAdmin: true, trustScore: 80, reputationLevel: "Neighbour" }).returning({ id: users.id });
+  userIds.push(admin.id);
+  const adminClient = await new Client().login(`${UNIQUE}-admin`);
+  const r = await newRequest({ status: "RETURN_REQUESTED", entered: true });
+  // A $100 deposit paid with a $5 processing fee in one $105 payment.
+  intents.set(r.intentId, { id: r.intentId, status: "succeeded", amount: 10_500, amount_received: 10_500, capture_method: "automatic", metadata: { depositAmount: "100" } });
+  const list = await (await adminClient.get(`/api/admin/transactions?search=${r.id}`)).json() as any;
+  const row = list.transactions.find((t: any) => t.id === r.id);
+  assert.equal(row.depositMethod, "in_app");
+  assert.equal(row.depositMode, "refundable_charge");
+  const res = await adminClient.post(`/api/admin/transactions/${r.id}/override`, { action: "complete" });
+  assert.equal(res.status, 200, await res.clone().text());
+  assert.equal(refundCalls.length, 1);
+  assert.equal(refundCalls[0].params.amount, 10_000, "the $100 deposit, not the $105 payment");
+  assert.equal((await load(r.id)).status, "COMPLETED");
+  const chat = await db.select().from(messages).where(eq(messages.requestId, r.id));
+  assert.ok(chat.some((m) => m.content === "✅ Support completed this return. The deposit was refunded."));
+});

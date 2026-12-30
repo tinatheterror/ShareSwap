@@ -416,6 +416,21 @@ export const DEPOSIT_NOTIFICATION_TONE: Record<DepositNotificationKind, { bg: st
   authorization_warning: { bg: "bg-amber-100", text: "text-amber-600" },
 };
 
+/**
+ * The "Return complete" chat event. It is saved once (text "✅ Return complete.", metadata.returnDeposit "refunded" | "in_person" | "none") and each
+ * person sees their own wording. It never says anything about the item's condition. An older message without the metadata shows its saved text.
+ */
+export const RETURN_COMPLETE_EVENT = "return_complete";
+export function returnCompleteLabel(returnDeposit: unknown, isOwnerView: boolean): string {
+  if (returnDeposit === "refunded") {
+    return isOwnerView ? "✅ Return complete. The deposit was refunded to the borrower." : "✅ Return complete. Your deposit was refunded. It may take 5–10 business days to show on your card.";
+  }
+  if (returnDeposit === "in_person") {
+    return isOwnerView ? "✅ Return complete. Give the deposit back if you haven't already." : "✅ Return complete. Get your deposit back from the owner if you haven't already.";
+  }
+  return "✅ Return complete.";
+}
+
 /** The refund stamps of a paid rental (the renter cancelled before the handoff, or it was refunded in full). */
 const RENTAL_REFUND_STAMPS = ["✅ Rental fee and deposit refunded.", "✅ Rental fee, deposit and processing fee refunded."];
 const RETURN_REFUND_TIMING_SUFFIX = " It may take 5–10 business days to show on your card.";

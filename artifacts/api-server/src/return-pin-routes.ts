@@ -23,14 +23,14 @@ export function addReturnPinRoutes(app: Express, deps: {
     try {
       const requestId = parseInt(String(req.params.requestId));
       if (!Number.isInteger(requestId)) return res.status(400).json({ error: "Invalid id" });
-      const [found] = await db.select({ ownerId: items.ownerId, requesterId: itemRequests.requesterId, status: itemRequests.status, depositMethod: itemRequests.depositMethod })
+      const [found] = await db.select({ ownerId: items.ownerId, requesterId: itemRequests.requesterId, status: itemRequests.status, depositMethod: itemRequests.depositMethod, depositPaymentIntentId: itemRequests.depositPaymentIntentId })
         .from(itemRequests).innerJoin(items, eq(items.id, itemRequests.itemId)).where(eq(itemRequests.id, requestId)).limit(1);
       if (!found) return res.status(404).json({ error: "Request not found" });
       const userId = (req.user as { id: number }).id;
       const role = found.ownerId === userId ? "owner" : found.requesterId === userId ? "borrower" : null;
       if (!role) return res.status(403).json({ error: "Unauthorized" });
       res.set("Cache-Control", "private, no-store");
-      return res.json(returnPinState({ row: await getReturnPin(requestId), role, status: found.status, depositMethod: found.depositMethod, now: deps.now() }));
+      return res.json(returnPinState({ row: await getReturnPin(requestId), role, status: found.status, depositMethod: found.depositMethod, hasAppDeposit: !!found.depositPaymentIntentId, now: deps.now() }));
     } catch {
       return res.status(500).json({ error: "Failed to load the Return PIN" });
     }

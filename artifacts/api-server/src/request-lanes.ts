@@ -47,6 +47,8 @@ export type LaneInput = {
   reviewedByViewer?: boolean | null;
   /** An extension the borrower asked for is waiting on the owner. */
   pendingExtension?: boolean;
+  /** The return was made with the Return PIN and its in-app deposit refund is waiting (for the owner to confirm, or the 48 hours). */
+  pinRefundPending?: boolean;
 };
 
 export type CompletedAtSource = {
@@ -162,6 +164,12 @@ function baseLane(input: LaneInput, viewerId: number, otherParty: string, now: D
 
     case "RETURN_REQUESTED":
     case "RETURNED_PENDING_REVIEW":
+      // A Return PIN return with an in-app deposit: the borrower is not "waiting to be confirmed", the refund is pending.
+      if (input.pinRefundPending) {
+        return isOwner
+          ? action("Confirm return", `${otherParty} returned the item with the Return PIN`)
+          : progress("Refund pending");
+      }
       return isOwner
         ? action("Confirm return", `${otherParty} says the item is back`)
         : progress(`Waiting on ${otherParty} to confirm the return`);

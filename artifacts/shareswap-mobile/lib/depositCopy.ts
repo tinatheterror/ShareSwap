@@ -332,6 +332,20 @@ const refundedWhat = (processingFeeRefunded?: boolean, rentalFeeRefunded?: boole
     ? (processingFeeRefunded ? "Rental fee, deposit and processing fee refunded." : "Rental fee and deposit refunded.")
     : (processingFeeRefunded ? "Deposit and processing fee refunded." : "Deposit refunded.");
 
+/**
+ * The "Return complete" chat event. It is saved once (text "✅ Return complete.", metadata.returnDeposit "refunded" | "in_person" | "none") and each
+ * person sees their own wording. It never says anything about the item's condition. An older message without the metadata shows its saved text.
+ */
+export function returnCompleteStamp(returnDeposit: unknown, isOwnerView: boolean): string {
+  if (returnDeposit === "refunded") {
+    return isOwnerView ? "✅ Return complete. The deposit was refunded to the borrower." : "✅ Return complete. Your deposit was refunded. It may take 5–10 business days to show on your card.";
+  }
+  if (returnDeposit === "in_person") {
+    return isOwnerView ? "✅ Return complete. Give the deposit back if you haven't already." : "✅ Return complete. Get your deposit back from the owner if you haven't already.";
+  }
+  return "✅ Return complete.";
+}
+
 /** The chat stamp for a released deposit: a hold released, or a refundable charge refunded. No amount is shown. */
 export function depositReleasedStamp(meta: { depositMode?: string | null; amount?: number | string | null; processingFeeRefunded?: boolean; rentalFeeRefunded?: boolean } | null | undefined, isOwnerView = false): string {
   // The card timing is about the borrower's card: the owner never sees it, whoever cancelled, nor any mention of the processing fee. The owner

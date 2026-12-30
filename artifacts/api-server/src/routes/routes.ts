@@ -236,7 +236,7 @@ import { completeRequestsWithResolvedClaims } from "../request-claim-completion"
 import { notifyEarningsOnHold } from "../rental-earnings-held-notice";
 import { CLAIM_RESPONSE_REMINDER_EVERY_MS, pushClaimOpenedToBorrower, sendClaimResponseReminders } from "../claim-response-reminders";
 import { addReturnPinRoutes } from "../return-pin-routes";
-import { createReturnPin, usesReturnPin, getReturnPin, formatReportBy, runReturnPinRelease, RETURN_PIN_JOB, type ReleaseOutcome } from "../return-pin";
+import { createReturnPin, returnPinEnteredRequestIds, usesReturnPin, getReturnPin, formatReportBy, runReturnPinRelease, RETURN_PIN_JOB, type ReleaseOutcome } from "../return-pin";
 import { RETURN_AUTO_CONFIRM_EVERY_MS, RETURN_AUTO_CONFIRM_JOB, resolveReturnAutoConfirmEnvMode, runReturnAutoConfirmSweep } from "../return-auto-confirm";
 import { claimCeiling, retryAdditionalCharges } from "../non-return-recovery";
 import {
@@ -1060,7 +1060,7 @@ const isRawEventCode = (text: string | null | undefined) => !text || /^[a-z0-9]+
 /** The few event details an inbox row needs to word the event like its chat stamp. */
 function inboxEventMeta(meta: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const key of ["mode", "depositMode", "amount", "processingFeeRefunded", "rentalFeeRefunded", "refundable", "requestedEndDate", "days"]) {
+  for (const key of ["mode", "depositMode", "amount", "processingFeeRefunded", "rentalFeeRefunded", "refundable", "requestedEndDate", "days", "returnDeposit"]) {
     if (meta[key] !== undefined) out[key] = meta[key];
   }
   return out;
@@ -5792,6 +5792,8 @@ Respond with ONLY the category name, nothing else.`
         depositReleasedAt: itemRequests.depositReleasedAt,
         handoffConfirmedAt: itemRequests.handoffConfirmedAt,
         actualHandoffAt: itemRequests.actualHandoffAt,
+        depositMethod: itemRequests.depositMethod,
+        depositPaymentIntentId: itemRequests.depositPaymentIntentId,
       })
       .from(itemRequests)
       .innerJoin(items, eq(itemRequests.itemId, items.id))
@@ -5805,6 +5807,7 @@ Respond with ONLY the category name, nothing else.`
 
     const pendingExtensions = await pendingExtensionRequestIds(allRequests.map((r) => r.id));
     const reviewedIds = await reviewedRequestIds(userId, allRequests.map((r) => r.id));
+    const pinEnteredIds = await returnPinEnteredRequestIds(allRequests.map((r) => r.id));
     const laneNow = currentTime();
 
     if (allRequests.length === 0) {
@@ -6053,6 +6056,7 @@ Respond with ONLY the category name, nothing else.`
             completedAt: deriveCompletedAt(reqData),
             reviewedByViewer: reviewedIds.has(reqData.id),
             pendingExtension: pendingExtensions.has(reqData.id),
+            pinRefundPending: pinEnteredIds.has(reqData.id) && reqData.depositMethod !== "in_person" && !!reqData.depositPaymentIntentId,
           },
           userId,
           publicName(partner) ?? "the other person",
@@ -13847,6 +13851,8 @@ Respond with ONLY the category name, nothing else.`
           status: itemRequests.status,
           requestType: itemRequests.requestType,
           depositStatus: itemRequests.depositStatus,
+          depositMethod: itemRequests.depositMethod,
+          depositMode: itemRequests.depositMode,
           trustDepositAmount: itemRequests.trustDepositAmount,
           depositPaymentIntentId: itemRequests.depositPaymentIntentId,
           startDate: itemRequests.startDate,
@@ -13893,7 +13899,8 @@ Respond with ONLY the category name, nothing else.`
       if (action === "complete") {
         const terminalClaim = await claimDepositTerminalAction(requestId, "cancel");
         if (terminalClaim.status !== "claimed") return res.status(409).json({ message: terminalClaim.reason });
-        await resolveClaimedDepositIntents(terminalClaim, stripe as any, "cancel");
+        // Like a normal return: only the deposit goes back. The processing fee (and any rental in the same payment) stays.
+        await resolveClaimedDepositIntents(terminalClaim, (options.stripe ?? stripe) as any, "cancel", { depositOnly: true });
         const [finalized] = await db.update(itemRequests).set({
           status: "COMPLETED",
           depositStatus: terminalClaim.request.depositPaymentIntentId ? "released" : terminalClaim.request.depositStatus,

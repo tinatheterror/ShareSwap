@@ -241,7 +241,8 @@ test("reporting damage on an in-person deposit still confirms the return but ope
   assert.equal((await claimsFor(id)).length, 0, "no claim is created");
   assert.equal(stripe.calls.capture.length + stripe.calls.create.length, 0, "no charge is attempted");
   const chat = await db.select().from(messages).where(eq(messages.requestId, id));
-  assert.ok(chat.some((m) => m.content === "✅ Item returned in good condition. In-person deposit can be returned."));
+  assert.ok(chat.some((m) => m.content === "✅ Return complete." && (m.metadata as any)?.returnDeposit === "in_person"));
+  assert.ok(!chat.some((m) => /in good condition/.test(m.content ?? "")), "no one checked the condition: the line must not claim one");
   assert.ok(!chat.some((m) => /Claim opened/.test(m.content ?? "")));
 });
 

@@ -285,7 +285,8 @@ after(async () => {
 test("a normal return sends only the merged return stamp, in hold mode and charge mode", async (t) => {
   const cases = [
     { mode: "authorization" as const, stamp: "✅ Item returned in good condition. Deposit hold released." },
-    { mode: "refundable_charge" as const, stamp: "✅ Item returned in good condition. Deposit refunded. It may take 5–10 business days to show on your card." },
+    // One neutral line saved for both people; the apps word it for whoever is looking. It says nothing about the item's condition.
+    { mode: "refundable_charge" as const, stamp: "✅ Return complete." },
   ];
   for (const { mode, stamp } of cases) {
     const { request, stripe } = await fixture(t, { mode });
@@ -326,8 +327,10 @@ test("an in-person return with a deposit says the in-person deposit can be retur
   assert.equal(first.status, "completed");
   assert.deepEqual(
     (await state(withDeposit.request.id)).messages.map((m) => m.content),
-    ["✅ Item returned in good condition. In-person deposit can be returned."],
+    ["✅ Return complete."],
   );
+  const inPersonEvent = (await state(withDeposit.request.id)).messages[0];
+  assert.deepEqual(inPersonEvent.metadata, { eventType: "return_complete", returnDeposit: "in_person" });
 
   const noDeposit = await fixture(t, { inPerson: true });
   await db.update(itemRequests).set({ trustDepositAmount: "0" }).where(eq(itemRequests.id, noDeposit.request.id));
@@ -337,8 +340,9 @@ test("an in-person return with a deposit says the in-person deposit can be retur
   assert.equal(second.status, "completed");
   assert.deepEqual(
     (await state(noDeposit.request.id)).messages.map((m) => m.content),
-    ["✅ Item returned in good condition."],
+    ["✅ Return complete."],
   );
+  assert.deepEqual((await state(noDeposit.request.id)).messages[0].metadata, { eventType: "return_complete", returnDeposit: "none" });
 });
 
 test("persists the return release operation before Stripe and releases current and previous authorizations", async (t) => {

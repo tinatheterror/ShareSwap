@@ -1,5 +1,5 @@
 import { fmtCalendarDate } from "./dateUtils";
-import { depositConfirmedStamp, depositReleasedStamp } from "./depositCopy";
+import { depositConfirmedStamp, depositReleasedStamp, returnCompleteStamp } from "./depositCopy";
 
 /**
  * An inbox row whose last message is a chat event says what happened, worded exactly like that event's chat stamp (app/chat/[id].tsx), so the
@@ -35,6 +35,7 @@ export function inboxEventPreview(item: InboxEventItem, partnerName: string): st
       case "handoff_confirmed": return "🤝 Handoff confirmed";
       case "deposit_confirmed": return depositConfirmedStamp({ mode: meta.mode, depositMode: meta.depositMode });
       case "deposit_released": return depositReleasedStamp({ depositMode: meta.depositMode, amount: meta.amount, processingFeeRefunded: meta.processingFeeRefunded === true, rentalFeeRefunded: meta.rentalFeeRefunded === true }, iActor);
+      case "return_complete": return returnCompleteStamp(meta.returnDeposit, iActor);
       case "extension_accepted": return `✅ Extension accepted${meta.requestedEndDate ? ` — new return date: ${fmtCalendarDate(meta.requestedEndDate)}` : ""}`;
       case "extension_declined": return "❌ Extension declined";
       case "extension_requested": {

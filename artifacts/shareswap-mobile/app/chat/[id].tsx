@@ -33,7 +33,7 @@ import { PayRentalSheet } from "@/components/PayRentalSheet";
 import { HandoffSheet } from "@/components/HandoffSheet";
 import { ReturnConfirmationSheet } from "@/components/ReturnConfirmationSheet";
 import { OwnerReturnPinCard } from "@/components/OwnerReturnPinCard";
-import { useReturnPinState } from "@/lib/returnPin";
+import { useReturnPinState, REFUND_PENDING_SHORT } from "@/lib/returnPin";
 import { ConditionPhotosSheet } from "@/components/ConditionPhotosSheet";
 import { conditionPhotosKey } from "@/lib/conditionPhotos";
 import { PostReturnReviewSheet } from "@/components/PostReturnReviewSheet";
@@ -51,7 +51,7 @@ import { useModeration } from "@/components/ModerationActions";
 import { moderationErrorMessage } from "@/lib/moderation";
 import {
   resolveDepositPhase, depositSummaryLine, depositMethodSummaryLine, depositConfirmedStamp, claimOpenedBorrowerCopy, claimResolvedCardView,
-  claimOpenedOwnerLine, claimResolvedOwnerLine, depositReleasedStamp, CLAIM_REVIEW_TOP, claimReviewChargedLabel,
+  claimOpenedOwnerLine, claimResolvedOwnerLine, depositReleasedStamp, returnCompleteStamp, CLAIM_REVIEW_TOP, claimReviewChargedLabel,
   formatMoney, depositPhaseDescription, returnStampForViewer, returnReviewSettled, showReturnDeadline, payDepositButton,
 } from "@/lib/depositCopy";
 import { ownerWaitingText } from "@/lib/ownerWaiting";
@@ -795,7 +795,7 @@ export default function ChatScreen() {
 
   // ── Request card ─────────────────────────────────────────────────────────────
   // A return made with the Return PIN has no "not received": the owner confirms it or opens a dispute. Hidden until the answer is in.
-  const returnPinQuery = useReturnPinState(request?.id, !!request && isOwner && request.status === "RETURN_REQUESTED");
+  const returnPinQuery = useReturnPinState(request?.id, !!request && (isOwner || isBorrower) && request.status === "RETURN_REQUESTED");
   const returnPinEntered = !!request && request.status === "RETURN_REQUESTED" && (returnPinQuery.isPending || !!returnPinQuery.data?.entered);
 
   function renderRequestCard() {
@@ -1627,7 +1627,7 @@ export default function ChatScreen() {
             {status === "RETURN_REQUESTED" && isBorrower && (
               <View style={[card.infoBanner, { backgroundColor: "#f0fdf4", borderColor: "#bbf7d0" }]}>
                 <Text style={[card.infoBannerText, { color: "#15803d" }]}>
-                  Return initiated — waiting for the owner to confirm receipt.
+                  {returnPinQuery.data?.refundPending ? REFUND_PENDING_SHORT : "Return initiated — waiting for the owner to confirm receipt."}
                 </Text>
               </View>
             )}
@@ -1852,6 +1852,7 @@ export default function ChatScreen() {
                 et === "handoff_confirmed" ? "🤝 Handoff confirmed" :
                 et === "deposit_confirmed" ? depositConfirmedStamp(msg.metadata as { mode?: string | null }) :
                 et === "deposit_released" ? depositReleasedStamp(msg.metadata as { depositMode?: string | null; amount?: number | string | null; processingFeeRefunded?: boolean; rentalFeeRefunded?: boolean } | undefined, msg.senderId === (user as any)?.id) :
+                et === "return_complete" ? returnCompleteStamp((msg.metadata as { returnDeposit?: unknown } | null)?.returnDeposit, msg.senderId === user?.id) :
                 et === "extension_accepted" ? `✅ Extension accepted${extDate ? ` — new return date: ${fmtCalendarDate(extDate)}` : ""}` :
                 et === "extension_declined" ? `❌ Extension declined` :
                 et === "extension_requested" ? extensionRequestedStampText(actor, (msg.metadata as { days?: number } | null)?.days, extDate ? fmtCalendarDate(extDate) : null) :

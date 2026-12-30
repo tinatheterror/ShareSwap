@@ -13,12 +13,15 @@ import { Search, CheckCircle, Unlock, XCircle, ChevronLeft, ChevronRight, Dollar
 import { format } from "date-fns";
 import { formatCalendarDate } from "@/lib/utils";
 import { useDebounce } from "@/hooks/use-debounce";
+import { completeRefundLine } from "@/lib/admin-complete-copy";
 
 interface AdminTransaction {
   id: number;
   status: string;
   requestType: string;
   depositStatus: string | null;
+  depositMethod?: string | null;
+  depositMode?: string | null;
   trustDepositAmount: string | null;
   depositPaymentIntentId: string | null;
   startDate: string | null;
@@ -64,7 +67,7 @@ const ACTION_LABELS: Record<Action, string> = {
 };
 
 const ACTION_DESCRIPTIONS: Record<Action, string> = {
-  complete: "This will force the transaction to COMPLETED status, refund the deposit if it was paid in the app, mark the item as available again, and tell both people.",
+  complete: "This will force the transaction to COMPLETED status, refund the deposit if it was paid in the app (the processing fee stays, as in a normal return), mark the item as available again, and tell both people.",
   release_deposit: "This will cancel the Stripe authorization and mark the temporary deposit hold as released. The borrower is not charged. Both people are told.",
   cancel: "This will set the status to DECLINED, release any temporary deposit hold, and restore item availability.",
 };
@@ -234,6 +237,11 @@ export default function AdminTransactionsPage() {
           <div className="text-sm text-muted-foreground bg-gray-50 rounded-lg px-3 py-2">
             Transaction #{overrideTarget?.tx.id} · {overrideTarget?.tx.itemName} · {overrideTarget?.tx.status}
           </div>
+          {overrideTarget?.action === "complete" && (
+            <div className="text-sm font-medium bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-testid="complete-refund-line">
+              {completeRefundLine(overrideTarget.tx)}
+            </div>
+          )}
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setOverrideTarget(null)}>Cancel</Button>
             <Button

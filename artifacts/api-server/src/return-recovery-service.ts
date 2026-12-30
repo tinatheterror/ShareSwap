@@ -945,7 +945,14 @@ async function finalizeReturn(
     // The deposit's own notice (refunded / hold released, with the amount) is added below whenever the platform held or charged a
     // deposit, so the return notice only says the item came back: it must not repeat the refund.
     const announcesDepositRelease = !isInPerson && !!(row.request.depositPaymentIntentId || row.request.depositPreviousPaymentIntentId);
-    const finalNoticeMessage = depositCopy.returnConfirmedNotice(itemName, !isInPerson && !announcesDepositRelease, refundableDeposit);
+    // A hold keeps its older wording. Every other normal return (a refunded deposit, one handled in person, none) is "Return complete", which says
+    // nothing about the item's condition: nobody may have checked it.
+    const completeKind: depositCopy.ReturnCompleteDeposit | null = row.request.depositMode === "authorization" && !isInPerson
+      ? null
+      : isInPerson ? (hasDeposit ? "in_person" : "none") : announcesDepositRelease && refundableDeposit ? "refunded" : "none";
+    const finalNoticeMessage = completeKind
+      ? depositCopy.returnCompleteNotice(itemName, completeKind)
+      : depositCopy.returnConfirmedNotice(itemName, !isInPerson && !announcesDepositRelease, refundableDeposit);
     const [existingNotice] = await tx.select({ id: notifications.id })
       .from(notifications)
       .where(and(
@@ -973,13 +980,24 @@ async function finalizeReturn(
       });
     }
 
-    await tx.insert(messages).values({
-      content: depositCopy.returnConfirmedChat(hasDeposit, refundableDeposit, isInPerson && hasDeposit),
-      senderId: row.item.ownerId!,
-      receiverId: row.request.requesterId!,
-      messageType: "system",
-      requestId,
-    });
+    // One chat message for both people. For "Return complete" it is an event whose text is the neutral line (what an older app shows) and whose
+    // metadata says which deposit it was; the apps word it for the viewer. The owner is the sender, as for the other deposit stamps.
+    await tx.insert(messages).values(completeKind
+      ? {
+          content: depositCopy.RETURN_COMPLETE_NEUTRAL,
+          senderId: row.item.ownerId!,
+          receiverId: row.request.requesterId!,
+          messageType: "event" as const,
+          metadata: { eventType: depositCopy.RETURN_COMPLETE_EVENT, returnDeposit: completeKind },
+          requestId,
+        }
+      : {
+          content: depositCopy.returnConfirmedChat(hasDeposit, refundableDeposit, isInPerson && hasDeposit),
+          senderId: row.item.ownerId!,
+          receiverId: row.request.requesterId!,
+          messageType: "system" as const,
+          requestId,
+        });
 
     // No claim was opened: the hold is released (or a refundable charge refunded). The chat already has the
     // merged return stamp above, so only the durable notice is added here.

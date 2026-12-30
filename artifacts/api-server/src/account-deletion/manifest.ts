@@ -462,6 +462,15 @@ export const DELETION_MANIFEST: Record<string, TableManifest> = {
     anonymize: [],
     delete: [],
   },
+  return_pins: {
+    rows: "retain",
+    retention: "claim",
+    note: "The Return PIN of a booking and the tries made at it. A random 4-digit code with no person in it, useless once the booking is finished; it stays with the booking for the claim window as evidence of the handback and goes with it.",
+    userColumns: [],
+    keep: ["request_id", "pin", "created_at", "wrong_since_lock", "wrong_total", "locked_until", "support_locked_at", "entered_at", "refund_due_at"],
+    anonymize: [],
+    delete: [],
+  },
   security_claims: {
     rows: "retain",
     retention: "claim",

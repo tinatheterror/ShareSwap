@@ -59,7 +59,7 @@ import { connectCleanupFailures } from "@workspace/db";
 import { matchCatalog } from "../lib/lib/baby-catalog";
 import { sponsoredGames, gameSessions } from "@workspace/db";
 import { communityChallenges, challengeParticipants } from "@workspace/db";
-import { itemRequests, deliveryArrangements, extensionRequests, securityClaims, requestLifecycleEvents, depositSettlementOperations } from "@workspace/db";
+import { returnPins, itemRequests, deliveryArrangements, extensionRequests, securityClaims, requestLifecycleEvents, depositSettlementOperations } from "@workspace/db";
 import { reputationActivities, userReviews } from "@workspace/db";
 import { locationAlerts, swapMatches, swapCooldowns, farmingDetections, rentalReturns, platformCommissions, wishlists, wishlistOffers, referrals, rentalPayouts, achievements, userAchievements, itemAvailabilitySubscribers, userNotificationPrefs, userPushTokens } from "@workspace/db";
 import session from "express-session";
@@ -235,6 +235,8 @@ import { notifyReturnDisputeResolved } from "../dispute-resolved-notice";
 import { completeRequestsWithResolvedClaims } from "../request-claim-completion";
 import { notifyEarningsOnHold } from "../rental-earnings-held-notice";
 import { CLAIM_RESPONSE_REMINDER_EVERY_MS, pushClaimOpenedToBorrower, sendClaimResponseReminders } from "../claim-response-reminders";
+import { addReturnPinRoutes } from "../return-pin-routes";
+import { createReturnPin, usesReturnPin, getReturnPin, formatReportBy, runReturnPinRelease, RETURN_PIN_JOB, type ReleaseOutcome } from "../return-pin";
 import { RETURN_AUTO_CONFIRM_EVERY_MS, RETURN_AUTO_CONFIRM_JOB, resolveReturnAutoConfirmEnvMode, runReturnAutoConfirmSweep } from "../return-auto-confirm";
 import { claimCeiling, retryAdditionalCharges } from "../non-return-recovery";
 import {
@@ -1888,7 +1890,8 @@ async function runConfirmedReturnPostEffects(context: ReturnRecoveryContext) {
       item.ownerId!,
       request.id,
       item.id,
-      request.returnConditionRating || 5,
+      // An unrated PIN return (nobody answered within 48 hours) is counted as an ordinary good return: never a 5-star one.
+      request.returnConditionRating || (request.returnConditionRating === null ? 4 : 5),
       daysLate,
       hadCommunication,
     );
@@ -1980,6 +1983,8 @@ export interface ScheduledJobRunners {
   runClaimResponseReminders(): Promise<number>;
   runDepositOpenNotifications(): Promise<number>;
   runExtensionExpiry(): Promise<{ declined: number }>;
+  /** The Return PIN's 48-hour timer: refunds the deposits of returns whose owner did not answer. Throws when a refund failed (the job alerts watch it). */
+  runReturnPinRelease(mode: "dry-run" | "live", log: (line: string) => void, scope?: { onlyRequestIds?: number[] }): Promise<{ checked: number; released: number; skipped: number; failed: number }>;
 }
 
 export function registerRoutes(
@@ -9237,14 +9242,14 @@ Respond with ONLY the category name, nothing else.`
         .limit(1);
 
       if (!request) return res.status(404).json({ error: "Request not found" });
-      if (request.items.ownerId !== req.user.id) return res.status(403).json({ error: "Only the owner can view the handoff PIN" });
+      if (request.items.ownerId !== req.user.id) return res.status(403).json({ error: "Only the owner can view the Pickup PIN" });
       if (await rejectIfHandoffWindowClosed(requestId, res, req.user.id)) return;
 
       const pin = (request.item_requests as any).handoffPin;
       const pinExpiresAt = (request.item_requests as any).pinExpiresAt;
       const pinUsed = (request.item_requests as any).pinUsed;
 
-      if (!pin) return res.status(404).json({ error: "No PIN generated for this request" });
+      if (!pin) return res.status(404).json({ error: "No Pickup PIN has been made for this request" });
 
       // The owner's code stays hidden until the borrower has paid in the app: the deposit hold for a borrow of 3 days or less, the
       // refundable charge for a longer borrow, and the one rental payment (rental + deposit + fees) for a rental.
@@ -9266,7 +9271,7 @@ Respond with ONLY the category name, nothing else.`
       const expired = pinExpiresAt && new Date(pinExpiresAt) < new Date();
       return res.json({ pin: expired ? null : pin, pinExpiresAt, pinUsed, expired: !!expired });
     } catch (error) {
-      res.status(500).json({ error: "Failed to fetch PIN" });
+      res.status(500).json({ error: "Failed to fetch the Pickup PIN" });
     }
   });
 
@@ -9352,7 +9357,7 @@ Respond with ONLY the category name, nothing else.`
       if (!request) return res.status(404).json({ error: "Request not found" });
 
       const isBorrower = request.item_requests.requesterId === req.user.id;
-      if (!isBorrower) return res.status(403).json({ error: "Only the borrower can submit the PIN" });
+      if (!isBorrower) return res.status(403).json({ error: "Only the borrower can enter the Pickup PIN" });
 
       const requestType = request.item_requests.requestType;
       const isNoDepositType = requestType === "GIFT" || requestType === "SWAP";
@@ -9389,11 +9394,11 @@ Respond with ONLY the category name, nothing else.`
 
       // Check expiry
       if (!storedPin || (pinExpiresAt && new Date(pinExpiresAt) < new Date())) {
-        return res.status(400).json({ error: "This code has expired", expired: true });
+        return res.status(400).json({ error: "This Pickup PIN has expired", expired: true });
       }
 
       if (pinUsed) {
-        return res.status(400).json({ error: "This code has already been used", alreadyUsed: true });
+        return res.status(400).json({ error: "This Pickup PIN has already been used", alreadyUsed: true });
       }
 
       // Validate PIN
@@ -9405,11 +9410,11 @@ Respond with ONLY the category name, nothing else.`
             pinLockedUntil: sql`CASE WHEN COALESCE(${itemRequests.pinAttempts}, 0) + 1 >= ${HANDOFF_CODE_MAX_TRIES} THEN now() + ${HANDOFF_CODE_LOCKOUT_MINUTES} * interval '1 minute' ELSE ${itemRequests.pinLockedUntil} END`,
           } as any).where(eq(itemRequests.id, requestId)).returning({ attempts: itemRequests.pinAttempts, lockedUntil: itemRequests.pinLockedUntil });
           if (counted?.lockedUntil && counted.lockedUntil.getTime() > Date.now()) return res.status(429).json(lockoutBody(counted.lockedUntil));
-          return res.status(400).json({ error: "That code didn't match", incorrect: true, attemptsRemaining: HANDOFF_CODE_MAX_TRIES - (counted?.attempts ?? 0) });
+          return res.status(400).json({ error: "That Pickup PIN didn't match", incorrect: true, attemptsRemaining: HANDOFF_CODE_MAX_TRIES - (counted?.attempts ?? 0) });
         }
         await db.update(itemRequests).set({ pinAttempts: pinAttempts + 1 } as any).where(eq(itemRequests.id, requestId));
         const remaining = 5 - (pinAttempts + 1);
-        return res.status(400).json({ error: "That code didn't match", incorrect: true, attemptsRemaining: remaining });
+        return res.status(400).json({ error: "That Pickup PIN didn't match", incorrect: true, attemptsRemaining: remaining });
       }
 
       // ✅ Correct PIN — complete the handoff immediately
@@ -9447,8 +9452,11 @@ Respond with ONLY the category name, nothing else.`
         sql`${itemRequests.pinUsed} IS NOT TRUE`,
       )).returning({ id: itemRequests.id });
       if (!claimedHandoff) {
-        return res.status(409).json({ error: "This request changed before the code could be used. Please refresh and try again." });
+        return res.status(409).json({ error: "This request changed before the Pickup PIN could be used. Please refresh and try again." });
       }
+
+      // A borrow or rental gets its Return PIN now (a gift or a swap has no return). Without one the return uses the old flow.
+      if (!isGiftOrSwapPin) await createReturnPin(requestId);
 
       // For BORROW, charge/earn ShareCoins at handoff
       // Use counter-proposed dates if present — they are the agreed-upon dates after negotiation
@@ -9497,7 +9505,7 @@ Respond with ONLY the category name, nothing else.`
         }
       } else if (isSwapPin) {
         await db.insert(messages).values({
-          content: `🔄 Swap confirmed via PIN — items successfully exchanged!`,
+          content: `🔄 Swap confirmed with the Pickup PIN — items successfully exchanged!`,
           senderId: ownerId, receiverId: borrowerId, messageType: "system", requestId,
         });
 
@@ -9510,7 +9518,7 @@ Respond with ONLY the category name, nothing else.`
         }, { reason: "handoff_pin" });
       } else {
         const periodType = requestType === "RENT" ? "rental" : "borrow";
-        await db.insert(messages).values({ content: `🤝 Handoff confirmed via PIN — ${periodType} period has started`, senderId: ownerId, receiverId: borrowerId, messageType: "system", requestId });
+        await db.insert(messages).values({ content: `🤝 Handoff confirmed with the Pickup PIN — ${periodType} period has started`, senderId: ownerId, receiverId: borrowerId, messageType: "system", requestId });
         // For RENT: release rental earnings to owner at handoff (not at return)
         if (requestType === 'RENT' && request.item_requests.rentalAmount) {
           try {
@@ -9523,19 +9531,19 @@ Respond with ONLY the category name, nothing else.`
 
       const _hn = (s: string) => s.length > 20 ? s.slice(0, 20) + "…" : s;
       const _handoffMsg = isGiftPin
-        ? `Gifted "${_hn(request.items.name)}" — handoff confirmed via code.`
+        ? `Gifted "${_hn(request.items.name)}" — handoff confirmed with the Pickup PIN.`
         : isSwapPin
-        ? `Swapped "${_hn(request.items.name)}" — handoff confirmed via code.`
-        : `Received "${_hn(request.items.name)}" via code. ${requestType === "RENT" ? "Rental" : "Borrow"} period started.`;
+        ? `Swapped "${_hn(request.items.name)}" — handoff confirmed with the Pickup PIN.`
+        : `Received "${_hn(request.items.name)}" with the Pickup PIN. ${requestType === "RENT" ? "Rental" : "Borrow"} period started.`;
       await db.insert(notifications).values([
         { userId: ownerId, type: "handoff_confirmed", title: "Handoff Confirmed", message: _handoffMsg, itemId: request.items.id, requestId },
         { userId: borrowerId, type: "handoff_confirmed", title: "Handoff Confirmed", message: _handoffMsg, itemId: request.items.id, requestId },
       ]);
 
-      res.json({ success: true, confirmed: true, message: isGiftPin ? "Gift confirmed via PIN!" : isSwapPin ? "Swap confirmed via PIN!" : "Handoff confirmed via PIN!" });
+      res.json({ success: true, confirmed: true, message: isGiftPin ? "Gift confirmed with the Pickup PIN!" : isSwapPin ? "Swap confirmed with the Pickup PIN!" : "Handoff confirmed with the Pickup PIN!" });
     } catch (error: any) {
       console.error("Error verifying handoff PIN:", error);
-      res.status(500).json({ error: "Failed to verify PIN" });
+      res.status(500).json({ error: "Failed to verify the Pickup PIN" });
     }
   });
 
@@ -9761,6 +9769,11 @@ Respond with ONLY the category name, nothing else.`
         if (request.item_requests.status !== "IN_PROGRESS") {
           return { status: 400, error: "Request is not in progress" };
         }
+        // A request with a Return PIN is handed back by typing it (POST /api/requests/:id/return-pin/verify), never by marking it returned alone.
+        const [returnPinRow] = await tx.select().from(returnPins).where(eq(returnPins.requestId, requestId)).limit(1);
+        if (usesReturnPin(returnPinRow)) {
+          return { status: 409, error: "Enter the Return PIN to return this item." };
+        }
         if (
           e2eTestModeEnabled() &&
           req.get("x-e2e-simulate-failure") === "borrower-return-request"
@@ -9871,6 +9884,14 @@ Respond with ONLY the category name, nothing else.`
   privateUpload("/api/uploads/dispute-evidence", "dispute_evidence", "Dispute evidence");
   privateUpload("/api/uploads/claim-evidence", "claim_evidence", "Claim evidence");
   addConditionPhotoRoutes(app, { csrfProtection, upload });
+  addReturnPinRoutes(app, {
+    csrfProtection,
+    now: () => currentTime(),
+    sendFrame: (userId, frame) => sendFrame(userId, frame),
+    sendPush: (userId, payload) => sendPushToUser(userId, payload as any, "requests"),
+    // A deposit handled in person has nothing to wait for: the return is completed the moment the PIN is typed.
+    completeReturn: (requestId) => confirmApprovedReturn({ requestId, unrated: true, stripeClient: (options.stripe ?? stripe) as any, onCompleted: runConfirmedReturnPostEffects }),
+  });
 
   const servePrivateFile: express.RequestHandler = async (req, res) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
@@ -9908,6 +9929,10 @@ Respond with ONLY the category name, nothing else.`
       }
       if (request.item_requests.status !== "RETURN_REQUESTED") {
         return res.status(400).json({ error: "No return pending" });
+      }
+      // The borrower typed the Return PIN, which only the owner has: "not received" does not apply. The owner confirms, or opens a dispute.
+      if ((await getReturnPin(requestId))?.enteredAt) {
+        return res.status(409).json({ error: "This item was returned with the Return PIN. Confirm the return, or open a dispute to report a problem." });
       }
       const [updated] = await db
         .update(itemRequests)
@@ -9977,6 +10002,19 @@ Respond with ONLY the category name, nothing else.`
       // A completed return owned by this service is idempotently retryable.
       // Other terminal states retain the existing "no return pending" response.
       const isAlreadyCompleted = ["COMPLETED", "COMPLETED_EARLY"].includes(request.item_requests.status);
+      const returnPinRow = await getReturnPin(requestId);
+      // A Return PIN return with a deposit paid in person is completed the moment the PIN is typed. The owner can still rate the condition
+      // here, once: the rating, notes and photo are saved. No claim is possible (the deposit is not ours), so nothing else happens.
+      if (isAlreadyCompleted && returnPinRow?.enteredAt && request.item_requests.depositMethod === "in_person") {
+        if (request.item_requests.returnConditionRating == null) {
+          const rating = sameCondition === false || sameCondition === "false" ? Number(conditionRating) || 1 : 5;
+          await db.update(itemRequests).set({
+            returnConditionRating: rating, returnConditionNotes: conditionNotes ?? null, returnConditionOk: !(sameCondition === false || sameCondition === "false"),
+            ...(disputePhotoUrl ? { returnDisputePhotoUrl: String(disputePhotoUrl) } : {}),
+          }).where(and(eq(itemRequests.id, requestId), isNull(itemRequests.returnConditionRating)));
+        }
+        return res.json({ success: true, ratingSaved: true, alreadyCompleted: true, depositReleased: false, message: "Thanks. The condition is saved." });
+      }
       if (request.item_requests.status !== "RETURN_REQUESTED" && !(isAlreadyCompleted && !triggerDispute)) {
         return res.status(400).json({ error: "No return pending" });
       }
@@ -10018,6 +10056,12 @@ Respond with ONLY the category name, nothing else.`
       // A deposit hold that has been released, or is past its claim deadline, has nothing left to capture: no claim is created. The return is
       // still confirmed with the condition and notes the owner gave (so they can leave a review), and they are told why.
       const heldNoClaimMessage = triggerDispute && !inPersonClaimBlocked ? releasedHoldNoClaimMessage(request.item_requests as any, new Date()) : null;
+      // In the 48 hours of a Return PIN return, a damage report that cannot open its claim must not confirm the return or refund the deposit:
+      // the owner is told and can try again before the deadline.
+      if (triggerDispute && returnPinRow?.enteredAt && request.item_requests.status === "RETURN_REQUESTED" && (heldNoClaimMessage || inPersonClaimBlocked)) {
+        const until = returnPinRow.refundDueAt ? ` Try again before ${formatReportBy(returnPinRow.refundDueAt)}.` : "";
+        return res.status(409).json({ error: `The claim could not be opened, so the return was not confirmed and the deposit was not refunded.${until}` });
+      }
       // Handle dispute if owner reports damage
       if (triggerDispute && !inPersonClaimBlocked && !heldNoClaimMessage) {
         const terminalClaim = await claimDepositTerminalAction(requestId, "dispute");
@@ -10125,7 +10169,7 @@ Respond with ONLY the category name, nothing else.`
         conditionRating,
         conditionNotes,
         sameCondition,
-        stripeClient: stripe as any,
+        stripeClient: (options.stripe ?? stripe) as any,
         onCompleted: runConfirmedReturnPostEffects,
         beforeFinalization: e2eTestModeEnabled() &&
           req.get("x-e2e-simulate-failure") === "owner-return-finalization"
@@ -11712,6 +11756,21 @@ Respond with ONLY the category name, nothing else.`
     if (failed > 0) throw new Error(`${failed} extension request(s) could not be declined`);
     return { declined };
   };
+  // The Return PIN's 48-hour timer. confirmApprovedReturn does the refund under one lock per request with one Stripe key per refund, refuses a
+  // request with a claim open, and is safe to run again, so a refund that failed stays open and the next run (or return recovery) finishes it.
+  // No rating is written. Whatever RETURN_PIN says now, a return already waiting is finished: nothing here reads that switch.
+  const returnPinReleaseOne = async (requestId: number): Promise<ReleaseOutcome> => {
+    const result = await confirmApprovedReturn({ requestId, unrated: true, stripeClient: (options.stripe ?? stripe) as any, onCompleted: runConfirmedReturnPostEffects });
+    if (result.status === "completed") return result.alreadyCompleted ? "busy" : "released";
+    if (result.status === "not_found") return "busy";
+    if (result.status === "pending") return result.busy ? "busy" : "failed";
+    return /fence|snapshot/i.test(result.error) ? "failed" : /claim|dispute/i.test(result.error) ? "claim_open" : "busy";
+  };
+  const returnPinReleasePass = async (mode: "dry-run" | "live", log: (line: string) => void, scope?: { onlyRequestIds?: number[] }) => {
+    const result = await runReturnPinRelease({ now: currentTime(), release: returnPinReleaseOne, dryRun: mode !== "live", log, ...(scope?.onlyRequestIds ? { onlyRequestIds: scope.onlyRequestIds } : {}) });
+    if (result.failed > 0) throw new Error(`${result.failed} Return PIN refund(s) failed and stay open to retry`);
+    return result;
+  };
   options.onScheduledJobs?.({
     runReturnRecovery: async () => {
       const { checked, completed, pending } = await recoverPendingApprovedReturns({
@@ -11732,6 +11791,7 @@ Respond with ONLY the category name, nothing else.`
     runClaimResponseReminders: () => sendClaimResponseReminders(currentTime()),
     runDepositOpenNotifications: () => sendDepositOpenNotifications(currentTime()),
     runExtensionExpiry: () => extensionExpiryPass(),
+    runReturnPinRelease: (mode, log, scope) => returnPinReleasePass(mode, log, scope),
   });
   if (
     options.startBackgroundJobs !== false &&
@@ -13897,6 +13957,33 @@ Respond with ONLY the category name, nothing else.`
         notifyAvailabilitySubscribers(request.item_requests.itemId, request.items.name).catch(() => {});
       } else {
         return res.status(400).json({ message: "Unknown action" });
+      }
+
+      // Support finishing a return (for example a borrower locked out of the Return PIN, or an owner who never showed up) tells both people.
+      if (action === "complete" || action === "release_deposit") {
+        try {
+          const refunded = request.item_requests.depositMethod !== "in_person" && !!request.item_requests.depositPaymentIntentId;
+          const name = request.items.name.length > 20 ? `${request.items.name.slice(0, 20)}…` : request.items.name;
+          const ownerLine = action === "complete"
+            ? `Support completed the return of "${name}".${refunded ? " The deposit was refunded to the borrower." : ""}`
+            : `Support released the deposit on "${name}".`;
+          const borrowerLine = action === "complete"
+            ? `Support completed the return of "${name}".${refunded ? " Your deposit was refunded." : ""}`
+            : `Support released your deposit on "${name}".`;
+          const parties = [
+            { userId: request.items.ownerId, message: ownerLine },
+            { userId: request.item_requests.requesterId, message: borrowerLine },
+          ].filter((p): p is { userId: number; message: string } => typeof p.userId === "number");
+          for (const party of parties) {
+            await db.insert(notifications).values({ userId: party.userId, type: "admin_return_completed", title: "Return completed by support", message: party.message, itemId: request.items.id, requestId, isRead: false });
+            sendPushToUser(party.userId, { title: "Return completed by support", body: party.message, data: { screen: "chat", requestId, itemId: request.items.id } }, "requests").catch(() => {});
+          }
+          if (request.items.ownerId && request.item_requests.requesterId) {
+            await db.insert(messages).values({ content: `✅ ${action === "complete" ? "Support completed this return." : "Support released the deposit."}${refunded ? " The deposit was refunded." : ""}`, senderId: request.items.ownerId, receiverId: request.item_requests.requesterId, messageType: "system", requestId });
+          }
+        } catch (noticeError) {
+          console.error("Admin override: could not tell both people:", noticeError);
+        }
       }
 
       res.json({ success: true, action });

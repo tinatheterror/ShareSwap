@@ -1,4 +1,4 @@
-import { ACCOUNT_DELETION_JOB, HANDOFF_DEADLINES_JOB, REQUEST_EXPIRY_JOB, resolveAccountDeletionEnvMode, resolveJobSwitch, timerRunName, type SwitchDecision, type SwitchQuery } from "./job-switches";
+import { ACCOUNT_DELETION_JOB, HANDOFF_DEADLINES_JOB, REQUEST_EXPIRY_JOB, RETURN_PIN_RELEASE_JOB, resolveAccountDeletionEnvMode, resolveJobSwitch, timerRunName, type SwitchDecision, type SwitchQuery } from "./job-switches";
 import { resolveJobMode, type JobMode } from "./scheduled-job-options";
 
 // Emails support when a job that moves money, enforces a deadline or deletes data stops doing its work.
@@ -48,6 +48,8 @@ export function watchedJobs(env: NodeJS.ProcessEnv = process.env): WatchedJob[] 
   const both = (job: string) => [job, timerRunName(job)];
   return [
     { job: "return-recovery", label: "Return recovery", runNames: both("return-recovery"), envMode: "live", staleAfterMs: 15 * MINUTES },
+    // The Return PIN's 48-hour timer runs only in the script. It reads no RETURN_PIN switch: a return already waiting is always finished.
+    { job: RETURN_PIN_RELEASE_JOB, label: "Return PIN refunds", runNames: [RETURN_PIN_RELEASE_JOB], envMode: "live", staleAfterMs: 15 * MINUTES },
     { job: "earnings-release", label: "Rental earnings release", runNames: both("earnings-release"), envMode: "live", staleAfterMs: 15 * MINUTES },
     { job: HANDOFF_DEADLINES_JOB, label: "Handoff sweep", runNames: both(HANDOFF_DEADLINES_JOB), envMode: resolveJobMode(env.SCHEDULED_JOBS_HANDOFF_MODE), staleAfterMs: 15 * MINUTES },
     // The API server's timer never expires anything, so only the script's own row counts.
@@ -133,6 +135,8 @@ export interface RecordChecks {
   handoffs: (now: Date) => Promise<StuckRecord[]>;
   /** Requests past their expiry cutoff the sweep has not expired. */
   expiries: (now: Date) => Promise<StuckRecord[]>;
+  /** Return PIN returns whose 48 hours are long over, with no claim open, and the deposit still not refunded. */
+  pinRefunds: (now: Date) => Promise<StuckRecord[]>;
 }
 
 export interface MonitorDeps {
@@ -202,6 +206,11 @@ const STUCK: Record<keyof RecordChecks, { label: string; what: (id: number, sinc
     label: "Handoff deadline",
     what: (id, since) => `Request #${id} passed its handoff deadline on ${utc(since)} and the sweep has not acted on it.`,
     todo: "Check the Handoff sweep is live and succeeding (see the job alerts above or run the scheduled_job_runs query), then search the log for '[handoff-deadlines]' and the request number.",
+  },
+  pinRefunds: {
+    label: "Return PIN refund",
+    what: (id, since) => `The deposit of the return on request #${id} should have been refunded after 48 hours (due ${utc(since)}) and has not been.`,
+    todo: "Search the deployment log for '[return-pin]' and the request number to see why the refund fails (usually Stripe). The return stays open and is retried every minute; an admin can also use Complete on the Transactions page.",
   },
   expiries: {
     label: "Request expiry",
@@ -307,7 +316,7 @@ export async function runJobAlertMonitor(deps: MonitorDeps): Promise<MonitorResu
   const lastRecordCheck = state.recordsCheckedAt ? new Date(state.recordsCheckedAt) : null;
   const dueForRecords = !lastRecordCheck || now.getTime() - lastRecordCheck.getTime() >= RECORD_CHECK_EVERY_MS;
   if (dueForRecords) {
-    const kinds: (keyof RecordChecks)[] = ["returns", "earnings", ...(liveJobs.has(HANDOFF_DEADLINES_JOB) ? (["handoffs"] as const) : []), ...(liveJobs.has(REQUEST_EXPIRY_JOB) ? (["expiries"] as const) : []), ...(liveJobs.has(ACCOUNT_DELETION_JOB) ? (["deletions"] as const) : [])];
+    const kinds: (keyof RecordChecks)[] = ["returns", "earnings", ...(liveJobs.has(HANDOFF_DEADLINES_JOB) ? (["handoffs"] as const) : []), ...(liveJobs.has(REQUEST_EXPIRY_JOB) ? (["expiries"] as const) : []), ...(liveJobs.has(ACCOUNT_DELETION_JOB) ? (["deletions"] as const) : []), ...(liveJobs.has(RETURN_PIN_RELEASE_JOB) ? (["pinRefunds"] as const) : [])];
     const found: NonNullable<MonitorState["recordProblems"]> = [];
     const failedKinds = new Set<string>();
     const seenKeys = new Set<string>();

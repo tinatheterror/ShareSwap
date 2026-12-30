@@ -25,6 +25,9 @@ jest.mock("@/hooks/useColors", () => ({
   }),
 }));
 
+// The Return PIN lookup is covered in ReturnPin.test.tsx; here it must not touch the api mock these tests count calls on.
+jest.mock("@/lib/returnPin", () => ({ useReturnPinState: () => ({ data: null, isPending: false }) }));
+
 jest.mock("@/lib/api", () => ({
   apiGet: jest.fn(),
   apiPost: jest.fn(),

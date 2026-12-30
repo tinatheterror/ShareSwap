@@ -32,6 +32,8 @@ import { PayDepositSheet } from "@/components/PayDepositSheet";
 import { PayRentalSheet } from "@/components/PayRentalSheet";
 import { HandoffSheet } from "@/components/HandoffSheet";
 import { ReturnConfirmationSheet } from "@/components/ReturnConfirmationSheet";
+import { OwnerReturnPinCard } from "@/components/OwnerReturnPinCard";
+import { useReturnPinState } from "@/lib/returnPin";
 import { ConditionPhotosSheet } from "@/components/ConditionPhotosSheet";
 import { conditionPhotosKey } from "@/lib/conditionPhotos";
 import { PostReturnReviewSheet } from "@/components/PostReturnReviewSheet";
@@ -792,6 +794,10 @@ export default function ChatScreen() {
   });
 
   // ── Request card ─────────────────────────────────────────────────────────────
+  // A return made with the Return PIN has no "not received": the owner confirms it or opens a dispute. Hidden until the answer is in.
+  const returnPinQuery = useReturnPinState(request?.id, !!request && isOwner && request.status === "RETURN_REQUESTED");
+  const returnPinEntered = !!request && request.status === "RETURN_REQUESTED" && (returnPinQuery.isPending || !!returnPinQuery.data?.entered);
+
   function renderRequestCard() {
     if (!request) return null;
 
@@ -1383,7 +1389,7 @@ export default function ChatScreen() {
                 disabled={anyMutating}
               >
                 <Feather name="key" size={14} color="#fff" />
-                <Text style={[card.btnLabel, { color: "#fff" }]}>Show handoff code</Text>
+                <Text style={[card.btnLabel, { color: "#fff" }]}>Show Pickup PIN</Text>
               </Pressable>
             )}
 
@@ -1393,7 +1399,7 @@ export default function ChatScreen() {
                 style={[card.btn, { backgroundColor: "#4f46e5", borderColor: "#4f46e5" }]}
                 onPress={() => setShowHandoffSheetBorrower(true)}
               >
-                <Text style={[card.btnLabel, { color: "#fff" }]}>Enter handoff code</Text>
+                <Text style={[card.btnLabel, { color: "#fff" }]}>Enter Pickup PIN</Text>
               </Pressable>
             )}
 
@@ -1535,6 +1541,7 @@ export default function ChatScreen() {
             {/* IN_PROGRESS — owner */}
             {status === "IN_PROGRESS" && isOwner && !isReturnLifecycle && (
               <View style={{ gap: 8 }}>
+                <OwnerReturnPinCard requestId={request.id} status={status} />
                 <View style={[card.infoBanner, { backgroundColor: colors.muted, borderColor: colors.border }]}>
                   <Text style={[card.infoBannerText, { color: colors.foreground, fontFamily: "Inter_600SemiBold", marginBottom: 3 }]}>
                     Handoff completed
@@ -1602,7 +1609,7 @@ export default function ChatScreen() {
                 <Text style={[card.btnLabel, card.btnLabelCompact, { color: "#fff" }]}>Confirm return</Text>
               </Pressable>
             )}
-            {mayConfirmReturn && (
+            {mayConfirmReturn && !returnPinEntered && (
               <Pressable
                 testID="return-not-received"
                 style={{ alignItems: "center", paddingVertical: 2, marginTop: -6 }}

@@ -120,7 +120,7 @@ function baseLane(input: LaneInput, viewerId: number, otherParty: string, now: D
     case "ACCEPTED":
       if (kind === "GIFT") {
         return isBorrower
-          ? action("Enter handoff code", `Ask ${otherParty} for the handoff code after pickup`)
+          ? action("Enter Pickup PIN", `Ask ${otherParty} for the Pickup PIN after pickup`)
           : progress(`Waiting on ${otherParty} to pick up the gift`);
       }
       if (kind === "SWAP") return progress(`Arrange the exchange with ${otherParty}`);

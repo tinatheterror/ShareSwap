@@ -18,7 +18,7 @@ function world() {
   const runs = new Map<string, RunRow>();
   const modes = new Map<string, JobMode>();
   const switchedAt = new Map<string, Date>();
-  const checkResults: Record<keyof RecordChecks, StuckRecord[] | Error> = { returns: [], deletions: [], earnings: [], handoffs: [], expiries: [] };
+  const checkResults: Record<keyof RecordChecks, StuckRecord[] | Error> = { returns: [], deletions: [], earnings: [], handoffs: [], expiries: [], pinRefunds: [] };
   const sent: { subject: string; heading: string; lines: string[]; footer: string[] }[] = [];
   const logs: string[] = [];
   const control = { sendFails: 0, dryRun: false };
@@ -29,7 +29,7 @@ function world() {
     if (r instanceof Error) throw r;
     return r;
   };
-  const checks: RecordChecks = { returns: check("returns"), deletions: check("deletions"), earnings: check("earnings"), handoffs: check("handoffs"), expiries: check("expiries") };
+  const checks: RecordChecks = { returns: check("returns"), deletions: check("deletions"), earnings: check("earnings"), handoffs: check("handoffs"), expiries: check("expiries"), pinRefunds: check("pinRefunds") };
 
   const query = async (text: string, params: unknown[]) => {
     if (text.includes("FROM scheduled_job_runs")) {

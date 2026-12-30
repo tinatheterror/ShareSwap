@@ -238,8 +238,8 @@ describe("depositTerm", () => {
 
 describe("in-person deposit reminders", () => {
   it("name the agreed deposit amount, and fall back to plain deposit without one", () => {
-    expect(inPersonDepositReminder("owner", "42.00")).toBe("💵 Get the $42 deposit first, then share the code.");
-    expect(inPersonDepositReminder("borrower", 42)).toBe("💵 Give the owner the $42 deposit, then ask for the code.");
-    expect(inPersonDepositReminder("owner", null)).toBe("💵 Get the deposit first, then share the code.");
+    expect(inPersonDepositReminder("owner", "42.00")).toBe("💵 Get the $42 deposit first, then share the Pickup PIN.");
+    expect(inPersonDepositReminder("borrower", 42)).toBe("💵 Give the owner the $42 deposit, then ask for the Pickup PIN.");
+    expect(inPersonDepositReminder("owner", null)).toBe("💵 Get the deposit first, then share the Pickup PIN.");
   });
 });

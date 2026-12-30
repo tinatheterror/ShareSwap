@@ -960,7 +960,7 @@ test("sweep: reminds both people once, a few hours before the cutoff", async () 
   assert.equal(first.remindedCount, 1);
   const reminders = await notes(id, "handoff_deadline_reminder");
   assert.deepEqual(reminders.map((n) => n.userId).sort(), [ownerId, borrowerId].sort());
-  assert.equal(reminders[0].message, "Enter the code by Oct 4, 11:59 PM or it expires.");
+  assert.equal(reminders[0].message, "Enter Pickup PIN by Oct 4, 11:59 PM or it expires.");
   assert.match(reminders[0].title, /^Hand off soon: /);
   assert.deepEqual(pushes.sort(), [ownerId, borrowerId].sort());
   assert.equal((await load(id)).status, "DEPOSIT_CONFIRMED", "a reminder changes nothing else");

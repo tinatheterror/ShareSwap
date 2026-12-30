@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import cookieParser from "cookie-parser";
 import express from "express";
 import { eq, inArray } from "drizzle-orm";
-import { db, itemRequests, items, pool, users, verifications } from "@workspace/db";
+import { db, itemRequests, items, pool, returnPins, users, verifications } from "@workspace/db";
 import { hashPassword } from "./auth.js";
 import { enterHandoffCode } from "./handoff-test-helpers.js";
 import { registerRoutes } from "./routes/routes.js";
@@ -162,7 +162,9 @@ test("an email-only lender accepts a borrow, confirms the handoff and confirms t
   const borrowerHandoff = await enterHandoffCode(borrower, id);
   assert.equal(borrowerHandoff.status, 200, await borrowerHandoff.clone().text());
 
-  const returned = await borrower.post(`/api/requests/${id}/return`, {});
+  // Pickup created the Return PIN: the borrower hands the item back by typing it.
+  const [pinRow] = await db.select({ pin: returnPins.pin }).from(returnPins).where(eq(returnPins.requestId, id));
+  const returned = await borrower.post(`/api/requests/${id}/return-pin/verify`, { pin: pinRow.pin });
   assert.equal(returned.status, 200, await returned.clone().text());
 
   const confirmed = await owner.post(`/api/requests/${id}/confirm-return`, { conditionRating: 5, sameCondition: true });

@@ -1211,7 +1211,7 @@ export default function FAQPage() {
                   <p className="text-sm" data-testid="text-faq-hold-timing">
                     For a borrow of 3 days or less, you pay the deposit hold
                     from 12:00 AM (Vancouver time) on the day before the borrow
-                    starts, not earlier, and the owner's handoff code is not
+                    starts, not earlier, and the owner's Pickup PIN is not
                     shown until the hold is placed. The owner can open a claim
                     until 24 hours before the hold expires; after that the hold
                     is released and the owner is no longer covered by it.
@@ -1248,7 +1248,7 @@ export default function FAQPage() {
                         You can pay as soon as the request is accepted. Pay
                         within 48 hours of acceptance, or the request expires.
                         We remind you 24 hours and 6 hours before it does. The
-                        owner's handoff code is not shown until you have paid.
+                        owner's Pickup PIN is not shown until you have paid.
                       </p>
                       <p className="text-sm" data-testid="text-faq-fee-rules">
                         In-app deposits are a refundable charge plus a

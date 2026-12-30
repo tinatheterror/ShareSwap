@@ -15,6 +15,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+import { useReturnPinState } from "@/lib/return-pin";
+import { ReturnPinEntry } from "./return-pin-entry";
 import {
   RotateCcw,
   Loader2,
@@ -80,6 +82,10 @@ export function ReturnConfirmationModal({
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [recoveryPending, setRecoveryPending] = useState(false);
   const completionHandled = useRef(false);
+  // The Return PIN of this request, if it has one (the server's answer; a failed read means the old flow).
+  const pinQuery = useReturnPinState(requestId, isOpen);
+  const pin = pinQuery.data ?? null;
+  const enteredPin = !!pin?.entered;
 
   useEffect(() => {
     setRecoveryPending(false);
@@ -251,6 +257,22 @@ export function ReturnConfirmationModal({
             </DialogTitle>
           </DialogHeader>
 
+          {pin?.usesReturnPin && !pin.entered ? (
+            <div className="py-4">
+              <ReturnPinEntry
+                requestId={requestId}
+                state={pin}
+                onReturned={(result) => {
+                  toast(result.inPerson
+                    ? { title: "Return confirmed", description: "Remember to collect your deposit back in person." }
+                    : { title: "Return recorded", description: result.message || "Your deposit is refunded when the owner confirms, or automatically after 48 hours unless a problem is reported." });
+                  queryClient.invalidateQueries({ queryKey: ["/api/requests"] });
+                  queryClient.invalidateQueries({ queryKey: ["/api/inbox"] });
+                  onSuccess();
+                }}
+              />
+            </div>
+          ) : (<>
           <div className="overflow-y-auto flex-1 -mx-1 px-1">
           <div className="space-y-4 py-4">
             {isEarlyReturn && (
@@ -315,6 +337,7 @@ export function ReturnConfirmationModal({
               {isEarlyReturn ? "Initiate Early Return" : "Return Item"}
             </Button>
           </div>
+          </>)}
         </DialogContent>
       </Dialog>
     );
@@ -332,6 +355,12 @@ export function ReturnConfirmationModal({
 
         <div className="overflow-y-auto flex-1 -mx-1 px-1">
         <div className="space-y-4 py-4">
+          {enteredPin && pin?.reportByText && !pin.inPerson && (
+            <p data-testid="report-damage-by" className="text-sm font-medium text-amber-800">Report damage by {pin.reportByText}</p>
+          )}
+          {enteredPin && pin?.inPerson && (
+            <p data-testid="give-deposit-back" className="text-sm font-medium text-amber-800">If you haven't already, give the deposit back.</p>
+          )}
           {recoveryPending && (
             <div role="status" className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
               Return confirmation is being recovered. Checking for completion—you can retry safely or close this dialog.
@@ -566,7 +595,7 @@ export function ReturnConfirmationModal({
                 ) : (
                   <>
                     <CheckCircle2 className="h-4 w-4 mr-2" />
-                    Confirm Return
+                    {enteredPin ? (pin?.inPerson ? "Confirm" : "Confirm & refund deposit") : "Confirm Return"}
                   </>
                 )}
               </>

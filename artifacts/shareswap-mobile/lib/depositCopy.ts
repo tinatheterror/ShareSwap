@@ -208,8 +208,8 @@ export function inPersonDepositReminder(role: "owner" | "borrower", amount?: num
   const n = amount == null || amount === "" ? NaN : Number(amount);
   const dep = Number.isFinite(n) ? `${formatMoney(n)} deposit` : "deposit";
   return role === "owner"
-    ? `💵 Get the ${dep} first, then share the code.`
-    : `💵 Give the owner the ${dep}, then ask for the code.`;
+    ? `💵 Get the ${dep} first, then share the Pickup PIN.`
+    : `💵 Give the owner the ${dep}, then ask for the Pickup PIN.`;
 }
 
 // ── Claim copy ──────────────────────────────────────────────────────────────

@@ -44,7 +44,7 @@ export type { JobMode };
 // Anything unrecognised is a dry run, never a live one.
 //
 // Every step also honours a kill switch in the database: a job_switches row named after the step
-// (return-recovery, request-expiry, handoff-deadlines, overdue-reminders, rate-limit-cleanup, account-deletion-finalize, earnings-release, deposit-payment-reminders, deposit-open-notifications, claim-response-reminders, extension-expiry, job-alerts; mode
+// (return-recovery, request-expiry, handoff-deadlines, overdue-reminders, rate-limit-cleanup, account-deletion-finalize, earnings-release, return-pin-release, deposit-payment-reminders, deposit-open-notifications, claim-response-reminders, extension-expiry, job-alerts; mode
 // live | dry-run | off) overrides the environment mode in either direction; no row means the
 // environment decides; a table that cannot be read skips the step for that run (nothing is run,
 // nothing is enabled). Steps with no dry-run (all but the two sweeps) skip on dry-run. A skipped step
@@ -433,6 +433,21 @@ export function buildSteps(
       if (!g.run) return g.result;
       const r = await jobs.runEarningsRelease();
       return { summary: `found=${r.found} released=${r.released}` };
+    },
+  });
+
+  // The Return PIN's 48-hour timer: refunds the deposit of a return whose owner neither confirmed it nor opened a claim within 48 hours of the PIN
+  // being typed (return-pin.ts). Only this script runs it. Every refund is done under one lock per request with one Stripe key, never for a
+  // request with a claim open, and a failed refund stays open and fails the run (so the job alerts email support). It does not read RETURN_PIN:
+  // a return already waiting is finished whatever that switch says. There is no dry run, so a dry-run switch skips it.
+  steps.push({
+    name: "return-pin-release",
+    everyMs: 0,
+    async run({ log }) {
+      const g = await gate("return-pin-release", "live", false, log);
+      if (!g.run) return g.result;
+      const r = await jobs.runReturnPinRelease("live", log);
+      return { summary: `checked=${r.checked} refunded=${r.released} skipped=${r.skipped}` };
     },
   });
 

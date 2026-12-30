@@ -21,6 +21,8 @@ import { useColors } from "@/hooks/useColors";
 import { apiGet, apiPost, apiRequest } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { holdsEnabled } from "@/lib/holdsFlag";
+import { useReturnPinState } from "@/lib/returnPin";
+import { ReturnPinEntry } from "@/components/ReturnPinEntry";
 
 interface ReturnConfirmationSheetProps {
   visible: boolean;
@@ -62,7 +64,8 @@ export function ReturnConfirmationSheet({
   const { refetchUser } = useAuth();
 
   const [sameCondition, setSameCondition] = useState(true);
-  const [conditionRating, setConditionRating] = useState(4);
+  // Starts like the web form: same condition ticked, rated 5; unticking moves it to 4 (Good).
+  const [conditionRating, setConditionRating] = useState(5);
   const [conditionNotes, setConditionNotes] = useState("");
   const [confirmDispute, setConfirmDispute] = useState(false);
   const [disputePhotoUri, setDisputePhotoUri] = useState<string | null>(null);
@@ -71,6 +74,10 @@ export function ReturnConfirmationSheet({
   const [signInRequired, setSignInRequired] = useState(false);
   const [recoveryPending, setRecoveryPending] = useState(false);
   const completionHandled = useRef(false);
+  // The Return PIN of this request, if it has one (the server's answer; a failed read means the old flow).
+  const pinQuery = useReturnPinState(requestId, visible);
+  const pin = pinQuery.data ?? null;
+  const enteredPin = !!pin?.entered;
 
   useEffect(() => {
     setRecoveryPending(false);
@@ -217,7 +224,7 @@ export function ReturnConfirmationSheet({
 
   const reset = () => {
     setSameCondition(true);
-    setConditionRating(4);
+    setConditionRating(5);
     setConditionNotes("");
     setConfirmDispute(false);
     setDisputePhotoUri(null);
@@ -244,6 +251,19 @@ export function ReturnConfirmationSheet({
             {isEarlyReturn ? "Return Item Early" : "Return Item"}
           </Text>
 
+          {pin?.usesReturnPin && !pin.entered ? (
+            <ReturnPinEntry
+              requestId={requestId}
+              state={pin}
+              onReturned={() => {
+                if (completionHandled.current) return;
+                completionHandled.current = true;
+                invalidate();
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                onSuccess();
+              }}
+            />
+          ) : (<>
           {isEarlyReturn && (
             <Text style={[ss.sub, { color: colors.mutedForeground }]}>
               {isRental
@@ -308,6 +328,7 @@ export function ReturnConfirmationSheet({
               )}
             </Pressable>
           </View>
+          </>)}
         </View>
       </Modal>
     );
@@ -335,6 +356,12 @@ export function ReturnConfirmationSheet({
 
         <ScrollView showsVerticalScrollIndicator={false} style={{ flexGrow: 0 }}>
           <View style={{ gap: 14, paddingBottom: 8 }}>
+            {enteredPin && pin?.reportByText && !pin.inPerson && (
+              <Text testID="report-damage-by" style={{ color: "#92400e", fontSize: 13, fontFamily: "Inter_600SemiBold" }}>Report damage by {pin.reportByText}</Text>
+            )}
+            {enteredPin && pin?.inPerson && (
+              <Text testID="give-deposit-back" style={{ color: "#92400e", fontSize: 13, fontFamily: "Inter_600SemiBold" }}>If you haven't already, give the deposit back.</Text>
+            )}
             {isEarlyReturn && (
               <View style={[ss.infoBox, { backgroundColor: "#eff6ff", borderColor: "#bfdbfe" }]}>
                 <Feather name="clock" size={14} color="#1d4ed8" />
@@ -571,7 +598,7 @@ export function ReturnConfirmationSheet({
                   color="#fff"
                 />
                 <Text style={[ss.btnTxt, { color: "#fff" }]}>
-                  {signInRequired ? "Sign in again" : shouldTriggerDispute ? "Open Dispute" : "Confirm Return"}
+                  {signInRequired ? "Sign in again" : shouldTriggerDispute ? "Open Dispute" : enteredPin ? (pin?.inPerson ? "Confirm" : "Confirm & refund deposit") : "Confirm Return"}
                 </Text>
               </>
             )}

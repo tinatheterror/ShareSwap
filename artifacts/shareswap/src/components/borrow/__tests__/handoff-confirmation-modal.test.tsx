@@ -41,8 +41,8 @@ describe("HandoffConfirmationModal (code-only)", () => {
   it("requester: asks the owner by name, says to check the item first, and offers no way to confirm without the code or report a problem", async () => {
     mockApi(state());
     open("borrower");
-    expect(await screen.findByText("Ask for the handoff code")).toBeInTheDocument();
-    expect(screen.getByText("Only enter the code once you have the item.")).toBeInTheDocument();
+    expect(await screen.findByText("Ask for the Pickup PIN")).toBeInTheDocument();
+    expect(screen.getByText("Only enter the Pickup PIN once you have the item.")).toBeInTheDocument();
     expect(screen.getByTestId("handoff-check-item-notice")).toHaveTextContent("Check the item carefully. Once you confirm, you accept it as-is.");
     expect(screen.queryByText(/Confirm without code/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Report a problem/)).not.toBeInTheDocument();
@@ -80,7 +80,7 @@ describe("HandoffConfirmationModal (code-only)", () => {
     expect(await screen.findByTestId("handoff-not-open")).toHaveTextContent("Handoff opens Dec 7.");
     expect(screen.queryAllByRole("textbox")).toHaveLength(0);
     expect(screen.queryByTestId("handoff-check-item-notice")).not.toBeInTheDocument();
-    expect(screen.queryByText("Only enter the code once you have the item.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Only enter the Pickup PIN once you have the item.")).not.toBeInTheDocument();
   });
 
   it("not open yet: the owner sees \"Handoff opens Dec 7.\" in place of the code", async () => {

@@ -95,7 +95,8 @@ type OperationSnapshot = {
   depositMode: string | null;
   paymentIntentModes: Record<string, "authorization" | "refundable_charge" | null>;
   depositMethod: string | null;
-  conditionRating: number;
+  /** null when nobody rated the return (a Return PIN return that finished by itself after 48 hours): no automatic rating is written. */
+  conditionRating: number | null;
   conditionNotes: string | null;
   sameCondition: boolean | null;
   isEarlyReturn: boolean;
@@ -710,7 +711,7 @@ async function acquireRequestLock(requestId: number) {
 async function prepareApprovedReturn(
   database: RecoveryDatabase,
   requestId: number,
-  input: { conditionRating?: number; conditionNotes?: string | null; sameCondition?: boolean | null },
+  input: { conditionRating?: number; conditionNotes?: string | null; sameCondition?: boolean | null; unrated?: boolean },
 ) {
   return database.transaction(async (tx) => {
     await tx.execute(sql`SELECT 1 FROM ${itemRequests} WHERE ${itemRequests.id} = ${requestId} FOR UPDATE`);
@@ -819,7 +820,7 @@ async function prepareApprovedReturn(
           : null,
       ])),
       depositMethod: row.request.depositMethod,
-      conditionRating: input.conditionRating || 5,
+      conditionRating: input.unrated ? null : input.conditionRating || 5,
       conditionNotes: input.conditionNotes ?? null,
       sameCondition: input.sameCondition ?? null,
       isEarlyReturn: !!row.request.isEarlyReturn,
@@ -1065,6 +1066,7 @@ export async function confirmApprovedReturn({
   conditionRating,
   conditionNotes,
   sameCondition,
+  unrated,
   stripeClient,
   onCompleted,
   beforeFinalization,
@@ -1074,6 +1076,8 @@ export async function confirmApprovedReturn({
   conditionRating?: number;
   conditionNotes?: string | null;
   sameCondition?: boolean | null;
+  /** No rating is written (the request keeps a null rating), for a return that finished by itself because nobody answered. */
+  unrated?: boolean;
   stripeClient: ReturnRecoveryStripeClient;
   onCompleted?: CompletionCallback;
   beforeFinalization?: () => void | Promise<void>;
@@ -1097,6 +1101,7 @@ export async function confirmApprovedReturn({
       conditionRating,
       conditionNotes,
       sameCondition,
+      unrated,
     });
     if (prepared.kind === "not_found") return { status: "not_found", error: "Request not found" };
     if (prepared.kind === "conflict") return { status: "conflict", error: prepared.error };

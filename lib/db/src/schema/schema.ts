@@ -1567,6 +1567,22 @@ export const requestRefunds = pgTable("request_refunds", {
 
 export type SelectRequestRefund = typeof requestRefunds.$inferSelect;
 
+// The Return PIN of a borrow or rental (0049): shown to the owner, typed by the borrower to hand the item back. Its own table so the
+// code is never part of a request row sent to the borrower. entered_at is when the borrower typed it (the return time for lateness and
+// trust points); refund_due_at is 48 hours later for an in-app deposit (null for one handled in person).
+export const returnPins = pgTable("return_pins", {
+  requestId: integer("request_id").primaryKey().references(() => itemRequests.id, { onDelete: "cascade" }),
+  pin: text("pin").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  wrongSinceLock: integer("wrong_since_lock").default(0).notNull(),
+  wrongTotal: integer("wrong_total").default(0).notNull(),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }),
+  supportLockedAt: timestamp("support_locked_at", { withTimezone: true }),
+  enteredAt: timestamp("entered_at", { withTimezone: true }),
+  refundDueAt: timestamp("refund_due_at", { withTimezone: true }),
+});
+
+
 // Canadian forward sortation areas (the first three characters of a postal code), seeded from GeoNames (CC-BY 4.0) by 0044.
 // Location setup and listings look an area up here; there is no outside geocoder.
 export const postalAreas = pgTable("postal_areas", {

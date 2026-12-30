@@ -122,11 +122,11 @@ export function HandoffConfirmationModal({
     apiRequest("GET", `/api/requests/${requestId}/handoff-pin`)
       .then(async (res) => {
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Could not load the handoff code");
+        if (!res.ok) throw new Error(data.error || "Could not load the Pickup PIN");
         if (!cancelled) setOwnerPin(data);
       })
       .catch((error: any) => {
-        if (!cancelled) setOwnerPinError(error.message || "Could not load the handoff code");
+        if (!cancelled) setOwnerPinError(error.message || "Could not load the Pickup PIN");
       })
       .finally(() => {
         if (!cancelled) setOwnerPinLoading(false);
@@ -172,7 +172,7 @@ export function HandoffConfirmationModal({
         setView("wrong_pin");
         setAttemptsRemaining(err.attemptsRemaining ?? null);
       } else {
-        toast({ title: "Error", description: err.error || "Failed to verify PIN", variant: "destructive" });
+        toast({ title: "Error", description: err.error || "Failed to verify the Pickup PIN", variant: "destructive" });
       }
     },
   });
@@ -214,7 +214,7 @@ export function HandoffConfirmationModal({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <KeyRound className="h-4 w-4 text-indigo-500" />
-              Handoff code
+              Pickup PIN
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-3 py-2">
@@ -222,16 +222,16 @@ export function HandoffConfirmationModal({
             {ownerPinLoading ? (
               <div className="flex items-center justify-center gap-2 py-7 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Loading code…
+                Loading Pickup PIN…
               </div>
             ) : ownerPinError ? (
               <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-3 text-sm text-red-700">
                 {ownerPinError}
               </div>
-            ) : ownerPin?.pin ? (
+            ) : ownerPin?.pin && !ownerPin.pinUsed ? (
               <>
                 <div className="rounded-xl border-2 border-indigo-200 bg-indigo-50 px-4 py-5 text-center">
-                  <p className="text-xs font-medium uppercase tracking-[0.2em] text-indigo-600">Handoff code</p>
+                  <p className="text-xs font-medium uppercase tracking-[0.2em] text-indigo-600">Pickup PIN</p>
                   <p className="mt-1 text-4xl font-bold tracking-[0.45em] text-indigo-900">{ownerPin.pin}</p>
                 </div>
                 <p className="text-xs text-center text-muted-foreground">
@@ -240,7 +240,7 @@ export function HandoffConfirmationModal({
               </>
             ) : ownerPin?.waitingForDeposit ? (
               <div data-testid="handoff-code-waiting-for-deposit" className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-3 text-sm text-amber-800">
-                {ownerPin.message || (holdsEnabled() ? "Waiting for the borrower to place their deposit hold." : "Code will be available once the borrower has paid.")}
+                {ownerPin.message || (holdsEnabled() ? "Waiting for the borrower to place their deposit hold." : "The Pickup PIN will be available once the borrower has paid.")}
               </div>
             ) : ownerPin?.handoffNotYetOpen ? (
               <div data-testid="handoff-not-open" className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-3 text-center text-sm font-medium text-amber-800">
@@ -248,15 +248,15 @@ export function HandoffConfirmationModal({
               </div>
             ) : ownerPin?.pinUsed ? (
               <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-3 text-sm text-emerald-700">
-                This handoff code has already been used.
+                This Pickup PIN has already been used.
               </div>
             ) : ownerPin?.expired ? (
               <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-3 text-sm text-amber-800">
-                This handoff code has expired.
+                This Pickup PIN has expired.
               </div>
             ) : (
               <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-3 text-sm text-amber-800">
-                No handoff code is available for this request.
+                No Pickup PIN is available for this request.
               </div>
             )}
           </div>
@@ -275,7 +275,7 @@ export function HandoffConfirmationModal({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-indigo-500" />
-            Ask for the handoff code
+            Ask for the Pickup PIN
           </DialogTitle>
         </DialogHeader>
 
@@ -314,20 +314,20 @@ export function HandoffConfirmationModal({
 
           {!handoffNotOpenText && view === "pin" && !verifyPinMutation.isPending && (
             <p className="text-xs text-center text-muted-foreground">
-              Only enter the code once you have the item.
+              Only enter the Pickup PIN once you have the item.
             </p>
           )}
 
           {verifyPinMutation.isPending && (
             <div className="flex items-center justify-center gap-2 text-sm text-indigo-600">
               <Loader2 className="h-4 w-4 animate-spin" />
-              Checking code…
+              Checking PIN…
             </div>
           )}
 
           {view === "wrong_pin" && (
             <div className="text-center space-y-1">
-              <p className="text-sm text-red-600 font-medium">That code didn't match.</p>
+              <p className="text-sm text-red-600 font-medium">That PIN didn't match.</p>
               {attemptsRemaining !== null && attemptsRemaining <= 2 && (
                 <p className="text-xs text-red-500">{attemptsRemaining} attempt{attemptsRemaining !== 1 ? "s" : ""} remaining</p>
               )}
@@ -342,7 +342,7 @@ export function HandoffConfirmationModal({
 
           {view === "expired" && (
             <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-3 text-center">
-              <p className="text-sm font-medium text-amber-800">This code has expired</p>
+              <p className="text-sm font-medium text-amber-800">This Pickup PIN has expired</p>
               <p className="text-xs text-amber-700 mt-0.5">You can cancel this request from the chat.</p>
             </div>
           )}

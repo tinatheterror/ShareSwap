@@ -64,6 +64,7 @@ import { inboxEventPreview } from "@/lib/inbox-preview";
 import { RentalDepositModal } from "@/components/rental/rental-deposit-modal";
 import { HandoffConfirmationModal } from "@/components/borrow/handoff-confirmation-modal";
 import { ReturnConfirmationModal } from "@/components/borrow/return-confirmation-modal";
+import { OwnerReturnPinCard } from "@/components/borrow/owner-return-pin-card";
 import { ConditionPhotosLink } from "@/components/borrow/condition-photos-link";
 import { OwnerReturnRequestedCta } from "@/components/borrow/owner-return-requested-cta";
 import { PostReturnReviewModal } from "@/components/borrow/post-return-review-modal";
@@ -2103,6 +2104,9 @@ export function ChatWidget() {
                         {renderRequestCard(partnerRequest)}
                         <ConditionPhotosLink request={partnerRequest} />
                         {partnerRequest.item.ownerId === user?.id && (
+                          <OwnerReturnPinCard requestId={partnerRequest.id} status={partnerRequest.status} />
+                        )}
+                        {partnerRequest.item.ownerId === user?.id && (
                           <OwnerReturnRequestedCta
                             requestId={partnerRequest.id}
                             status={partnerRequest.status}
@@ -2111,6 +2115,7 @@ export function ChatWidget() {
                               setSelectedRequest(partnerRequest);
                               setShowReturnModal(true);
                             }}
+                            hideNotReceivedWhenPin
                             onNotReceived={async () => {
                               if (!window.confirm(`${notReceivedPrompt(partnerRequest.requestType).message} Continue?`)) return;
                               try {
@@ -2473,7 +2478,7 @@ export function ChatWidget() {
                           onClick={() => { setSelectedRequest(pr); setShowHandoffModal(true); }}
                         >
                           <KeyRound className="h-4 w-4 mr-2" />
-                          Enter handoff code
+                          Enter Pickup PIN
                         </Button>
                       </div>
                     );
@@ -2551,13 +2556,13 @@ export function ChatWidget() {
                         <Button className="w-full h-10 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-xl"
                           onClick={() => { setSelectedRequest(pr); setShowHandoffModal(true); }}>
                           <KeyRound className="h-4 w-4 mr-2" />
-                          {pinExpired || pinUsed ? "Confirm received" : "Enter handoff code"}
+                          {pinExpired || pinUsed ? "Confirm received" : "Enter Pickup PIN"}
                         </Button>
                         {isInPersonDeposit && !pinExpired && !pinUsed && (
                           <p className="text-xs text-center text-amber-700 font-medium">{inPersonDepositReminder("borrower", pr.trustDepositAmount)}</p>
                         )}
                         {!isInPersonDeposit && !pinExpired && !pinUsed && (
-                          <p className="text-xs text-center text-muted-foreground">Ask the owner for the 4-digit handoff code when you meet</p>
+                          <p className="text-xs text-center text-muted-foreground">Ask the owner for the 4-digit Pickup PIN when you meet</p>
                         )}
                         {COURIER_AVAILABLE && (pr.requestType === "BORROW" || pr.requestType === "RENT") && !isOwner && (
                           <div className="space-y-1">
@@ -2631,7 +2636,7 @@ export function ChatWidget() {
                           onClick={() => { setSelectedRequest(pr); setShowHandoffModal(true); }}
                         >
                           <KeyRound className="h-4 w-4 mr-2" />
-                          Show handoff code
+                          Show Pickup PIN
                         </Button>
                       </div>
                     );
@@ -2670,7 +2675,7 @@ export function ChatWidget() {
                           onClick={() => { setSelectedRequest(pr); setShowHandoffModal(true); }}
                         >
                           <KeyRound className="h-4 w-4 mr-2" />
-                          Show handoff code
+                          Show Pickup PIN
                         </Button>
                         {isOwnerInPersonDeposit && (
                           <p className="text-xs text-center text-amber-700 font-medium">{inPersonDepositReminder("owner", pr.trustDepositAmount)}</p>

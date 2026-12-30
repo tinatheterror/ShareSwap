@@ -66,6 +66,8 @@ test("a column whose name says it is personal is never kept as it is", () => {
     // The centre point of a public postal area from the GeoNames catalogue: reference data about places, not about any account.
     "postal_areas.latitude",
     "postal_areas.longitude",
+    // A random 4-digit Return PIN generated for the booking, not chosen by or about anyone; it stays with the booking as evidence of the handback and goes with it.
+    "return_pins.pin",
   ]);
   for (const [table, entry] of Object.entries(DELETION_MANIFEST)) {
     for (const column of entry.keep) {

@@ -278,6 +278,20 @@ export async function ensureAiConsentsTable() {
   }
 }
 
+const RETURN_PINS_FILE = "lib/db/scripts/0049_return_pins.sql";
+
+/** return_pins (0049): the handoff reads it to give the owner a Return PIN, so it must exist before the first pickup. */
+export async function ensureReturnPinsTable() {
+  const { rows } = await pool.query(`SELECT to_regclass('return_pins') IS NOT NULL AS present`);
+  if (rows[0]?.present === true) return;
+  try {
+    await runMigrationFile(RETURN_PINS_FILE);
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (code !== "42P07" && code !== "23505" && code !== "42710") throw err;
+  }
+}
+
 const APPLE_SIGN_IN_FILE = "lib/db/scripts/0017_apple_sign_in.sql";
 
 /** users.apple_id, apple_links and banned_apple_hashes (0017): the user reads select apple_id, so a missing column would fail them all. */
@@ -900,6 +914,7 @@ export async function applyStartupMigrations() {
   await ensureReferralRewardColumns();
   await ensureMemberEntitlements();
   await ensurePaidExtensionColumns();
+  await ensureReturnPinsTable();
   await ensurePostalAreas();
   await repairLocationsToPostalAreas();
   await snapListingsToPostalAreas();

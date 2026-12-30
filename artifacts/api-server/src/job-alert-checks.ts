@@ -3,6 +3,7 @@ import { jobAlertEmail, STUCK_AFTER_MS, type MonitorDeps, type RecordChecks } fr
 import { sendAlertSummaryEmail } from "./mail";
 import { findStrandedHeldPayouts } from "./rental-payout-service";
 import { findStuckReturnReleases } from "./return-recovery-service";
+import { findStuckReturnPinRefunds } from "./return-pin";
 import { EXPIRY_SWEEP_MAX_CUTOFF_AGE_MS } from "./scheduled-job-options";
 import type { ScheduledJobRunners } from "./routes/routes";
 
@@ -19,6 +20,7 @@ export function buildRecordChecks(jobs: Pick<ScheduledJobRunners, "runHandoffSwe
       const result = await jobs.runHandoffSweep("dry-run", () => {});
       return result.candidates.filter((c) => c.deadline <= tooOld(now)).map((c) => ({ id: c.requestId, since: new Date(c.deadline) }));
     },
+    pinRefunds: async (now) => (await findStuckReturnPinRefunds(tooOld(now))).map((r) => ({ id: r.requestId, since: r.since })),
     expiries: async (now) => {
       const result = await jobs.runExpirySweep({ now, dryRun: true, maxCutoffAgeMs: EXPIRY_SWEEP_MAX_CUTOFF_AGE_MS });
       return result.candidates.filter((c) => c.action === "expire" && c.cutoff <= tooOld(now)).map((c) => ({ id: c.requestId, since: new Date(c.cutoff) }));

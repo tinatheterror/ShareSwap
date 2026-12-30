@@ -64,8 +64,8 @@ const ACTION_LABELS: Record<Action, string> = {
 };
 
 const ACTION_DESCRIPTIONS: Record<Action, string> = {
-  complete: "This will force the transaction to COMPLETED status and mark the item as available again.",
-  release_deposit: "This will cancel the Stripe authorization and mark the temporary deposit hold as released. The borrower is not charged.",
+  complete: "This will force the transaction to COMPLETED status, refund the deposit if it was paid in the app, mark the item as available again, and tell both people.",
+  release_deposit: "This will cancel the Stripe authorization and mark the temporary deposit hold as released. The borrower is not charged. Both people are told.",
   cancel: "This will set the status to DECLINED, release any temporary deposit hold, and restore item availability.",
 };
 

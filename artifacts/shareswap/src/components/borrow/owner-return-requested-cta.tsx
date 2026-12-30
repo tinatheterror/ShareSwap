@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useReturnPinState } from "@/lib/return-pin";
 
 interface OwnerReturnRequestedCtaProps {
   requestId: number;
@@ -9,6 +10,8 @@ interface OwnerReturnRequestedCtaProps {
   onConfirm: () => void;
   /** The owner says the item never arrived: the request goes back to in progress. */
   onNotReceived?: () => void;
+  /** A return made with the Return PIN has no "not received": the owner confirms it or opens a dispute. */
+  hideNotReceivedWhenPin?: boolean;
 }
 
 export function OwnerReturnRequestedCta({
@@ -17,7 +20,9 @@ export function OwnerReturnRequestedCta({
   requestType,
   onConfirm,
   onNotReceived,
+  hideNotReceivedWhenPin,
 }: OwnerReturnRequestedCtaProps) {
+  const returnPin = useReturnPinState(requestId, !!hideNotReceivedWhenPin && status === "RETURN_REQUESTED");
   const lifecycleQuery = useQuery<{ lifecycle: { actions: string[] } }>({
     queryKey: ["/api/requests", requestId, "lifecycle"],
     queryFn: async () => {
@@ -57,7 +62,7 @@ export function OwnerReturnRequestedCta({
       <p className="text-xs text-center text-muted-foreground">
         {requesterLabel} says they've returned the item
       </p>
-      {onNotReceived && (
+      {onNotReceived && !(hideNotReceivedWhenPin && (returnPin.isPending || returnPin.data?.entered)) && (
         <button
           type="button"
           data-testid="button-return-not-received"

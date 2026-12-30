@@ -115,6 +115,8 @@ export async function runReturnAutoConfirmSweep(
       inArray(itemRequests.requestType, REQUEST_TYPES),
       isNotNull(itemRequests.returnRequestedAt),
       sql`NOT EXISTS (SELECT 1 FROM ${securityClaims} c WHERE c.request_id = ${itemRequests.id} AND c.status IN (${sql.join(ACTIVE_CLAIM_STATUSES.map((s) => sql`${s}`), sql`, `)}))`,
+      // A return made with the Return PIN has its own 48 hours (return-pin.ts): this sweep never confirms it as "same condition".
+      sql`NOT EXISTS (SELECT 1 FROM return_pins rp WHERE rp.request_id = ${itemRequests.id} AND rp.entered_at IS NOT NULL)`,
       ...(options.onlyRequestIds ? [inArray(itemRequests.id, options.onlyRequestIds)] : []),
     ));
   result.checked = waiting.length;

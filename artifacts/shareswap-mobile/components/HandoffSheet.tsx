@@ -133,7 +133,7 @@ export function HandoffSheet({
         if (!cancelled) setOwnerPin(data);
       })
       .catch((error: any) => {
-        if (!cancelled) setOwnerPinError(error?.message || "Could not load the handoff code");
+        if (!cancelled) setOwnerPinError(error?.message || "Could not load the Pickup PIN");
       })
       .finally(() => {
         if (!cancelled) setOwnerPinLoading(false);
@@ -217,7 +217,7 @@ export function HandoffSheet({
           <View style={[ss.handle, { backgroundColor: colors.border }]} />
           <View style={ss.titleRow}>
             <Text style={ss.keyIcon}>🔑</Text>
-            <Text style={[ss.title, { color: colors.foreground }]}>Handoff code</Text>
+            <Text style={[ss.title, { color: colors.foreground }]}>Pickup PIN</Text>
           </View>
           {inPersonDeposit && (
             <View testID="handoff-deposit-reminder" style={[ss.warnBox, { backgroundColor: "#fffbeb", borderColor: "#fde68a" }]}>
@@ -229,21 +229,21 @@ export function HandoffSheet({
               <ActivityIndicator color="#4f46e5" />
             ) : ownerPinError ? (
               <Text style={{ color: "#b91c1c", fontSize: 13, textAlign: "center" }}>{ownerPinError}</Text>
-            ) : ownerPin?.pin ? (
+            ) : ownerPin?.pin && !ownerPin.pinUsed ? (
               <>
-                <Text style={ss.ownerCodeLabel}>HANDOFF CODE</Text>
+                <Text style={ss.ownerCodeLabel}>PICKUP PIN</Text>
                 <Text style={ss.ownerCode}>{ownerPin.pin}</Text>
               </>
             ) : ownerPin?.waitingForDeposit ? (
-              <Text testID="handoff-code-waiting-for-deposit" style={{ color: "#92400e", fontSize: 13, textAlign: "center" }}>{ownerPin.message || (holdsEnabled() ? OWNER_CODE_WAITING_FOR_HOLD : "Code will be available once the borrower has paid.")}</Text>
+              <Text testID="handoff-code-waiting-for-deposit" style={{ color: "#92400e", fontSize: 13, textAlign: "center" }}>{ownerPin.message || (holdsEnabled() ? OWNER_CODE_WAITING_FOR_HOLD : "The Pickup PIN will be available once the borrower has paid.")}</Text>
             ) : ownerPin?.handoffNotYetOpen ? (
               <Text testID="handoff-not-open" style={{ color: "#92400e", fontSize: 14, fontFamily: "Inter_600SemiBold", textAlign: "center" }}>{ownerPin.message || handoffNotOpenText || "Handoff opens soon."}</Text>
             ) : ownerPin?.pinUsed ? (
-              <Text style={{ color: "#047857", fontSize: 13, textAlign: "center" }}>This handoff code has already been used.</Text>
+              <Text style={{ color: "#047857", fontSize: 13, textAlign: "center" }}>This Pickup PIN has already been used.</Text>
             ) : ownerPin?.expired ? (
-              <Text style={{ color: "#92400e", fontSize: 13, textAlign: "center" }}>This handoff code has expired.</Text>
+              <Text style={{ color: "#92400e", fontSize: 13, textAlign: "center" }}>This Pickup PIN has expired.</Text>
             ) : (
-              <Text style={{ color: "#92400e", fontSize: 13, textAlign: "center" }}>No handoff code is available for this request.</Text>
+              <Text style={{ color: "#92400e", fontSize: 13, textAlign: "center" }}>No Pickup PIN is available for this request.</Text>
             )}
           </View>
           <Text style={[ss.footNote, { color: colors.mutedForeground }]}>
@@ -277,7 +277,7 @@ export function HandoffSheet({
         {/* Title row with key icon */}
         <View style={ss.titleRow}>
           <Text style={ss.keyIcon}>🔑</Text>
-          <Text style={[ss.title, { color: colors.foreground }]}>{"Ask for the handoff code"}</Text>
+          <Text style={[ss.title, { color: colors.foreground }]}>{"Ask for the Pickup PIN"}</Text>
         </View>
 
         {!handoffNotOpenText && (
@@ -336,12 +336,12 @@ export function HandoffSheet({
             {verifyPinMutation.isPending ? (
               <View style={ss.centered}>
                 <ActivityIndicator size="small" color="#6366f1" />
-                <Text style={{ color: "#6366f1", fontSize: 13 }}>Checking code…</Text>
+                <Text style={{ color: "#6366f1", fontSize: 13 }}>Checking PIN…</Text>
               </View>
             ) : borrowerView === "wrong_pin" ? (
               <View style={{ alignItems: "center", gap: 4 }}>
                 <Text style={{ color: "#ef4444", fontFamily: "Inter_600SemiBold", fontSize: 13 }}>
-                  That code didn't match.
+                  That PIN didn't match.
                 </Text>
                 {attemptsRemaining !== null && attemptsRemaining <= 2 && (
                   <Text style={{ color: "#ef4444", fontSize: 12 }}>
@@ -354,7 +354,7 @@ export function HandoffSheet({
               </View>
             ) : (
               <Text style={{ color: colors.mutedForeground, fontSize: 12, textAlign: "center" }}>
-                Only enter the code once you have the item.
+                Only enter the Pickup PIN once you have the item.
               </Text>
             )}
           </>
@@ -364,7 +364,7 @@ export function HandoffSheet({
         {borrowerView === "expired" && (
           <View style={[ss.warnBox, { backgroundColor: "#fffbeb", borderColor: "#fde68a" }]}>
             <Text style={{ color: "#92400e", fontSize: 14, fontFamily: "Inter_600SemiBold", textAlign: "center" }}>
-              This code has expired
+              This Pickup PIN has expired
             </Text>
             <Text style={{ color: "#b45309", fontSize: 12, textAlign: "center", marginTop: 2 }}>
               You can cancel this request from the chat.

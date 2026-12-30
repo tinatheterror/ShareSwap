@@ -46,8 +46,8 @@ test("requester: asks the owner by name for the code, says to check the item fir
   mockApi(state());
   const tree = await render("borrower");
   const out = texts(tree);
-  expect(out).toContain("Ask for the handoff code");
-  expect(out).toContain("Only enter the code once you have the item.");
+  expect(out).toContain("Ask for the Pickup PIN");
+  expect(out).toContain("Only enter the Pickup PIN once you have the item.");
   expect(out).toContain("Check the item carefully. Once you confirm, you accept it as-is.");
   expect(tree.root.findAllByProps({ testID: "handoff-check-item-notice" }).length).toBeGreaterThan(0);
   expect(out).not.toContain("Confirm without code");
@@ -76,9 +76,9 @@ test("owner: shows the code with the in-person or chat line, and no check-the-it
 
 test("in-person deposit: owner and borrower are reminded, with the agreed amount, to exchange the deposit; in-app shows no reminder", async () => {
   mockApi(state());
-  expect(texts(await render("owner", true, 42))).toContain("💵 Get the $42 deposit first, then share the code.");
-  expect(texts(await render("borrower", true, 42))).toContain("💵 Give the owner the $42 deposit, then ask for the code.");
-  expect(texts(await render("owner", true))).toContain("💵 Get the deposit first, then share the code.");
+  expect(texts(await render("owner", true, 42))).toContain("💵 Get the $42 deposit first, then share the Pickup PIN.");
+  expect(texts(await render("borrower", true, 42))).toContain("💵 Give the owner the $42 deposit, then ask for the Pickup PIN.");
+  expect(texts(await render("owner", true))).toContain("💵 Get the deposit first, then share the Pickup PIN.");
   expect(texts(await render("owner"))).not.toContain("deposit first");
   expect(texts(await render("borrower"))).not.toContain("Give the owner");
 });
@@ -90,7 +90,7 @@ test("not open yet: the borrower sees \"Handoff opens Dec 7.\" in place of the c
   expect(texts(tree)).toContain("Handoff opens Dec 7.");
   expect(tree.root.findAllByProps({ keyboardType: "number-pad" })).toHaveLength(0);
   expect(tree.root.findAllByProps({ testID: "handoff-check-item-notice" })).toHaveLength(0);
-  expect(texts(tree)).not.toContain("Only enter the code once you have the item.");
+  expect(texts(tree)).not.toContain("Only enter the Pickup PIN once you have the item.");
 });
 
 test("not open yet: the owner sees \"Handoff opens Dec 7.\" in place of the code", async () => {
@@ -101,7 +101,7 @@ test("not open yet: the owner sees \"Handoff opens Dec 7.\" in place of the code
   const tree = await render("owner");
   const out = texts(tree);
   expect(out).toContain("Handoff opens Dec 7.");
-  expect(out).not.toContain("HANDOFF CODE");
+  expect(out).not.toContain("PICKUP PIN");
   expect(out).not.toContain("4821");
 });
 

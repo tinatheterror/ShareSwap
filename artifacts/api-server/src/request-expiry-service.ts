@@ -491,7 +491,7 @@ export interface RequestExpirySweepOptions {
 export interface RequestExpirySweepResult {
   expiredCount: number;
   remindedCount: number;
-  /** Owner warnings sent: "[name] hasn't entered the handoff code". */
+  /** Owner warnings sent: "[name] hasn't entered the Pickup PIN". */
   warnedCount?: number;
   failedCount: number;
   dryRun: boolean;
@@ -582,7 +582,7 @@ export async function runRequestExpirySweep(
 }
 
 /**
- * "[name] hasn't entered the handoff code. If you've handed it over, ask them to enter it before [date, time], or the request will expire." To the owner only, once
+ * "[name] hasn't entered the Pickup PIN. If you've handed it over, ask them to enter it before [date, time], or the request will expire." To the owner only, once
  * per request and cutoff (the lifecycle event's idempotency key is the claim), and only while the code has not been used.
  * Courier deliveries are included.
  */

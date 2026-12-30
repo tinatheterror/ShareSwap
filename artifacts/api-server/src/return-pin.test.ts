@@ -575,3 +575,46 @@ test("Admin Complete refunds only the deposit, like a normal return: the process
   const chat = await db.select().from(messages).where(eq(messages.requestId, r.id));
   assert.ok(chat.some((m) => m.content === "✅ Support completed this return. The deposit was refunded."));
 });
+
+test("a rental with a deposit: the pickup makes the Return PIN, and the 48-hour timer refunds only the deposit (rental and processing fee stay)", async () => {
+  refundCalls.length = 0;
+  // Pickup of a rental: the same Pickup PIN step makes the Return PIN.
+  const [pickupItem] = await db.insert(items).values({ ownerId, name: `${UNIQUE}-rental-pickup`, description: "x", conditionRating: 4, photos: [], isAvailable: false, isRentable: true, replacementValue: 300, shareCoinsReward: "0", shareCoinPrice: "0" }).returning({ id: items.id });
+  itemIds.push(pickupItem.id);
+  const [pickup] = await db.insert(itemRequests).values({
+    itemId: pickupItem.id, requesterId: borrowerId, requestType: "RENT", status: "DEPOSIT_CONFIRMED", acceptedAt: new Date(), handoffPin: "5656", pinExpiresAt: new Date(Date.now() + 24 * HOUR),
+    startDate: new Date(T0.getTime() - 24 * HOUR), endDate: new Date(T0.getTime() + 24 * HOUR), depositMethod: "in_app", depositMode: "refundable_charge", trustDepositAmount: "100.00",
+    depositPaymentIntentId: `pi_rental_pickup_${UNIQUE}`, depositStatus: "SECURED_REFUNDABLE", paymentCurrency: "cad",
+  }).returning({ id: itemRequests.id });
+  requestIds.push(pickup.id);
+  assert.equal((await borrower.post(`/api/requests/${pickup.id}/verify-pin`, { pin: "5656" })).status, 200);
+  assert.match((await pinRow(pickup.id)).pin, /^\d{4}$/, "a rental gets a Return PIN too");
+
+  // Return: ONE payment of $100 deposit + $40 rental + $7 processing fee = $147.
+  const r = await newRequest({ request: { requestType: "RENT", rentalAmount: "40.00", rentalProcessingFee: "7.00" } });
+  intents.set(r.intentId, { id: r.intentId, status: "succeeded", amount: 14_700, amount_received: 14_700, capture_method: "automatic", metadata: { depositAmount: "100", rentalAmountCharged: "40", processingFee: "7" } });
+  assert.equal((await enter(borrower, r.id, PIN)).status, 200);
+  const state = await (await borrower.get(`/api/requests/${r.id}/return-pin`)).json() as any;
+  assert.equal(state.refundPending, true, "same wait and wording as a borrow");
+  assert.ok(state.reportByText);
+  clock = new Date(T0.getTime() + 49 * HOUR);
+  try { assert.equal((await runTimer(r.id)).released, 1); } finally { clock = T0; }
+  assert.equal(refundCalls.length, 1);
+  assert.equal(refundCalls[0].params.amount, 10_000, "only the $100 deposit goes back, not the $147 payment");
+  const done = await load(r.id);
+  assert.ok(["COMPLETED", "COMPLETED_EARLY"].includes(done.status), done.status);
+  assert.equal(done.returnConditionRating, null);
+  const events = await completeEvents(r.id);
+  assert.deepEqual(events.map((m) => (m.metadata as any).returnDeposit), ["refunded"]);
+});
+
+test("a rental with a deposit: the owner confirming early refunds only the deposit too", async () => {
+  refundCalls.length = 0;
+  const r = await newRequest({ request: { requestType: "RENT", rentalAmount: "40.00", rentalProcessingFee: "7.00" } });
+  intents.set(r.intentId, { id: r.intentId, status: "succeeded", amount: 14_700, amount_received: 14_700, capture_method: "automatic", metadata: { depositAmount: "100", rentalAmountCharged: "40", processingFee: "7" } });
+  assert.equal((await enter(borrower, r.id, PIN)).status, 200);
+  const res = await owner.post(`/api/requests/${r.id}/confirm-return`, { sameCondition: true, conditionRating: 5, conditionNotes: "" });
+  assert.equal(res.status, 200, await res.clone().text());
+  assert.equal(refundCalls.length, 1);
+  assert.equal(refundCalls[0].params.amount, 10_000);
+});

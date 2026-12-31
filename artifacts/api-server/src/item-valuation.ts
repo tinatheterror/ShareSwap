@@ -583,20 +583,21 @@ export const VALUATION_PROMPT_VERSION = 6;
 
 /**
  * Which saved answers an item can match: the photos' fingerprints (see photo-hash.ts) are compared one by one inside this scope, and
- * the scope is the item's category, condition and country plus the settings the AI was asked under. Free text (title, description,
- * brand, ShareScan wording) is NOT in it: ShareScan words the same item differently every time, and the same photos are the same item.
- * Only an item with no usable photo falls back to its text, because without photos there is nothing else to tell items apart. What the
+ * the scope is the item's category, condition and country, its name, brand, model, edition and details (ignoring capital letters and
+ * extra spaces), plus the settings the AI was asked under. The words are in it because an owner who corrects the name or details
+ * ("DEWALT drill/driver" to "DeWalt drill/driver kit with 2 batteries, charger and bag") is describing a different thing, and the saved
+ * answer for the old words must not come back. The owner's original price range is not in it, and never goes to the AI. What the
  * answer is then turned into (the catalog check, the confidence line, the fallback, rounding) is worked out again each time.
  */
 export function valuationCacheScope(
-  input: Pick<ValuationInput, "category" | "itemType" | "condition" | "country" | "name" | "brand" | "model" | "edition" | "description">,
+  input: Pick<ValuationInput, "category" | "itemType" | "condition" | "country" | "name" | "brand" | "model" | "edition" | "description"> & { material?: string | null },
   hashes: string[],
   config: ValuationConfig = valuationConfig(),
   promptVersion: number = VALUATION_PROMPT_VERSION,
 ): string {
-  const norm = (value: unknown) => String(value ?? "").trim().toLowerCase();
+  const norm = (value: unknown) => String(value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
   const parts = [String(promptVersion), config.model, String(config.webSearchThreshold), norm(input.category || input.itemType), norm(input.condition), norm(marketForCountry(input.country).country)];
-  if (hashes.length === 0) parts.push(...[input.name, input.brand, input.model, input.edition, input.description].map(norm));
+  parts.push(...[input.name, input.brand, input.model, input.edition, input.material, input.description].map(norm));
   const hash = createHmac("sha256", "valuation-cache-scope").update(parts.join("\u0001")).digest("hex");
   // Production has no namespace. Test files that share one database each set their own (VALUATION_CACHE_NAMESPACE) so that emptying
   // the saved answers in one file cannot remove another file's rows while it runs.

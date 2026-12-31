@@ -77,6 +77,9 @@ Items parked while building on Stripe test mode. Nothing here has been done; tic
 - [ ] store: false: add it explicitly when you switch to your own OpenAI key. It's harmless there and makes the intent clear.
 - [x] The unused OpenAI call in ai-valuation.ts was deleted (the file is now tier-bands.ts). Item valuation shares the single consented AI feature `ai_listings` ("AI for listings") with ShareScan.
 
+- [ ] **Decide: a stricter limit on new value estimates.** Today one person gets 20 fresh AI estimates an hour, counted in the server's memory (each server instance has its own count, and a restart resets it), and a confident AI value has no other cap, so someone could keep changing the name to shop for a higher value. Option: keep the count in the database (so it survives restarts and covers every instance) and cap fresh estimates per listing per day (for example 5). Not built; decide before launch.
+- [ ] **AI model names.** Replit's built-in AI changes the models it accepts (on 2026-12-31 it refused `gpt-5` and `gpt-4o-mini` and every AI feature failed). The names are all in `artifacts/api-server/src/ai-models.ts`. Before launch, send one tiny request with each name from the dev workspace to check it is still accepted, and make sure no `VALUATION_MODEL` secret is set to an old name. A refused model is logged as `[ai] MODEL REFUSED`.
+
 ## After launch
 
 - [ ] Google sign-in does not link by verified email, so one address can end up with two accounts (a password account and a Google account). Sign in with Apple does link on a verified email on both sides (apple-signin.ts); give Google the same rule, and decide what to do about the duplicates that already exist.

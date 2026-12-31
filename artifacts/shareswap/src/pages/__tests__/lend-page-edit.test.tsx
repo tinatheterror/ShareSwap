@@ -288,6 +288,36 @@ describe("Edit item", () => {
     expect(await screen.findAllByText(/\$240/, {}, { timeout: 5000 })).not.toHaveLength(0);
   }, 15_000);
 
+  describe("a new estimate and the deposit the owner typed", () => {
+    const estimate = (maxCharge: number) => ({
+      valuationToken: "token-d", currency: "CAD", valuationSource: "ai", maxCharge, replacementValue: maxCharge, borrowDepositBase: 48,
+      rentalDeposit: 60, rentalWeeklyRate: 16, borrowRentBlocked: false,
+    });
+    const addPhoto = async (maxCharge: number) => {
+      mocks.apiRequest.mockImplementation(async (_method: string, url: string) => jsonResponse(url === "/api/valuation/preview" ? estimate(maxCharge) : {}));
+      mount(savedItem()); // an owner's own deposit of $30 on an item valued at $120
+      await screen.findByText("Edit item");
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [new File(["x"], "new.jpg", { type: "image/jpeg" })] } });
+      await waitFor(() => expect(mocks.apiRequest.mock.calls.filter((call) => call[1] === "/api/valuation/preview").length).toBeGreaterThan(0), { timeout: 5000 });
+      await screen.findAllByText(new RegExp(`\\$${maxCharge}\\b`), {}, { timeout: 5000 });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    };
+
+    it("is kept when the new value is higher: the new suggestion does not replace it", async () => {
+      await addPhoto(240);
+      expect(screen.getByDisplayValue("30")).toBeTruthy();
+      expect(screen.queryByDisplayValue("60")).toBeNull();
+      expect(screen.queryByTestId("deposit-lowered-notice")).toBeNull();
+    }, 20_000);
+
+    it("is lowered, with a notice, only when it is now more than the item is worth", async () => {
+      await addPhoto(20);
+      expect(screen.getByDisplayValue("20")).toBeTruthy();
+      expect(screen.getByTestId("deposit-lowered-notice").textContent).toBe("We lowered your deposit to $20: the item is now valued at $20, and a deposit can't be more than that.");
+    }, 20_000);
+  });
+
   it("a locked item is never re-valued: no estimate is asked for after a change", async () => {
     mount(savedItem({ editLocked: true }));
     await screen.findByText("Edit item");

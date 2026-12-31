@@ -235,6 +235,32 @@ describe("Edit item screen", () => {
       expect(tree.root.findByProps({ testID: "max-charge" }).props.children).toBe("$180");
     });
 
+    describe("the deposit the owner typed", () => {
+      const rentable = { isLendable: false, isRentable: true, dollarsPrice: "12", rentalSecurityDeposit: "40" };
+      const depositBox = (tree: renderer.ReactTestRenderer) => tree.root.findAll((n) => typeof n.props.onChangeText === "function" && n.props.keyboardType === "number-pad" && ["40", "25"].includes(String(n.props.value)));
+      it("is kept when the new estimate is higher: the new suggestion does not replace it, and nothing is said", async () => {
+        mockApiRequest.mockResolvedValue({ ok: true, json: async () => preview(250) });
+        const tree = await mountEdit(rentable);
+        await act(async () => { byLabel(tree, "Fair").props.onPress(); });
+        await act(async () => { jest.advanceTimersByTime(900); });
+        expect(tree.root.findByProps({ testID: "max-charge" }).props.children).toBe("$250");
+        expect(tree.root.findAllByProps({ testID: "deposit-lowered-notice" })).toHaveLength(0);
+        expect(all(tree)).not.toContain("We lowered your deposit");
+        expect(tree.root.findAll((n) => typeof n.props.onChangeText === "function" && n.props.value === "40").length).toBeGreaterThan(0);
+      });
+
+      it("is lowered, with a notice, only when the item is now worth less than that", async () => {
+        mockApiRequest.mockResolvedValue({ ok: true, json: async () => preview(25) });
+        const tree = await mountEdit(rentable);
+        await act(async () => { byLabel(tree, "Fair").props.onPress(); });
+        await act(async () => { jest.advanceTimersByTime(900); });
+        expect(tree.root.findByProps({ testID: "max-charge" }).props.children).toBe("$25");
+        expect(tree.root.findByProps({ testID: "deposit-lowered-notice" }).props.children).toBe("We lowered your deposit to $25: the item is now valued at $25, and a deposit can't be more than that.");
+        expect(tree.root.findAll((n) => typeof n.props.onChangeText === "function" && n.props.value === "25").length).toBeGreaterThan(0);
+        expect(depositBox(tree).length).toBeGreaterThan(0);
+      });
+    });
+
     it("never estimates a swap-only or gift item", async () => {
       const tree = await mountEdit({ isLendable: false, isSwappable: true });
       await act(async () => { byLabel(tree, "Fair").props.onPress(); });

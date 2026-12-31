@@ -32,7 +32,7 @@ import {
   formatCurrency,
 } from "@/lib/rental-calculator";
 import { usePricingBands, shareCoinTierFor, shareCoinsForTierFromBands } from "@/lib/pricing-bands";
-import { depositBelowMinimum, rentalDepositMinimum, rentalDepositMinimumMessage, rentalDepositToSend } from "@/lib/rental-deposit-minimum";
+import { depositBelowMinimum, depositKeptForNewValue, depositLoweredMessage, rentalDepositMinimum, rentalDepositMinimumMessage, rentalDepositToSend } from "@/lib/rental-deposit-minimum";
 import { formatMoney } from "@/lib/money";
 
 const NO_WISHLISTS: any[] = [];
@@ -790,6 +790,11 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
     string | null
   >(null);
 
+  // A new estimate never erases a deposit the owner typed: it is kept, and only lowered (with this notice) when the item is now worth less.
+  const [depositNotice, setDepositNotice] = useState<string | null>(null);
+  const customDepositRef = useRef<number | null>(null);
+  customDepositRef.current = customRentalDeposit;
+
   // Populate form when editing an existing item
   useEffect(() => {
     if (editItem && isEditMode) {
@@ -1210,10 +1215,13 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
       valuedKeyRef.current = key;
       latestValueRef.current = next;
       setListingValue((previous) => {
-        // A different value means the rental rate and deposit start again from the server's numbers.
+        // A different value means the rental rate starts again from the server's number. A deposit the owner typed stays, unless it is now
+        // more than the item is worth: then it is lowered to that, and the owner is told.
         if ((!previous || previous.maxCharge !== next.maxCharge) && !(isEditMode && Number((editItem as any)?.replacementValue) === next.maxCharge)) {
           setCustomRentalRate(null);
-          setCustomRentalDeposit(null);
+          const kept = depositKeptForNewValue(customDepositRef.current, next.maxCharge, rentalDepositMinimum(bands));
+          setCustomRentalDeposit(kept.deposit);
+          setDepositNotice(kept.lowered && kept.deposit !== null ? depositLoweredMessage(kept.deposit, next.maxCharge) : null);
           setRentalRateWarning(null);
         }
         return next;
@@ -2347,6 +2355,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                             setRentalDepositInput(
                                               e.target.value,
                                             );
+                                            setDepositNotice(null);
                                             const val = parseInt(
                                               e.target.value,
                                             );
@@ -2377,6 +2386,11 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                       {suggestedDeposit !== null && (
                                         <div className="text-[10px] text-emerald-700 mt-0.5">
                                           Suggested: {formatMoney(suggestedDeposit, effectiveValue?.currency)}
+                                        </div>
+                                      )}
+                                      {depositNotice && (
+                                        <div className="text-[11px] text-amber-700 mt-0.5" data-testid="deposit-lowered-notice">
+                                          {depositNotice}
                                         </div>
                                       )}
                                       {depositUnderMinimum && (

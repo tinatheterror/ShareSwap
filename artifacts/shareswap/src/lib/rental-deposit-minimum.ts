@@ -18,3 +18,18 @@ export function depositBelowMinimum(typed: number | null | undefined, minimum: n
 export function rentalDepositToSend(deposit: number, maxCharge: number, minimum: number): number {
   return Math.max(minimum, Math.min(deposit, maxCharge));
 }
+
+/**
+ * A new estimate came back. The deposit the owner typed stays; it changes only when it is no longer allowed: more than the item is now
+ * worth (it drops to that). With no typed deposit there is nothing to keep, and the new suggestion shows. A typed amount under the
+ * minimum is left as typed: the form already says "Minimum deposit is $5" and will not save it.
+ */
+export function depositKeptForNewValue(typed: number | null, maxCharge: number, minimum: number): { deposit: number | null; lowered: boolean } {
+  if (typed === null || !Number.isFinite(typed)) return { deposit: null, lowered: false };
+  if (typed < minimum) return { deposit: typed, lowered: false };
+  const allowed = rentalDepositToSend(typed, maxCharge, minimum);
+  return { deposit: allowed, lowered: allowed < typed };
+}
+
+export const depositLoweredMessage = (kept: number, maxCharge: number) =>
+  `We lowered your deposit to $${kept}: the item is now valued at $${maxCharge}, and a deposit can't be more than that.`;

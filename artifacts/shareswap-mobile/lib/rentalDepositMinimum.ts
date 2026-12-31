@@ -11,3 +11,7 @@ export const rentalDepositMinimumMessage = (minimum: number) => `Minimum deposit
 export function depositBelowMinimum(typed: number | null | undefined, minimum: number): boolean {
   return typed !== null && typed !== undefined && Number.isFinite(typed) && typed < minimum;
 }
+
+/** Said when a new estimate leaves the deposit the owner typed higher than the item is now worth, so it is shown (and sent) lowered. */
+export const depositLoweredMessage = (kept: number, maxCharge: number) =>
+  `We lowered your deposit to $${kept}: the item is now valued at $${maxCharge}, and a deposit can't be more than that.`;

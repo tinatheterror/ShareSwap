@@ -464,20 +464,52 @@ test("a re-compressed, resized, trimmed or re-picked photo is the same photo: th
   assert.equal(second.calls.length, 0, "the AI was never asked again");
 });
 
-test("changing only the title, description, brand or ShareScan text is still the same item: the saved answer is used", async () => {
+test("a corrected title, brand, model or details is a different listing: the AI is asked again, not the saved answer; capital letters and spacing do not count", async () => {
   const photos = [await picture(2)];
   const first = scripted(answer({ usedPriceRange: { low: 70, high: 100 } }));
   const a = await valueItemCached({ ...crewneck, photos }, { config, model: first.model, log: quiet });
-  const second = scripted(answer({ usedPriceRange: { low: 20, high: 30 } }));
+  assert.equal(first.calls.length, 1);
+
+  // Only capital letters and extra spaces differ, and the price range is not looked at: the saved answer is used.
+  const sameAsBefore = scripted(answer({ usedPriceRange: { low: 20, high: 30 } }));
   for (const text of [
-    { name: "Alo Accolade Crew Neck Pullover", description: "Light blue fleece, ribbed cuffs" },
-    { name: "alo crewneck sweatshirt", brand: "Alo Yoga", model: "Accolade", description: "" },
+    { name: "  ALO   Crewneck ", description: "soft   CREWNECK" },
+    { brand: "alo" },
     { originalValue: "$200–$499" },
   ]) {
-    const again = await valueItemCached({ ...crewneck, ...text, photos }, { config, model: second.model, log: quiet });
+    const again = await valueItemCached({ ...crewneck, ...text, photos }, { config, model: sameAsBefore.model, log: quiet });
     assert.equal(again.value, a.value, JSON.stringify(text));
   }
-  assert.equal(second.calls.length, 0);
+  assert.equal(sameAsBefore.calls.length, 0, "no new question for the same words");
+
+  // The same photo, category and condition, but a corrected name or details: a new question, a new answer.
+  const corrected = scripted(answer({ usedPriceRange: { low: 200, high: 240 } }));
+  const changes: Partial<ValuationInput>[] = [
+    { name: "Alo Accolade Crew Neck Pullover" },
+    { description: "Light blue fleece, ribbed cuffs, with hood" },
+    { brand: "Alo Yoga" },
+    { model: "Accolade" },
+    { edition: "Limited" },
+  ];
+  for (const [index, change] of changes.entries()) {
+    const again = await valueItemCached({ ...crewneck, ...change, photos }, { config, model: corrected.model, log: quiet });
+    assert.equal(corrected.calls.length, index + 1, JSON.stringify(change));
+    assert.equal(again.value, 175, `${JSON.stringify(change)}: retail $200-$240, 220 x 0.8`);
+  }
+});
+
+test("the drill: the same photo, category and condition, a confident first answer, then the owner corrects the name to the kit: the new answer is used", async () => {
+  const photos = [await picture(11)];
+  const drill = { ...base, name: "DEWALT 20V MAX cordless drill/driver", brand: "DEWALT", description: "", condition: "New / Like New", category: "Tools & Equipment", itemType: "Tools & Equipment", originalValue: "$50\u2013$199", photos } as ValuationInput;
+  const before = scripted(answer({ confidence: 0.9, usedPriceRange: { low: 150, high: 170 } }));
+  const first = await valueItemCached(drill, { config, model: before.model, log: quiet });
+  assert.equal(first.valuationSource, "ai");
+  assert.equal(first.value, 130, "retail $150-$170: 160 x 0.8");
+  const after = scripted(answer({ confidence: 0.9, usedPriceRange: { low: 300, high: 340 } }));
+  const kit = { ...drill, name: 'DeWalt 20V MAX Drill/Driver Kit 1/2" with 2 batteries, charger and bag', originalValue: "$200\u2013$499" } as ValuationInput;
+  const second = await valueItemCached(kit, { config, model: after.model, log: quiet });
+  assert.equal(after.calls.length, 2, "the AI was asked about the kit: the first look, and the web-search look an estimate over $300 gets");
+  assert.equal(second.value, 255, "retail $300-$340: 320 x 0.8 = 256, to the nearest $5");
 });
 
 test("a different photo, condition, category or country is a different item: the AI is asked again", async () => {

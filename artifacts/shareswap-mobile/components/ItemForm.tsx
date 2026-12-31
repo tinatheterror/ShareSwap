@@ -164,18 +164,21 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
     if (isEdit) return;
     const trimmed = itemName.trim();
     if (trimmed.length < 3 || trimmed === lastDetectedName.current) return;
-    lastDetectedName.current = trimmed;
+    // The name is only remembered once the question is actually asked: after a "Not now" (or a failed answer) the same name is tried again.
     if (!(await ensureAiConsent("category_suggestion", { askOnce: true }))) {
       const guess = autoDetectCategory(trimmed);
       if (guess && !itemType) setItemType(guess);
       return;
     }
+    lastDetectedName.current = trimmed;
     try {
       const res = await apiRequest("POST", "/api/detect-category", { itemName: trimmed });
+      if (res.ok === false) { lastDetectedName.current = ""; return; }
       const data = await res.json();
       if (data.category && (ITEM_TYPES as readonly string[]).includes(data.category)) setItemType(data.category);
     } catch {
-      // The category stays as it is; the member can pick one.
+      // The category stays as it is; the member can pick one. The same name may be tried again.
+      lastDetectedName.current = "";
     }
   }
 

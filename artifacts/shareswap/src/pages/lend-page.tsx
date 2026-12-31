@@ -35,6 +35,7 @@ import { usePricingBands, shareCoinTierFor, shareCoinsForTierFromBands } from "@
 import { depositBelowMinimum, rentalDepositMinimum, rentalDepositMinimumMessage, rentalDepositToSend } from "@/lib/rental-deposit-minimum";
 import { formatMoney } from "@/lib/money";
 
+const NO_WISHLISTS: any[] = [];
 const overCapMessage = (cap: number | null | undefined) => `Items valued over ${cap ? formatMoney(cap) : "the limit"} can't be borrowed or rented yet. You can still list it for swap or gift.`;
 import { MaxChargeNote } from "@/components/shared/max-charge-note";
 import { shouldStartValuation, publishValuationStep } from "@/lib/valuation-flow";
@@ -1359,9 +1360,11 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
     )
       return;
 
-    lastDetectedName.current = itemName;
     // Starts by itself as the name is typed, so a "Not now" is remembered until the page reloads.
+    // The name is only remembered once the question is actually asked: after a "Not now" (or a failed answer), agreeing later or leaving
+    // the name box again tries the same name again.
     if (!(await ensureAiConsent("category_suggestion", { askOnce: true }))) return;
+    lastDetectedName.current = itemName;
     setIsDetectingCategory(true);
 
     try {
@@ -1376,13 +1379,15 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
       }
     } catch (error) {
       console.error("Failed to detect category:", error);
+      lastDetectedName.current = ""; // the answer never came: the same name may be tried again
     } finally {
       setIsDetectingCategory(false);
     }
   };
 
   // Get all community wishlists for matching
-  const { data: allWishlists = [] } = useQuery({
+  // The same empty list every render while nothing has loaded: a new [] each time re-runs the matching effect below, which sets state, forever.
+  const { data: allWishlists = NO_WISHLISTS } = useQuery<any[]>({
     queryKey: ["/api/all-wishlists"],
   });
 

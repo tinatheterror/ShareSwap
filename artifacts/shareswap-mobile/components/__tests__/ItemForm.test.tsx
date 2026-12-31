@@ -440,3 +440,39 @@ describe("rental deposit minimum", () => {
     expect(all(tree)).not.toContain("Minimum deposit is $5");
   });
 });
+
+describe("item type detection from the name", () => {
+  function CreateHarness() {
+    const form = useItemForm({ mode: "create" });
+    return <ItemForm form={form} mode="create" submitLabel="List Item" submitting={false} onSubmit={() => {}} />;
+  }
+  const detectCalls = () => mockApiRequest.mock.calls.filter((c) => c[1] === "/api/detect-category");
+  const leaveName = async (tree: renderer.ReactTestRenderer, name: string) => {
+    const input = tree.root.findByProps({ placeholder: "e.g., Baby Stroller, Power Drill..." });
+    await act(async () => { input.props.onChangeText(name); });
+    await act(async () => { tree.root.findByProps({ placeholder: "e.g., Baby Stroller, Power Drill..." }).props.onBlur(); });
+  };
+  const mountCreate = async () => { let tree!: renderer.ReactTestRenderer; await act(async () => { tree = renderer.create(<CreateHarness />); }); return tree; };
+
+  it("after a 'Not now' the same name is tried again once the permission is given, and is not asked twice after an answer", async () => {
+    mockApiRequest.mockResolvedValue({ ok: true, json: async () => ({ category: "Tools & Equipment" }) });
+    mockEnsureAiConsent.mockResolvedValueOnce(false);
+    const tree = await mountCreate();
+    await leaveName(tree, "Cordless drill");
+    expect(detectCalls()).toHaveLength(0);
+    await leaveName(tree, "Cordless drill");
+    expect(detectCalls()).toHaveLength(1);
+    await leaveName(tree, "Cordless drill");
+    expect(detectCalls()).toHaveLength(1);
+  });
+
+  it("a failed answer (an error, or a refusal) does not use up the name", async () => {
+    mockApiRequest.mockRejectedValueOnce(new Error("AI is down")).mockResolvedValueOnce({ ok: false, json: async () => ({}) }).mockResolvedValue({ ok: true, json: async () => ({ category: "Tools & Equipment" }) });
+    const tree = await mountCreate();
+    await leaveName(tree, "Cordless drill");
+    await leaveName(tree, "Cordless drill");
+    await leaveName(tree, "Cordless drill");
+    await leaveName(tree, "Cordless drill");
+    expect(detectCalls()).toHaveLength(3);
+  });
+});

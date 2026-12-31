@@ -1,3 +1,4 @@
+import { AI_MODELS, noteAiFailure } from "../ai-models.js";
 import { ensureUsableCustomer } from "../stripe-customer.js";
 import { createLazyStripe } from "../stripe-lazy-client";
 import { createPersonaClient } from "../account-deletion/persona-redaction";
@@ -3310,7 +3311,7 @@ export function registerRoutes(
 
       // Call GPT-4 Vision API
       const completion = await openai.chat.completions.create({
-        model: "gpt-5",
+        model: AI_MODELS.photos,
         messages: [
           {
             role: "user",
@@ -3406,6 +3407,7 @@ IMPORTANT: For luxury designer items, do NOT undervalue. A genuine Chanel purse 
         scansRemaining: user.isPremium ? "unlimited" : (2 - (user.smartScansUsed || 0)),
       });
     } catch (error) {
+      noteAiFailure("photos", AI_MODELS.photos, error);
       console.error("Error analyzing images:", error);
       
       // Fallback to basic response if AI fails (don't charge the user)
@@ -3454,7 +3456,7 @@ IMPORTANT: For luxury designer items, do NOT undervalue. A genuine Chanel purse 
       }
 
       const completion = await openai.chat.completions.create({
-        model: "gpt-5",
+        model: AI_MODELS.photos,
         messages: [{
           role: "user",
           content: [
@@ -3523,6 +3525,7 @@ Be accurate and practical. Always populate every field — never leave condition
           : null,
       });
     } catch (error) {
+      noteAiFailure("photos", AI_MODELS.photos, error);
       console.error("AI generate listing error:", error);
       res.status(500).json({ error: "Failed to generate listing details" });
     }
@@ -3555,7 +3558,7 @@ Be accurate and practical. Always populate every field — never leave condition
       if (imageContent.length === 0) return res.status(400).json({ error: 'The screenshots could not be read. Use JPEG, PNG, WebP or GIF images.' });
 
       const completion = await openai.chat.completions.create({
-        model: 'gpt-5',
+        model: AI_MODELS.photos,
         messages: [
           {
             role: 'user',
@@ -3666,6 +3669,7 @@ Return only the JSON object, no other text.`
       });
     } catch (error) {
       const err = error as any;
+      noteAiFailure("photos", AI_MODELS.photos, error);
       console.error('Screenshot import error:', err);
       return res.status(500).json({ error: 'Failed to analyze screenshot' });
     }
@@ -3700,7 +3704,7 @@ Return only the JSON object, no other text.`
       });
 
       const response = await openai.chat.completions.create({
-        model: "gpt-4o-mini",
+        model: AI_MODELS.categoryFromName,
         messages: [
           {
             role: "system",
@@ -3721,8 +3725,9 @@ Respond with ONLY the category name, nothing else.`
             content: `Categorize this item: "${itemName}"`
           }
         ],
-        temperature: 0.1,
-        max_tokens: 20,
+        // The newer models take no temperature or max_tokens; "none" reasoning keeps this one-word answer quick and cheap.
+        max_completion_tokens: 40,
+        reasoning_effort: "none",
       });
 
       const detectedCategory = response.choices[0]?.message?.content?.trim() || "";
@@ -3737,6 +3742,7 @@ Respond with ONLY the category name, nothing else.`
         confidence: validCategory ? 0.9 : 0.3
       });
     } catch (error: any) {
+      noteAiFailure("categoryFromName", AI_MODELS.categoryFromName, error);
       console.error("Error detecting category:", error);
       res.json({ category: null, confidence: 0 });
     }

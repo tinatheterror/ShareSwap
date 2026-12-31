@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import OpenAI from "openai";
+import { AI_MODELS, noteAiFailure } from "./ai-models.js";
 import { imageUrlForAi } from "./image-metadata";
 import { matchCatalog, type CatalogCountry } from "./lib/lib/baby-catalog";
 import { samePhotos } from "./photo-hash";
@@ -90,7 +91,7 @@ const numberFromEnv = (value: string | undefined, fallback: number, min: number,
  * Settings, from the environment so they can change without a deploy of new code:
  * VALUATION_WEB_SEARCH_THRESHOLD (default 300), VALUATION_MIN_CONFIDENCE (0.6), VALUATION_CONDITION_FACTORS (a JSON object such as
  * {"Good":0.65}; only the listed conditions change), VALUATION_RETAIL_FACTOR (0.8, New / Like New items only), VALUATION_BORROW_RENT_CAP (2000), VALUATION_CATALOG_TOLERANCE (0.5),
- * VALUATION_MAX_AUTO_REESTIMATES (3), VALUATION_MODEL (gpt-5).
+ * VALUATION_MAX_AUTO_REESTIMATES (3), VALUATION_MODEL (default: AI_MODELS.valuation in ai-models.ts).
  */
 export function valuationConfig(env: NodeJS.ProcessEnv = process.env): ValuationConfig {
   const factors = { ...DEFAULT_CONDITION_FACTORS };
@@ -112,7 +113,7 @@ export function valuationConfig(env: NodeJS.ProcessEnv = process.env): Valuation
     borrowRentCap: numberFromEnv(env.VALUATION_BORROW_RENT_CAP, 2000, 1, 10_000_000),
     catalogTolerance: numberFromEnv(env.VALUATION_CATALOG_TOLERANCE, 0.5, 0.05, 5),
     maxAutoReestimates: Math.floor(numberFromEnv(env.VALUATION_MAX_AUTO_REESTIMATES, 3, 0, 20)),
-    model: env.VALUATION_MODEL?.trim() || "gpt-5",
+    model: env.VALUATION_MODEL?.trim() || AI_MODELS.valuation,
   };
 }
 
@@ -434,6 +435,7 @@ export async function askAiAboutItem(input: ValuationInput, options: ValueItemOp
   try {
     estimate = parseAiEstimate(await model({ prompt: buildValuationPrompt(input, { webSearch: false }), photos, webSearch: false, model: config.model }));
   } catch (error) {
+    noteAiFailure("valuation", config.model, error);
     log("[valuation] the AI call failed", error instanceof Error ? error.message : error);
     throw new ValuationUnavailableError();
   }

@@ -13,7 +13,7 @@ import {
   takeAiValuationBudget, valuationCacheScope, valuationConfig, VALUATION_CONSENT_FEATURE, ValuationUnavailableError, verifyValuationSnapshot,
   type AiAnswer, type ValuationConfig, type ValuationInput, type ValuationModel, type ValuationOutcome,
 } from "./item-valuation";
-import { capDepositAtValue } from "./deposit-bands";
+import { atLeastRentalDepositMinimum, capDepositAtValue } from "./deposit-bands";
 
 /** This person has used their AI valuations for the hour. */
 export class ValuationBudgetError extends Error {
@@ -333,7 +333,7 @@ export async function confirmPendingValuation(itemId: number, userId: number): P
   const [updated] = await db.update(items).set({
     isLendable: !!wants.isLendable,
     isRentable: !!wants.isRentable,
-    securityDeposit: deposit > 0 ? capDepositAtValue(deposit, item.replacementValue).toString() : item.securityDeposit,
+    securityDeposit: deposit > 0 ? atLeastRentalDepositMinimum(capDepositAtValue(deposit, item.replacementValue)).toString() : item.securityDeposit,
     valuation: { ...stored, status: undefined, wants: undefined },
     updatedAt: new Date(),
   }).where(eq(items.id, itemId)).returning();

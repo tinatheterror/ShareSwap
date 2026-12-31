@@ -337,6 +337,42 @@ test("without any request every field can be changed", async () => {
   assert.equal(row.isSwappable, true);
 });
 
+test("a rental deposit under $5 (including $0) is refused with 'Minimum deposit is $5' and nothing is saved; a blank or $5 or more saves", async () => {
+  const id = await seedItem();
+  for (const bad of ["0", "3", "4.99"]) {
+    const response = await owner.patch(`/api/items/${id}`, form({ rentalSecurityDeposit: bad, name: "Changed" }));
+    assert.equal(response.status, 400, bad);
+    const body = await response.json() as { error: string; code: string };
+    assert.equal(body.error, "Minimum deposit is $5");
+    assert.equal(body.code, "RENTAL_DEPOSIT_TOO_LOW");
+  }
+  let [row] = await db.select().from(items).where(eq(items.id, id));
+  assert.equal(row.name, "Ladder", "a refused save changes nothing");
+  assert.equal(Number(row.securityDeposit), 40);
+
+  const five = await owner.patch(`/api/items/${id}`, form({ rentalSecurityDeposit: "5" }));
+  assert.equal(five.status, 200, await five.clone().text());
+  [row] = await db.select().from(items).where(eq(items.id, id));
+  assert.equal(Number(row.securityDeposit), 5);
+
+  // Not sending a deposit keeps the saved one (the app sends nothing when the field is blank).
+  const { rentalSecurityDeposit: _omit, ...withoutDeposit } = form({ name: "Ladder 2" });
+  const blank = await owner.patch(`/api/items/${id}`, withoutDeposit);
+  assert.equal(blank.status, 200, await blank.clone().text());
+  [row] = await db.select().from(items).where(eq(items.id, id));
+  assert.equal(Number(row.securityDeposit), 5);
+});
+
+test("an older listing saved below $5 can still be edited when its deposit isn't changed; new requests are charged $5", async () => {
+  const id = await seedItem({ securityDeposit: "3.00" });
+  const { rentalSecurityDeposit: _omit, ...withoutDeposit } = form({ name: "Old ladder" });
+  const response = await owner.patch(`/api/items/${id}`, withoutDeposit);
+  assert.equal(response.status, 200, await response.clone().text());
+  const [row] = await db.select().from(items).where(eq(items.id, id));
+  assert.equal(row.name, "Old ladder");
+  assert.equal(Number(row.securityDeposit), 3, "the saved amount is left alone");
+});
+
 test("the owner's item view and list say whether the item is locked and how many requests are pending", async () => {
   const free = await seedItem();
   const waiting = await seedItem();

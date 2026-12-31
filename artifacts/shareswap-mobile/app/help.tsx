@@ -260,7 +260,7 @@ const FAQS: { section: string; items: Faq[] }[] = [
         ] as Block[])),
       ] },
       { q: "How are trust deposits calculated?", blocks: [
-        { t: "bullets", items: ["Your trust score lowers the deposit", "Higher trust = smaller deposit", "Each deposit band (set by the item's replacement value) has a base deposit percentage", "Trust score discount is applied on top", "Minimum deposit is $5"] },
+        { t: "bullets", items: ["Your trust score lowers the deposit", "Higher trust = smaller deposit", "Each deposit band (set by the item's replacement value) has a base deposit percentage", "Trust score discount is applied on top", "Minimum deposit is $5 for both borrows and rentals"] },
         { t: "i", text: "This keeps borrowing safe without punishing good users." },
         { t: "h", text: "Trust Deposit Exchange Options" },
         { t: "p", text: "You can exchange trust deposits in two ways:" },
@@ -270,7 +270,7 @@ const FAQS: { section: string; items: Faq[] }[] = [
       ] },
       { q: "What is the security deposit for renting?", blocks: [
         { t: "p", text: "A security deposit is a refundable charge, taken in the same payment as your rental, to protect the owner. When the item is returned normally, it is refunded in full (the processing fee is not part of it)." },
-        { t: "p", text: "We suggest a deposit based on the item's replacement value, but the final amount is up to you. It can never be more than the item is worth." },
+        { t: "p", text: "We suggest a deposit based on the item's replacement value, but the final amount is up to you. It can never be more than the item is worth. The minimum deposit is $5, the same as for borrows, even if the item is worth less." },
         ...(H ? ([
         { t: "i", text: "A rental's deposit is always a refundable charge, whatever the length. Only a borrow of 3 days or less uses a hold: your card may show the amount as pending, and it is not charged unless a claim is opened." },
         { t: "p", text: "Borrows of 3 days or less use a deposit hold, not a charge. Borrows of 4 days or more, and every rental, use a refundable charge, taken in the same payment as the rental and its processing fee for a rental, and refunded after a safe return unless a claim is opened. You see which one applies, with the amounts, before you pay." },
@@ -647,7 +647,7 @@ export default function HelpScreen() {
             {[
               ["Suggested Pricing", "Rental rates and security deposits are suggested based on item category, but owners can adjust them."],
               ["Platform Fees", "No platform fee on rentals until June 1, 2027. After that, rentals have a 5% platform fee, taken from the owner's earnings; the renter pays the listed price. " + (H ? "A deposit hold (a borrow of 3 days or less) has no processing fee of its own. A refundable deposit (a borrow of 4 days or more) and every rental show a processing fee before you pay." : "In-app deposits are a refundable charge plus a non-refundable processing fee, shown before you pay. Deposits handled in person have no processing fee.") + ""],
-              ["Security Deposits", "Rental deposits are cash-based and returned when the item is returned in good condition."],
+              ["Security Deposits", "Rental deposits are charged to the renter's card and refunded after the item is returned, unless the owner reports a problem."],
             ].map(([t, d]) => (
               <View key={t} style={{ marginBottom: 10 }}>
                 <Text style={[styles.trustTitle, { color: colors.foreground }]}>{t}</Text>

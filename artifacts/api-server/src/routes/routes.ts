@@ -221,7 +221,7 @@ import { holdClaimDeadline, holdClaimDeadlinePassedMessage, releasedHoldNoClaimM
 import { ensureNonReturnTerms, needsNonReturnTerms } from "../non-return-terms";
 import { CARD_VERIFICATION_MESSAGE, CARD_VERIFICATION_REQUIRED_CODE, isCardVerificationRequired } from "../card-verification";
 import { DEPOSIT_NOT_OPEN_CODE, HANDOFF_NOT_OPEN_CODE, depositNotOpenMessage, depositNotYetOpen, handoffNotOpenMessage, handoffNotYetOpen, handoffOpensAt, holdDepositOpensAt, isHoldBorrow, OWNER_CODE_WAITING_FOR_HOLD, OWNER_CODE_WAITING_FOR_PAYMENT } from "../deposit-timing";
-import { borrowDays, borrowDepositBase, borrowDepositMode, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, depositProcessingFee, pricingBandsPayload, processingFeeFor, rentalDepositMode, type DepositMode } from "../deposit-bands";
+import { atLeastRentalDepositMinimum, RENTAL_DEPOSIT_TOO_LOW_CODE, rentalDepositSaveRejection, borrowDays, borrowDepositBase, borrowDepositMode, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, depositProcessingFee, pricingBandsPayload, processingFeeFor, rentalDepositMode, type DepositMode } from "../deposit-bands";
 import {
   BORROW_RENT_CAP_MESSAGE, borrowRentAvailableIn, CANADA_ONLY_CODE, CANADA_ONLY_MESSAGE, exceedsBorrowRentCap, marketForCountry, valuationConfig, VALUATION_CONSENT_FEATURE, verifyValuationSnapshot,
   ValuationUnavailableError, type ValuationInput,
@@ -3883,6 +3883,9 @@ Respond with ONLY the category name, nothing else.`
       const isSwappable = req.body.isSwappable === "true";
       const isRentable = req.body.isRentable === "true";
       const isGift = req.body.isGift === "true";
+      // A rental deposit the owner typed below the minimum (including $0) is refused before anything is saved. A blank gets the suggested amount.
+      const depositTooLow = rentalDepositSaveRejection(req.body.rentalSecurityDeposit ?? req.body.securityDeposit, isRentable);
+      if (depositTooLow) return res.status(400).json({ error: depositTooLow, message: depositTooLow, code: RENTAL_DEPOSIT_TOO_LOW_CODE });
 
     // Two separate things, which never affect each other:
     //  1. The ShareCoin tier and value come only from the owner's original price range and the item's condition. No AI.
@@ -3934,7 +3937,7 @@ Respond with ONLY the category name, nothing else.`
     }
     // The rental security deposit is the owner's to set, but never more than the item is worth.
     let securityDepositValue: string = req.body.rentalSecurityDeposit || req.body.securityDeposit || "0";
-    if (valuedItem && Number(securityDepositValue) > 0) securityDepositValue = capDepositAtValue(Number(securityDepositValue), valuedItem.value).toString();
+    if (valuedItem && Number(securityDepositValue) > 0) securityDepositValue = atLeastRentalDepositMinimum(capDepositAtValue(Number(securityDepositValue), valuedItem.value)).toString();
     console.log(`Listing "${req.body.name}": ShareCoin tier ${tier}${valuedItem ? `; replacement value ${valuedItem.value} ${valuedItem.currency} (${valuedItem.valuationSource})` : borrowRentPending ? "; borrow/rent waiting for a value" : "; no replacement value"}`);
 
     // Parse swap preferences
@@ -4119,6 +4122,9 @@ Respond with ONLY the category name, nothing else.`
       const isSwappable = req.body.isSwappable === "true";
       const isRentable = req.body.isRentable === "true";
       const isGift = req.body.isGift === "true";
+      // A rental deposit the owner typed below the minimum (including $0) is refused before anything is saved. A blank keeps the saved amount.
+      const depositTooLow = rentalDepositSaveRejection(req.body.rentalSecurityDeposit ?? req.body.securityDeposit, isRentable);
+      if (depositTooLow) return res.status(400).json({ error: depositTooLow, message: depositTooLow, code: RENTAL_DEPOSIT_TOO_LOW_CODE });
 
       // The ShareCoin tier follows the owner's price range and the condition (never a number the app sends). A range from before the four
       // current ones, left as it is, keeps its tier.
@@ -4217,7 +4223,11 @@ Respond with ONLY the category name, nothing else.`
         return res.status(409).json({ code: VALUATION_CHANGED_CODE, maxCharge: valueNow, previousMaxCharge: expectedMaxCharge, error: message, message });
       }
       let nextSecurityDeposit: any = req.body.rentalSecurityDeposit || req.body.securityDeposit || existingItem.securityDeposit;
-      if (valueNow > 0 && Number(nextSecurityDeposit) > 0) nextSecurityDeposit = capDepositAtValue(Number(nextSecurityDeposit), valueNow).toString();
+      // A deposit already saved below the minimum is left as it is when the owner isn't changing it (new requests are charged the minimum).
+      if (valueNow > 0 && Number(nextSecurityDeposit) > 0) {
+        const capped = capDepositAtValue(Number(nextSecurityDeposit), valueNow);
+        nextSecurityDeposit = (req.body.rentalSecurityDeposit || req.body.securityDeposit ? atLeastRentalDepositMinimum(capped) : capped).toString();
+      }
 
       // Parse swap preferences
       const swapDesiredItem = req.body.swapDesiredItem !== undefined 

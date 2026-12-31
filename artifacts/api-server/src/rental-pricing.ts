@@ -5,7 +5,7 @@
 // module is the SOURCE OF TRUTH for dollars-and-cents rental pricing — routes.ts must never use
 // client-submitted depositAmount/rentalAmount/processingFee for money movement or bookkeeping.
 
-import { capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, processingFeeFor, rentalDiscountPercent } from "./deposit-bands";
+import { atLeastRentalDepositMinimum, capDepositAtValue, defaultRentalDeposit, defaultWeeklyRate, processingFeeFor, rentalDiscountPercent } from "./deposit-bands";
 
 export interface RentalPricingItemInput {
   replacementValue: number | null | undefined;
@@ -50,7 +50,8 @@ export function computeAuthoritativeRentalPricing(
 
   // The lender may set their own deposit and weekly rate; the deposit is never more than the item is worth.
   const lenderDeposit = item.securityDeposit != null ? parseFloat(item.securityDeposit.toString()) : NaN;
-  const depositAmount = Number.isFinite(lenderDeposit) && lenderDeposit > 0 ? capDepositAtValue(lenderDeposit, itemValue) : defaultRentalDeposit(itemValue);
+  // Never below the minimum ($5, the same as a borrow), whatever the owner saved earlier and even if the item is worth less.
+  const depositAmount = atLeastRentalDepositMinimum(Number.isFinite(lenderDeposit) && lenderDeposit > 0 ? capDepositAtValue(lenderDeposit, itemValue) : defaultRentalDeposit(itemValue));
 
   const weeklyRate = rentalWeeklyRate(item);
 

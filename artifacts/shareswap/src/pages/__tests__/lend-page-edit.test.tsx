@@ -165,6 +165,26 @@ describe("Edit item", () => {
     expect((patches()[0][2] as FormData).get("confirmDeclinePending")).toBe("true");
   }, 20_000);
 
+  it("a rental deposit under $5, including $0, shows 'Minimum deposit is $5' and can't be saved; $5 saves and is what is sent", async () => {
+    mount(savedItem());
+    await screen.findByText("Edit item");
+    expect(screen.queryByTestId("deposit-under-minimum")).toBeNull();
+    for (const bad of ["0", "4"]) {
+      await edit("30", bad);
+      expect((await screen.findByTestId("deposit-under-minimum")).textContent).toBe("Minimum deposit is $5");
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(patches()).toHaveLength(0);
+      await edit(bad, "30");
+      await waitFor(() => expect(screen.queryByTestId("deposit-under-minimum")).toBeNull());
+    }
+    await edit("30", "5");
+    expect(screen.queryByTestId("deposit-under-minimum")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(patches()).toHaveLength(1), { timeout: 8000 });
+    expect((patches()[0][2] as FormData).get("rentalSecurityDeposit")).toBe("5");
+  }, 30_000);
+
   it("after a save the item's own cached copy is refreshed, so the next Edit shows the new details", async () => {
     const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
     try {

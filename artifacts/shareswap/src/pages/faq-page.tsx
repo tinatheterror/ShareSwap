@@ -428,8 +428,9 @@ export default function FAQPage() {
                       Security Deposits
                     </p>
                     <p className="text-xs text-gray-500">
-                      Rental deposits are cash-based and returned when the item
-                      is returned in good condition.
+                      Rental deposits are charged to the renter's card and
+                      refunded after the item is returned, unless the owner
+                      reports a problem.
                     </p>
                   </div>
                 </div>
@@ -1270,7 +1271,7 @@ export default function FAQPage() {
                     <li>Higher trust = smaller deposit</li>
                     <li>Each Tier has a base deposit percentage</li>
                     <li>Trust score discount is applied on top</li>
-                    <li>Minimum deposit is $5</li>
+                    <li>Minimum deposit is $5 for both borrows and rentals</li>
                   </ul>
                   <p className="mt-2 text-sm italic">
                     This keeps borrowing safe without punishing good users.
@@ -1329,7 +1330,8 @@ export default function FAQPage() {
                   <p className="text-sm">
                     The starting deposit comes from the item's replacement value
                     (never more than the item is worth), but the final amount is
-                    up to you.
+                    up to you. The minimum deposit is $5, the same as for
+                    borrows, even if the item is worth less.
                   </p>
                   {holdsEnabled() ? (
                     <>

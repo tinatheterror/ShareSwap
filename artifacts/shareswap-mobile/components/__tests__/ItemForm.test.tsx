@@ -399,3 +399,44 @@ describe("Edit item screen", () => {
     });
   });
 });
+
+describe("rental deposit minimum", () => {
+  const patches = () => mockApiRequest.mock.calls.filter((c) => c[0] === "PATCH");
+  const submit = async (tree: renderer.ReactTestRenderer) => { await act(async () => { tree.root.findByProps({ testID: "item-form-submit" }).props.onPress(); }); };
+  const typeInto = async (tree: renderer.ReactTestRenderer, current: string, next: string) => {
+    const input = tree.root.findAll((n) => n.props.value === current && typeof n.props.onChangeText === "function")[0];
+    await act(async () => { input.props.onChangeText(next); });
+  };
+  let alertSpy: jest.SpyInstance;
+  beforeEach(() => { alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {}); mockApiRequest.mockResolvedValue({ ok: true, json: async () => ({}) }); });
+  afterEach(() => alertSpy.mockRestore());
+  const rentable = { isLendable: false, isRentable: true, dollarsPrice: "12", rentalSecurityDeposit: "40" };
+
+  it("a deposit typed below $5, including $0, shows 'Minimum deposit is $5' and is not saved", async () => {
+    const tree = await mountEdit(rentable);
+    expect(all(tree)).not.toContain("Minimum deposit is $5");
+    await typeInto(tree, "40", "0");
+    expect(all(tree)).toContain("Minimum deposit is $5");
+    await submit(tree);
+    expect(patches()).toHaveLength(0);
+    await typeInto(tree, "0", "4");
+    expect(all(tree)).toContain("Minimum deposit is $5");
+    await submit(tree);
+    expect(patches()).toHaveLength(0);
+  });
+
+  it("$5 or more saves, and the amount sent is never below $5", async () => {
+    const tree = await mountEdit(rentable);
+    await typeInto(tree, "40", "5");
+    expect(all(tree)).not.toContain("Minimum deposit is $5");
+    await submit(tree);
+    const sent = patches()[0]?.[2] as { get?: (key: string) => unknown; _parts?: [string, unknown][] };
+    const field = (key: string) => (typeof sent?.get === "function" ? sent.get(key) : Object.fromEntries(sent?._parts ?? [])[key]);
+    expect(field("rentalSecurityDeposit")).toBe("5");
+  });
+
+  it("a listing saved with no deposit (0) starts on the suggestion and is not flagged", async () => {
+    const tree = await mountEdit({ ...rentable, rentalSecurityDeposit: "0" });
+    expect(all(tree)).not.toContain("Minimum deposit is $5");
+  });
+});

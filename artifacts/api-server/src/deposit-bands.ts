@@ -35,6 +35,24 @@ export const BORROW_DEPOSIT_FLOOR = 5;
 export const RENTAL_DEPOSIT_FLOOR = 10;
 export const WEEKLY_RATE_FLOOR = 3;
 
+/** A rental deposit can't be lower than this: the same minimum as a borrow's, even when the item is worth less. */
+export const RENTAL_DEPOSIT_MINIMUM = BORROW_DEPOSIT_FLOOR;
+export const RENTAL_DEPOSIT_MINIMUM_MESSAGE = `Minimum deposit is $${RENTAL_DEPOSIT_MINIMUM}`;
+export const RENTAL_DEPOSIT_TOO_LOW_CODE = "RENTAL_DEPOSIT_TOO_LOW";
+
+/** A rental deposit is never charged below the minimum (an older listing saved lower, or an item worth less than the minimum, is charged the minimum). */
+export const atLeastRentalDepositMinimum = (amount: number): number => Math.max(RENTAL_DEPOSIT_MINIMUM, amount);
+
+/**
+ * Saving a rentable listing with a deposit the owner typed below the minimum (including 0) is refused. A deposit that was not sent (blank) is not
+ * refused: the listing gets the suggested amount. Returns the message to send with a 400, or null.
+ */
+export function rentalDepositSaveRejection(sent: unknown, isRentable: boolean): string | null {
+  if (!isRentable || sent === undefined || sent === null || String(sent).trim() === "") return null;
+  const amount = Number(sent);
+  return !Number.isFinite(amount) || amount < RENTAL_DEPOSIT_MINIMUM ? RENTAL_DEPOSIT_MINIMUM_MESSAGE : null;
+}
+
 // ── The borrow deposit: held for short borrows, charged (and refunded) for longer ones ──────────────────────────────────────────
 //
 // An in-app borrow of up to MAX_HELD_BORROW_DAYS days (1 to 3) takes its deposit as a card HOLD (an authorization that is released, never

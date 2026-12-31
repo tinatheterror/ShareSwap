@@ -19,6 +19,7 @@ import { moveItem } from "@/lib/photoReorder";
 import { capDepositAtValue } from "@/lib/rental-calculator";
 import { formatMoney } from "@/lib/money";
 import { shareCoinTier, shareCoinsForTier, usePricingBands } from "@/lib/pricing-bands";
+import { depositBelowMinimum, rentalDepositMinimum, rentalDepositMinimumMessage } from "@/lib/rentalDepositMinimum";
 import {
   AVAILABILITY_OPTIONS,
   CONDITIONS,
@@ -118,7 +119,8 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
   const [rateInputX, setRateInputX] = useState(0);
   const [depositInputX, setDepositInputX] = useState(0);
   const [depositOverMax, setDepositOverMax] = useState(false);
-  const [depositInput, setDepositInput] = useState<string | null>(initial?.rentalDeposit ? initial.rentalDeposit : null);
+  // A listing saved with no deposit (0 or blank) starts on the suggestion; only a typed amount is checked against the minimum.
+  const [depositInput, setDepositInput] = useState<string | null>(initial?.rentalDeposit && Number(initial.rentalDeposit) > 0 ? initial.rentalDeposit : null);
   const [showSwapTooltip, setShowSwapTooltip] = useState(false);
   const [showMaxChargeInfo, setShowMaxChargeInfo] = useState<"borrower" | "renter" | null>(null);
   const [valuation, setValuation] = useState<ValuationPreview | null>(null);
@@ -424,6 +426,10 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
   const rentalDeposit = !isNaN(parsedDeposit) && parsedDeposit >= 0
     ? (valuation ? capDepositAtValue(parsedDeposit, valuation.replacementValue) : parsedDeposit)
     : rentalDefaultDeposit;
+  // A rental deposit can't be lower than a borrow's minimum (the server's number), even if the item is worth less: a typed amount below it,
+  // including 0, can't be saved. A blank field goes back to the suggestion.
+  const depositMinimum = rentalDepositMinimum(bands);
+  const depositUnderMinimum = !!modes.isRentable && !isNaN(parsedDeposit) && depositBelowMinimum(parsedDeposit, depositMinimum);
 
   // Editing: would saving change something the pending requests were made about? The price range, rental rate, deposit, condition, photos,
   // description or listing types do; the name and category do not. Saving such a change declines every pending request.
@@ -533,6 +539,7 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
   if (wantsBorrowRent && valuationCanadaOnly && valuationError) errors.value = valuationError;
   if (wantsBorrowRent && valuation?.borrowRentBlocked) errors.value = overCapMessage(valuation.borrowRentCap);
   if (!hasLocation) errors.location = "Location is required - please enter a postal code";
+  if (depositUnderMinimum) errors.deposit = rentalDepositMinimumMessage(depositMinimum);
   if (availability === "custom" && (availableFrom && !DATE_RE.test(availableFrom) || availableTo && !DATE_RE.test(availableTo))) {
     errors.dates = "Use the format YYYY-MM-DD";
   }
@@ -590,7 +597,7 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
 
       if (modes.isRentable) {
         if (rentalRate !== null) formData.append("dollarsPrice", String(rentalRate));
-        if (rentalDeposit !== null) formData.append("rentalSecurityDeposit", String(rentalDeposit));
+        if (rentalDeposit !== null) formData.append("rentalSecurityDeposit", String(Math.max(depositMinimum, rentalDeposit)));
       }
 
       // The owner agreed to decline the requests still waiting for an answer.
@@ -608,7 +615,7 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
   }
 
   return {
-    user, bands, isEdit, readOnly, pendingRequestCount: initial?.pendingRequestCount ?? 0, affectsPendingRequests, acceptMaxCharge, aiConsented, photos, setPhotos, existingPhotos, setExistingPhotos, totalPhotos, gridPhotos, editPhotoAt, removePhotoAt, reorderPhotos, editingPhotoIndex, setEditingPhotoIndex, photoDragging, setPhotoDragging, name, setName, description, setDescription, itemType, setItemType, condition, setCondition, originalValue, setOriginalValue, modes, brand, setBrand, swapDesiredItem, setSwapDesiredItem, postalCode, setPostalCode, locality, setLocality, locationVisible, setLocationVisible, availability, setAvailability, availableFrom, setAvailableFrom, availableTo, setAvailableTo, rateInput, setRateInput, rateInputX, setRateInputX, depositInputX, setDepositInputX, depositOverMax, setDepositOverMax, depositInput, setDepositInput, showSwapTooltip, setShowSwapTooltip, showMaxChargeInfo, setShowMaxChargeInfo, valuation, valuationUnavailable, valuationError, isLoadingValuation, autofillTick, setAutofillTick, country, aiScanEnabled, setAiScanEnabled, isAiGenerating, isFromImport, setIsFromImport, itemTypeVisible, setItemTypeVisible, showErrors, setShowErrors, tier, tierCoins, commitText, detectItemCategory, resetForm, toggleMode, chooseAvailability, pickPhoto, wantsBorrowRent, maxNonReturnCharge, overBorrowRentCap, rentalDefaultRate, rentalDefaultDeposit, rentalRate, rentalDeposit, applyAiData, clearAiFields, handleAiAutofill, errors, buildFormData,
+    user, bands, isEdit, readOnly, pendingRequestCount: initial?.pendingRequestCount ?? 0, affectsPendingRequests, acceptMaxCharge, aiConsented, photos, setPhotos, existingPhotos, setExistingPhotos, totalPhotos, gridPhotos, editPhotoAt, removePhotoAt, reorderPhotos, editingPhotoIndex, setEditingPhotoIndex, photoDragging, setPhotoDragging, name, setName, description, setDescription, itemType, setItemType, condition, setCondition, originalValue, setOriginalValue, modes, brand, setBrand, swapDesiredItem, setSwapDesiredItem, postalCode, setPostalCode, locality, setLocality, locationVisible, setLocationVisible, availability, setAvailability, availableFrom, setAvailableFrom, availableTo, setAvailableTo, rateInput, setRateInput, rateInputX, setRateInputX, depositInputX, setDepositInputX, depositOverMax, setDepositOverMax, depositUnderMinimum, depositMinimum, depositInput, setDepositInput, showSwapTooltip, setShowSwapTooltip, showMaxChargeInfo, setShowMaxChargeInfo, valuation, valuationUnavailable, valuationError, isLoadingValuation, autofillTick, setAutofillTick, country, aiScanEnabled, setAiScanEnabled, isAiGenerating, isFromImport, setIsFromImport, itemTypeVisible, setItemTypeVisible, showErrors, setShowErrors, tier, tierCoins, commitText, detectItemCategory, resetForm, toggleMode, chooseAvailability, pickPhoto, wantsBorrowRent, maxNonReturnCharge, overBorrowRentCap, rentalDefaultRate, rentalDefaultDeposit, rentalRate, rentalDeposit, applyAiData, clearAiFields, handleAiAutofill, errors, buildFormData,
   };
 }
 
@@ -639,7 +646,7 @@ export function ItemForm({
   const router = useRouter();
   const isWeb = Platform.OS === "web";
   const {
-    user, bands, isEdit, readOnly, aiConsented, photos, setPhotos, existingPhotos, setExistingPhotos, totalPhotos, gridPhotos, editPhotoAt, removePhotoAt, reorderPhotos, editingPhotoIndex, setEditingPhotoIndex, photoDragging, setPhotoDragging, name, setName, description, setDescription, itemType, setItemType, condition, setCondition, originalValue, setOriginalValue, modes, brand, setBrand, swapDesiredItem, setSwapDesiredItem, postalCode, setPostalCode, locality, setLocality, locationVisible, setLocationVisible, availability, setAvailability, availableFrom, setAvailableFrom, availableTo, setAvailableTo, rateInput, setRateInput, rateInputX, setRateInputX, depositInputX, setDepositInputX, depositOverMax, setDepositOverMax, depositInput, setDepositInput, showSwapTooltip, setShowSwapTooltip, showMaxChargeInfo, setShowMaxChargeInfo, valuation, valuationUnavailable, valuationError, isLoadingValuation, autofillTick, setAutofillTick, country, aiScanEnabled, setAiScanEnabled, isAiGenerating, isFromImport, setIsFromImport, itemTypeVisible, setItemTypeVisible, showErrors, setShowErrors, tier, tierCoins, commitText, detectItemCategory, resetForm, toggleMode, chooseAvailability, pickPhoto, wantsBorrowRent, maxNonReturnCharge, overBorrowRentCap, rentalDefaultRate, rentalDefaultDeposit, rentalRate, rentalDeposit, applyAiData, clearAiFields, handleAiAutofill, errors, buildFormData,
+    user, bands, isEdit, readOnly, aiConsented, photos, setPhotos, existingPhotos, setExistingPhotos, totalPhotos, gridPhotos, editPhotoAt, removePhotoAt, reorderPhotos, editingPhotoIndex, setEditingPhotoIndex, photoDragging, setPhotoDragging, name, setName, description, setDescription, itemType, setItemType, condition, setCondition, originalValue, setOriginalValue, modes, brand, setBrand, swapDesiredItem, setSwapDesiredItem, postalCode, setPostalCode, locality, setLocality, locationVisible, setLocationVisible, availability, setAvailability, availableFrom, setAvailableFrom, availableTo, setAvailableTo, rateInput, setRateInput, rateInputX, setRateInputX, depositInputX, setDepositInputX, depositOverMax, setDepositOverMax, depositUnderMinimum, depositMinimum, depositInput, setDepositInput, showSwapTooltip, setShowSwapTooltip, showMaxChargeInfo, setShowMaxChargeInfo, valuation, valuationUnavailable, valuationError, isLoadingValuation, autofillTick, setAutofillTick, country, aiScanEnabled, setAiScanEnabled, isAiGenerating, isFromImport, setIsFromImport, itemTypeVisible, setItemTypeVisible, showErrors, setShowErrors, tier, tierCoins, commitText, detectItemCategory, resetForm, toggleMode, chooseAvailability, pickPhoto, wantsBorrowRent, maxNonReturnCharge, overBorrowRentCap, rentalDefaultRate, rentalDefaultDeposit, rentalRate, rentalDeposit, applyAiData, clearAiFields, handleAiAutofill, errors, buildFormData,
   } = form;
   // "Maximum charge if not returned" on the Borrow and Rental cards: the server's value only, with a note when it is the fallback, and
   // a brief state while an automatic re-estimate runs. The owner cannot edit it; they accept it or turn borrow and rent off.
@@ -1011,6 +1018,7 @@ export function ItemForm({
                             Suggested: {rentalDefaultDeposit !== null ? formatMoney(rentalDefaultDeposit) : "—"}
                           </Text>
                         </View>
+                        {depositUnderMinimum ? <Text testID="deposit-under-minimum" style={wf.error}>{rentalDepositMinimumMessage(depositMinimum)}</Text> : null}
                         {depositOverMax ? <Text testID="deposit-over-max" style={wf.error}>Cannot exceed the maximum charge if not returned.</Text> : null}
                       </View>
                       {maxChargeBlock("#d1fae5", 0, "renter")}

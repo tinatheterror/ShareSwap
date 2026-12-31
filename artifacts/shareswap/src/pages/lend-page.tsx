@@ -32,6 +32,7 @@ import {
   formatCurrency,
 } from "@/lib/rental-calculator";
 import { usePricingBands, shareCoinTierFor, shareCoinsForTierFromBands } from "@/lib/pricing-bands";
+import { depositBelowMinimum, rentalDepositMinimum, rentalDepositMinimumMessage, rentalDepositToSend } from "@/lib/rental-deposit-minimum";
 import { formatMoney } from "@/lib/money";
 
 const overCapMessage = (cap: number | null | undefined) => `Items valued over ${cap ? formatMoney(cap) : "the limit"} can't be borrowed or rented yet. You can still list it for swap or gift.`;
@@ -1337,6 +1338,9 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
 
   const overBorrowRentCap = !!listingValue?.borrowRentBlocked;
   const [depositOverMax, setDepositOverMax] = useState(false);
+  // A rental deposit the owner typed below the minimum (including $0) can't be saved. The suggestion itself is never "typed".
+  const depositMinimum = rentalDepositMinimum(bands);
+  const depositUnderMinimum = !!form.watch("isRentable") && depositBelowMinimum(customRentalDeposit, depositMinimum);
 
   // Trigger tier glow animation when tier first appears
   useEffect(() => {
@@ -1448,7 +1452,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
     if (data.isRentable && latest) {
       formData.append("dollarsPrice", String(customRentalRate !== null ? customRentalRate : latest.rentalWeeklyRate));
       const deposit = customRentalDeposit !== null ? customRentalDeposit : latest.rentalDeposit;
-      formData.append("rentalSecurityDeposit", String(Math.min(deposit, latest.maxCharge)));
+      formData.append("rentalSecurityDeposit", String(rentalDepositToSend(deposit, latest.maxCharge, depositMinimum)));
     }
     return formData;
   };
@@ -1590,7 +1594,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
       if (data.isRentable && effectiveValue && !formLocked) {
         formData.append("dollarsPrice", String(customRentalRate !== null ? customRentalRate : effectiveValue.rentalWeeklyRate ?? ""));
         const deposit = customRentalDeposit !== null ? customRentalDeposit : effectiveValue.rentalDeposit;
-        if (deposit !== null) formData.append("rentalSecurityDeposit", String(Math.min(deposit, effectiveValue.maxCharge)));
+        if (deposit !== null) formData.append("rentalSecurityDeposit", String(rentalDepositToSend(deposit, effectiveValue.maxCharge, depositMinimum)));
       }
 
       // What the owner saw as the maximum charge: the server works it out again and refuses to save if it came out different.
@@ -1764,6 +1768,10 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
         <Form {...form}>
           <form
             onSubmit={form.handleSubmit((data) => {
+              if (data.isRentable && depositUnderMinimum) {
+                toast({ title: rentalDepositMinimumMessage(depositMinimum), variant: "destructive" });
+                return;
+              }
               requireCapability("canList", () => {
                 if (isEditMode) {
                   submitEdit(data);
@@ -2325,7 +2333,7 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                         <span className="text-gray-500">$</span>
                                         <input
                                           type="number"
-                                          min="0"
+                                          min={depositMinimum}
                                           max={depositCap ?? undefined}
                                           step="1"
                                           value={depositInputValue}
@@ -2364,6 +2372,11 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                       {suggestedDeposit !== null && (
                                         <div className="text-[10px] text-emerald-700 mt-0.5">
                                           Suggested: {formatMoney(suggestedDeposit, effectiveValue?.currency)}
+                                        </div>
+                                      )}
+                                      {depositUnderMinimum && (
+                                        <div className="text-[11px] text-red-600 mt-0.5" data-testid="deposit-under-minimum">
+                                          {rentalDepositMinimumMessage(depositMinimum)}
                                         </div>
                                       )}
                                       {depositOverMax && (

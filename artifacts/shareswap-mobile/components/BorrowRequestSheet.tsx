@@ -46,6 +46,11 @@ function toDisplayStr(d: Date): string {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
+// The next calendar day (not +24 hours, which lands on the wrong day when the clocks change).
+export function dayAfter(d: Date): Date {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+}
+
 function maximumBorrowEndDate(start: Date): Date {
   return new Date(start.getFullYear() + 1, start.getMonth(), start.getDate());
 }
@@ -387,8 +392,9 @@ export function BorrowRequestSheet({ targetItem, isOpen, onClose, onConfirm }: P
             {activePicker !== null && (
               <View style={[s.calendarWrap, { backgroundColor: colors.background, borderColor: colors.border }]}>
                 <MiniCalendar
+                  key={activePicker}
                   value={activePicker === "start" ? startDateObj : endDateObj}
-                  minDate={activePicker === "start" ? today : (startDateObj ? new Date(startDateObj.getTime() + 86400000) : today)}
+                  minDate={activePicker === "start" ? today : (startDateObj ? dayAfter(startDateObj) : today)}
                   maxDate={activePicker === "end" && startDateObj ? maximumBorrowEndDate(startDateObj) : undefined}
                   onSelect={handleDaySelect}
                   colors={colors}

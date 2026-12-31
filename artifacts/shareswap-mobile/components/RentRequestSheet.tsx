@@ -23,7 +23,7 @@ import { Calendar, DollarSign, Shield, Tag } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useColors } from "@/hooks/useColors";
 import { apiGet } from "@/lib/api";
-import { MiniCalendar } from "@/components/BorrowRequestSheet";
+import { MiniCalendar, dayAfter } from "@/components/BorrowRequestSheet";
 import { usePricingBands } from "@/lib/pricing-bands";
 import {
   calculateRentalPrice,
@@ -215,8 +215,9 @@ export function RentRequestSheet({ targetItem, isOpen, onClose, onConfirm }: Pro
             {activePicker !== null && (
               <View style={[s.calendarWrap, { backgroundColor: colors.background, borderColor: colors.border }]}>
                 <MiniCalendar
+                  key={activePicker}
                   value={activePicker === "start" ? startDateObj : endDateObj}
-                  minDate={activePicker === "start" ? today : (startDateObj ? new Date(startDateObj.getTime() + 86400000) : today)}
+                  minDate={activePicker === "start" ? today : (startDateObj ? dayAfter(startDateObj) : today)}
                   onSelect={handleDaySelect}
                   colors={colors}
                   primaryColor={PRIMARY}

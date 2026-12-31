@@ -596,3 +596,26 @@ test("listing and editing take the condition word only: no number is sent, and t
   assert.equal(untouched.status, 200);
   assert.equal((await row(made.json.id)).conditionRating, 10, "an edit that does not change the condition keeps it");
 });
+
+test("creating a rental listing with a deposit under $5, including $0, is refused with 'Minimum deposit is $5' and saves nothing; $5 and a blank deposit are fine", async () => {
+  const input = details({ name: "deposit minimum", brand: "Acme", originalValue: "$50–$199" });
+  const owned = async () => (await db.select({ id: items.id }).from(items).where(eq(items.ownerId, ownerId))).length;
+  const before = await owned();
+  for (const field of ["rentalSecurityDeposit", "securityDeposit"]) {
+    for (const low of ["0", "0.00", "1", "3", "4.99"]) {
+      const refused = await create(input, { valuationToken: snapshotFor(input, aiOutcome(120)), isRentable: "true", [field]: low });
+      assert.equal(refused.status, 400, `${field}=${low}`);
+      assert.equal(refused.json.error, "Minimum deposit is $5");
+      assert.equal(refused.json.message, "Minimum deposit is $5");
+      assert.equal(refused.json.code, "RENTAL_DEPOSIT_TOO_LOW");
+    }
+  }
+  assert.equal(await owned(), before, "nothing was created");
+  const five = await create(input, { valuationToken: snapshotFor(input, aiOutcome(120)), isRentable: "true", rentalSecurityDeposit: "5" });
+  assert.equal(five.status, 201);
+  assert.equal(Number((await row(five.json.id)).securityDeposit), 5);
+  const blank = await create(input, { valuationToken: snapshotFor(input, aiOutcome(120)), isRentable: "true" });
+  assert.equal(blank.status, 201, "a deposit that was not typed gets the suggested amount");
+  const notRentable = await create(input, { valuationToken: snapshotFor(input, aiOutcome(120)), isLendable: "true", securityDeposit: "0" });
+  assert.equal(notRentable.status, 201, "the rule is for rentals only");
+});

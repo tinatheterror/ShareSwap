@@ -94,7 +94,7 @@ test("even a server-style bundle that does include the script (named like the se
 });
 
 test("the script itself, started directly, still runs main()", () => {
-  // argv[1] is the script, so the entry-point check passes; with no DATABASE_URL it stops at the secrets check.
+  // argv[1] is the script, so the entry-point check passes; with no database settings it stops at the secrets check.
   const result = spawnSync(process.execPath, ["--import", "tsx", path.join(srcDir, "scripts", "run-scheduled-jobs.ts"), "--dry-run"], {
     cwd: path.join(srcDir, ".."),
     env: { PATH: process.env.PATH ?? "", JOBS_ONLY: "true" },
@@ -102,5 +102,5 @@ test("the script itself, started directly, still runs main()", () => {
     timeout: 60_000,
   });
   assert.equal(result.status, 1, `${result.stdout}\n${result.stderr}`);
-  assert.match(result.stderr, /\[scheduled-jobs\] FATAL: missing required secret\(s\): DATABASE_URL/);
+  assert.match(result.stderr, /\[scheduled-jobs\] FATAL: missing required secret\(s\): JOBS_DATABASE_URL, JOBS_DATABASE_HOST/);
 });

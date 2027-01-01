@@ -43,6 +43,11 @@ function run(command: string, args: string[], env: Record<string, string | undef
 }
 const tsx = (file: string, env: Record<string, string | undefined>, args: string[] = []) => run(process.execPath, ["--import", "tsx", file, ...args], env);
 
+/** The two settings the script connects with. DATABASE_URL stays the counting pretend database, which it must never touch. */
+const jobsDatabase = (url: string) => ({ JOBS_DATABASE_URL: url, JOBS_DATABASE_HOST: new URL(url).hostname });
+const SCRIPT_SECRETS = { STRIPE_SECRET_KEY: "sk_test_x", STRIPE_PUBLISHABLE_KEY: "pk_test_x", RESEND_API_KEY: "re_x", EMAIL_FROM: "a@example.com" };
+const SCRIPT_INVOCATIONS = [[], ["--dry-run"], ["--live"]];
+
 const LOCKED: [string, string][] = [["true", "JOBS_ONLY=true"], ["ture", "neither"], ["", "neither"], ["1", "neither"]];
 
 test("JOBS_ONLY: unset or false is the main app, true is the jobs project, anything else is refused", () => {
@@ -125,7 +130,7 @@ test("post-merge stops before installing or pushing in the jobs project, and is 
 });
 
 test("the scheduled script refuses to run unless JOBS_ONLY is true", async () => {
-  const secrets = { STRIPE_SECRET_KEY: "sk_test_x", STRIPE_PUBLISHABLE_KEY: "pk_test_x", RESEND_API_KEY: "re_x", EMAIL_FROM: "a@example.com" };
+  const secrets = { ...SCRIPT_SECRETS, ...jobsDatabase(fakeUrl) };
   for (const value of [undefined, "false", "ture", ""]) {
     for (const args of [[], ["--dry-run"], ["--live"]]) {
       const result = await tsx("src/scripts/run-scheduled-jobs.ts", { ...secrets, JOBS_ONLY: value }, args);
@@ -136,13 +141,48 @@ test("the scheduled script refuses to run unless JOBS_ONLY is true", async () =>
   }
 });
 
+test("without JOBS_DATABASE_URL or JOBS_DATABASE_HOST the script stops, and never falls back to DATABASE_URL", async () => {
+  const both = jobsDatabase(fakeUrl);
+  for (const name of ["JOBS_DATABASE_URL", "JOBS_DATABASE_HOST"]) {
+    for (const value of [undefined, "  "]) {
+      for (const args of SCRIPT_INVOCATIONS) {
+        const result = await tsx("src/scripts/run-scheduled-jobs.ts", { ...SCRIPT_SECRETS, ...both, JOBS_ONLY: "true", [name]: value }, args);
+        assert.equal(result.status, 1, `${name} ${args}: ${result.output}`);
+        assert.match(result.output, new RegExp(`FATAL: missing required secret\\(s\\): ${name}\\.`));
+        assert.equal(connections, 0, `${name} ${args}`);
+      }
+    }
+  }
+});
+
+test("a database on another host than JOBS_DATABASE_HOST is refused before connecting, without printing the password", async () => {
+  const url = new URL(fakeUrl);
+  url.password = "s3cretpw";
+  for (const args of SCRIPT_INVOCATIONS) {
+    const env = { ...SCRIPT_SECRETS, JOBS_ONLY: "true", JOBS_DATABASE_URL: url.toString(), JOBS_DATABASE_HOST: "ep-holy-bonus.example.com" };
+    const result = await tsx("src/scripts/run-scheduled-jobs.ts", env, args);
+    assert.equal(result.status, 1, `${args}: ${result.output}`);
+    assert.match(result.output, /FATAL: wrong database: .*127\.0\.0\.1.*ep-holy-bonus\.example\.com\. Nothing was run\./);
+    assert.doesNotMatch(result.output, /s3cretpw|nobody|postgresql:\/\//);
+    assert.equal(connections, 0, `${args}`);
+  }
+});
+
+test("with the right host the script connects to JOBS_DATABASE_URL and prints the host and name", async () => {
+  // DATABASE_URL is the real test database here, and JOBS_DATABASE_URL the counting one: only the second may be reached.
+  const env = { ...SCRIPT_SECRETS, JOBS_ONLY: "true", DATABASE_URL: process.env.DATABASE_URL, ...jobsDatabase(fakeUrl) };
+  const result = await tsx("src/scripts/run-scheduled-jobs.ts", env, ["--dry-run"]);
+  assert.match(result.output, /\[scheduled-jobs\] database: host 127\.0\.0\.1, name shareswap_test\n/);
+  assert.ok(connections > 0, result.output);
+});
+
 test("on a database the main app has not prepared, the script names what is missing and creates nothing", async () => {
   await pool.query("DROP SCHEMA IF EXISTS jobs_only_empty CASCADE");
   await pool.query("CREATE SCHEMA jobs_only_empty");
   try {
     const url = new URL(process.env.DATABASE_URL!);
     url.searchParams.set("options", "-c search_path=jobs_only_empty");
-    const result = await tsx("src/scripts/run-scheduled-jobs.ts", { JOBS_ONLY: "true", DATABASE_URL: url.toString() }, ["--dry-run"]);
+    const result = await tsx("src/scripts/run-scheduled-jobs.ts", { JOBS_ONLY: "true", ...jobsDatabase(url.toString()) }, ["--dry-run"]);
     assert.equal(result.status, 1, result.output);
     assert.match(result.output, /missing table rate_limit_store, table scheduled_job_runs, table job_switches/);
     assert.match(result.output, /Nothing was run/);
@@ -175,7 +215,7 @@ test("a run of the script sends the database no statement that changes its struc
   `);
   try {
     // A report-only run: it loads the routes (where tables used to be created) and writes nothing other tests share.
-    const result = await run(process.execPath, ["--import", "tsx", "--import", pathToFileURL(preload).href, "src/scripts/run-scheduled-jobs.ts", "--dry-run"], { JOBS_ONLY: "true", DATABASE_URL: process.env.DATABASE_URL });
+    const result = await run(process.execPath, ["--import", "tsx", "--import", pathToFileURL(preload).href, "src/scripts/run-scheduled-jobs.ts", "--dry-run"], { JOBS_ONLY: "true", ...jobsDatabase(process.env.DATABASE_URL!) });
     assert.equal(result.status, 0, result.output);
     const statements = readFileSync(log, "utf8").split("\n").filter(Boolean);
     assert.ok(statements.some((s) => s.includes("item_requests")), "the recorder sees the script's queries");

@@ -18,12 +18,14 @@ Items parked while building on Stripe test mode. Nothing here has been done; tic
 
 ### The jobs project (the separate Scheduled Deployment)
 
-It is a second Replit project with the same code, holding the production `DATABASE_URL`, with `JOBS_ONLY=true`. Setup: pre-deploy-checklist section 11.
+It is a second Replit project with the same code and `JOBS_ONLY=true`, holding the production connection string as `JOBS_DATABASE_URL` and its host name as `JOBS_DATABASE_HOST`. Setup: pre-deploy-checklist section 11.
 
-- [ ] **Whenever we publish the main app or change a shared secret, update and republish the jobs project too.** That includes regenerating the production database password.
+- [ ] **Whenever we publish the main app or change a shared secret, update and republish the jobs project too.** That includes regenerating the production database password (it is in `JOBS_DATABASE_URL`).
 - [ ] **Never press Run or use Replit Agent in the jobs project.**
 - [ ] `JOBS_ONLY=true` is set in the jobs project (workspace and deployment secrets), and is **not** set in this one. Without it in the jobs project, the app could start there against production.
-- [ ] The jobs project has no Replit database of its own.
+- [ ] **No `DATABASE_URL` secret in the jobs project.** Its own `DATABASE_URL` is the blank database Replit creates for a new project; leave it empty, so that publishing does not create a production database beside it. The script never uses it.
+- [ ] `JOBS_DATABASE_HOST` is the production host name, checked by eye (it starts `ep-holy-bonus`). The script stops before connecting unless `JOBS_DATABASE_URL` is on exactly that host, and prints the host and database name on every run.
+- [ ] Updating it: in its **Git** tool, **Pull** (connect your GitHub account there first; a private repository needs it). Check with `git log --oneline -1` that it shows the commit the main app was published from, or its parent if that is Replit's "Published your App", then republish it. Do not put a GitHub token in its Secrets or remote address.
 - [ ] **Move to a limited database login when someone else gets access, or the app has many real users.** The current setup (option B) still gives the jobs project full database access: `JOBS_ONLY` stops this code from starting the app or changing the structure, but not a SQL console, a copy of the connection string, or Replit's own tools.
 
 ### Legal text (you, with counsel)

@@ -46,6 +46,10 @@ test("the real server bundle contains none of the scheduled-jobs script or its e
     const unlockedScript = start("run-scheduled-jobs.mjs", undefined);
     assert.equal(unlockedScript.status, 1);
     assert.match(unlockedScript.stderr, /JOBS_ONLY is not true/);
+    // Locked in, but without its own database settings: DATABASE_URL is there and is not used.
+    const unconfiguredScript = start("run-scheduled-jobs.mjs", "true");
+    assert.equal(unconfiguredScript.status, 1);
+    assert.match(unconfiguredScript.stderr, /missing required secret\(s\): JOBS_DATABASE_URL, JOBS_DATABASE_HOST/);
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }

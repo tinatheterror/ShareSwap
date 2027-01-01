@@ -34,6 +34,10 @@ export type { JobMode };
 // structure: the main app creates every table, and a missing one stops the run before anything happens (findMissingSchema). Deleting
 // accounts is the main app's job alone: there is no step for it here.
 //
+// The database is named by two settings of its own, never by DATABASE_URL (which Replit manages, and may point at the jobs project's own
+// blank database): JOBS_DATABASE_URL (the production connection string) and JOBS_DATABASE_HOST (the host name it must have). A missing or
+// different one stops the run before anything connects (resolveJobsDatabase). Every run prints the host and database name.
+//
 // Invocation:
 //   (no flag)   what the Scheduled Deployment runs: lock, bookkeeping, every step as configured.
 //   --dry-run   `pnpm jobs:run`. Safe on any database: only the expiry and handoff sweeps run, as
@@ -83,7 +87,8 @@ const MAX_REPORTED_LINES = 500;
  * are all environment variables.
  */
 export const REQUIRED_SECRETS: ReadonlyArray<string | readonly string[]> = [
-  "DATABASE_URL",
+  "JOBS_DATABASE_URL",
+  "JOBS_DATABASE_HOST",
   "STRIPE_SECRET_KEY",
   "STRIPE_PUBLISHABLE_KEY",
   "RESEND_API_KEY",
@@ -97,7 +102,7 @@ export function findMissingSecrets(
   const present = (name: string) => (env[name] ?? "").trim() !== "";
   const missing: string[] = [];
   // A report-only run never touches Stripe or Resend, so it needs only the database.
-  for (const requirement of reportOnly ? (["DATABASE_URL"] as const) : REQUIRED_SECRETS) {
+  for (const requirement of reportOnly ? (["JOBS_DATABASE_URL", "JOBS_DATABASE_HOST"] as const) : REQUIRED_SECRETS) {
     if (typeof requirement === "string") {
       if (!present(requirement)) missing.push(requirement);
     } else if (!requirement.some(present)) {
@@ -146,12 +151,51 @@ export function parseInvocation(argv: readonly string[]): InvocationMode {
   return dry ? "dry-run" : live ? "live" : "deployed";
 }
 
+export type JobsDatabase = { ok: true; url: string; host: string; name: string } | { ok: false; problem: string };
+
+const HOST_NAME = /^[a-z0-9_]([a-z0-9._-]*[a-z0-9_])?$/;
+
+/**
+ * The database this run may use: JOBS_DATABASE_URL, provided its host is exactly JOBS_DATABASE_HOST. No message ever contains the
+ * connection string, user or password, including when a whole connection string was pasted into the host setting.
+ */
+export function resolveJobsDatabase(env: NodeJS.ProcessEnv): JobsDatabase {
+  const refuse = (problem: string): JobsDatabase => ({ ok: false, problem });
+  const url = (env.JOBS_DATABASE_URL ?? "").trim();
+  const expected = (env.JOBS_DATABASE_HOST ?? "").trim().toLowerCase();
+  if (!url) return refuse("JOBS_DATABASE_URL is not set.");
+  if (!expected) return refuse("JOBS_DATABASE_HOST is not set.");
+  if (!HOST_NAME.test(expected)) {
+    return refuse("JOBS_DATABASE_HOST must be the host name alone: no postgresql://, user, password, port, slash or space.");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return refuse("JOBS_DATABASE_URL is not a connection string. It must start with postgresql:// (without psql or quotes).");
+  }
+  if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
+    return refuse("JOBS_DATABASE_URL must start with postgresql://.");
+  }
+  // The database driver lets these replace the host in the address, which would get round the comparison below.
+  if (parsed.searchParams.has("host") || parsed.searchParams.has("hostaddr")) {
+    return refuse("JOBS_DATABASE_URL must not have a host= or hostaddr= option.");
+  }
+  const host = parsed.hostname.toLowerCase();
+  const name = parsed.pathname.slice(1);
+  if (!HOST_NAME.test(host) || !name) return refuse("JOBS_DATABASE_URL has no readable host name and database name.");
+  if (host !== expected) {
+    return refuse(`wrong database: JOBS_DATABASE_URL points at host ${host}, but JOBS_DATABASE_HOST is ${expected}.`);
+  }
+  return { ok: true, url, host, name };
+}
+
 /** Host only; never the URL, user or password. */
 export function databaseHost(env: NodeJS.ProcessEnv): string {
   try {
-    return new URL(env.DATABASE_URL ?? "").hostname || "(unknown host)";
+    return new URL(env.JOBS_DATABASE_URL ?? "").hostname || "(unknown host)";
   } catch {
-    return "(unparseable DATABASE_URL)";
+    return "(unparseable JOBS_DATABASE_URL)";
   }
 }
 
@@ -694,7 +738,7 @@ export async function main(
   }
   allowScheduledJobsProcess();
 
-  // Checked before anything that reads them: importing the database module throws without DATABASE_URL.
+  // Checked before anything that reads them: importing the database module reads the connection string.
   const missing = findMissingSecrets(env, { reportOnly });
   if (missing.length > 0) {
     console.error(
@@ -703,6 +747,16 @@ export async function main(
     );
     return 1;
   }
+
+  const database = resolveJobsDatabase(env);
+  if (!database.ok) {
+    console.error(`[scheduled-jobs] FATAL: ${database.problem} Nothing was run.`);
+    return 1;
+  }
+  console.log(`[scheduled-jobs] database: host ${database.host}, name ${database.name}`);
+  // Everything below reads DATABASE_URL. In this process only, it becomes the checked one; whatever it held is never used.
+  env.DATABASE_URL = database.url;
+  process.env.DATABASE_URL = database.url;
 
   if (reportOnly) {
     console.log(
@@ -720,7 +774,7 @@ export async function main(
   }, RUN_TIMEOUT_MS);
 
   try {
-    // Imported here, after the checks: these load the database module, which throws without DATABASE_URL.
+    // Imported here, after the checks: these load the database module, which connects to DATABASE_URL.
     const { pool } = await import("@workspace/db");
     // Before the routes are loaded, so nothing at all has run against a database the main app has not prepared.
     const missingSchema = await findMissingSchema((text, params) => pool.query(text, params as unknown[]));

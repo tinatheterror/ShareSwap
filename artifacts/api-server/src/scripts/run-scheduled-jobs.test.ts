@@ -14,6 +14,7 @@ import {
   findMissingSecrets,
   isDue,
   liveWarning,
+  resolveJobsDatabase,
   newDryRunLines,
   parseInvocation,
   resolveJobMode,
@@ -79,7 +80,7 @@ test("the reminder reaches users exactly as stored: compaction changes nothing, 
 
 test("missing secrets are listed by name only, never by value", () => {
   const secretValue = "postgres://user:hunter2@db.example/prod";
-  const missing = findMissingSecrets({ DATABASE_URL: secretValue } as NodeJS.ProcessEnv);
+  const missing = findMissingSecrets({ JOBS_DATABASE_URL: secretValue, JOBS_DATABASE_HOST: "db.example" } as NodeJS.ProcessEnv);
   assert.deepEqual(missing, [
     "STRIPE_SECRET_KEY",
     "STRIPE_PUBLISHABLE_KEY",
@@ -90,11 +91,13 @@ test("missing secrets are listed by name only, never by value", () => {
 });
 
 test("blank values count as missing", () => {
-  const base = { DATABASE_URL: "x", STRIPE_SECRET_KEY: "s", STRIPE_PUBLISHABLE_KEY: "p", RESEND_API_KEY: "r", EMAIL_FROM: "support@shareswap.app" };
+  const base = { JOBS_DATABASE_URL: "x", JOBS_DATABASE_HOST: "h", STRIPE_SECRET_KEY: "s", STRIPE_PUBLISHABLE_KEY: "p", RESEND_API_KEY: "r", EMAIL_FROM: "support@shareswap.app" };
   assert.deepEqual(findMissingSecrets(base as NodeJS.ProcessEnv), []);
   assert.deepEqual(findMissingSecrets({ ...base, RESEND_API_KEY: "   " } as NodeJS.ProcessEnv), ["RESEND_API_KEY"]);
-  assert.deepEqual(findMissingSecrets({} as NodeJS.ProcessEnv), [
-    "DATABASE_URL",
+  // DATABASE_URL counts for nothing: the script has settings of its own.
+  assert.deepEqual(findMissingSecrets({ DATABASE_URL: "x" } as NodeJS.ProcessEnv), [
+    "JOBS_DATABASE_URL",
+    "JOBS_DATABASE_HOST",
     "STRIPE_SECRET_KEY",
     "STRIPE_PUBLISHABLE_KEY",
     "RESEND_API_KEY",
@@ -338,7 +341,7 @@ test("no flag is the deployed run; --dry-run and --live are explicit; conflicts 
 
 test("the live warning names the database host and every live step, never credentials", () => {
   const env = {
-    DATABASE_URL: "postgres://app_user:hunter2@prod-db.example.com:5432/shareswap",
+    JOBS_DATABASE_URL: "postgres://app_user:hunter2@prod-db.example.com:5432/shareswap",
     SCHEDULED_JOBS_EXPIRY_MODE: "live",
   } as NodeJS.ProcessEnv;
   const warning = liveWarning(env);
@@ -350,12 +353,42 @@ test("the live warning names the database host and every live step, never creden
   assert.match(liveWarning({ ...env, SCHEDULED_JOBS_EXPIRY_REMINDERS: "on" } as NodeJS.ProcessEnv), /request-expiry:\s+LIVE; reminders ON/);
   assert.match(warning, /Ctrl\+C/);
   assert.ok(!/hunter2|app_user/.test(warning), "no credentials in the warning");
-  assert.equal(databaseHost({ DATABASE_URL: "not a url" } as NodeJS.ProcessEnv), "(unparseable DATABASE_URL)");
+  assert.equal(databaseHost({ JOBS_DATABASE_URL: "not a url" } as NodeJS.ProcessEnv), "(unparseable JOBS_DATABASE_URL)");
+});
+
+test("the jobs database must be on exactly the host named, and no refusal shows the connection string", () => {
+  const url = "postgresql://app_user:hunter2@ep-holy-bonus-1.eu.neon.tech/neondb?sslmode=require";
+  const resolve = (JOBS_DATABASE_URL: string | undefined, JOBS_DATABASE_HOST: string | undefined) =>
+    resolveJobsDatabase({ JOBS_DATABASE_URL, JOBS_DATABASE_HOST, DATABASE_URL: url } as NodeJS.ProcessEnv);
+  for (const host of ["ep-holy-bonus-1.eu.neon.tech", "  EP-Holy-Bonus-1.eu.neon.tech "]) {
+    assert.deepEqual(resolve(url, host), { ok: true, url, host: "ep-holy-bonus-1.eu.neon.tech", name: "neondb" });
+  }
+  const refused: [string | undefined, string | undefined, RegExp][] = [
+    [undefined, "ep-holy-bonus-1.eu.neon.tech", /JOBS_DATABASE_URL is not set/],
+    [url, undefined, /JOBS_DATABASE_HOST is not set/],
+    [url, "helium", /wrong database: .*ep-holy-bonus-1\.eu\.neon\.tech.*helium/],
+    // Close is not enough: a shortened name and the pooled address are different hosts.
+    [url, "ep-holy-bonus-1", /wrong database/],
+    [url, "ep-holy-bonus-1-pooler.eu.neon.tech", /wrong database/],
+    // A whole connection string pasted into the host setting is not echoed.
+    [url, url, /host name alone/],
+    [`psql '${url}'`, "ep-holy-bonus-1.eu.neon.tech", /not a connection string/],
+    ["https://app_user:hunter2@ep-holy-bonus-1.eu.neon.tech/neondb", "ep-holy-bonus-1.eu.neon.tech", /must start with postgresql/],
+    // The driver would go to the host= option instead of the one in the address.
+    [`${url}&host=elsewhere.example.com`, "ep-holy-bonus-1.eu.neon.tech", /host= or hostaddr=/],
+    ["postgresql://app_user:hunter2@ep-holy-bonus-1.eu.neon.tech", "ep-holy-bonus-1.eu.neon.tech", /database name/],
+  ];
+  for (const [address, host, reason] of refused) {
+    const result = resolve(address, host);
+    assert.ok(!result.ok, `${address} ${host}`);
+    assert.match(result.problem, reason);
+    assert.doesNotMatch(result.problem, /hunter2|app_user/);
+  }
 });
 
 test("a dry run needs only the database and cannot reach any live runner", async () => {
-  assert.deepEqual(findMissingSecrets({ DATABASE_URL: "x" } as NodeJS.ProcessEnv, { reportOnly: true }), []);
-  assert.deepEqual(findMissingSecrets({} as NodeJS.ProcessEnv, { reportOnly: true }), ["DATABASE_URL"]);
+  assert.deepEqual(findMissingSecrets({ JOBS_DATABASE_URL: "x", JOBS_DATABASE_HOST: "h" } as NodeJS.ProcessEnv, { reportOnly: true }), []);
+  assert.deepEqual(findMissingSecrets({ DATABASE_URL: "x" } as NodeJS.ProcessEnv, { reportOnly: true }), ["JOBS_DATABASE_URL", "JOBS_DATABASE_HOST"]);
 
   const touched: string[] = [];
   const jobs: ScheduledJobRunners = {

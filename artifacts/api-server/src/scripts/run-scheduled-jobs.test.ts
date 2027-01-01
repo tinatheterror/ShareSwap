@@ -252,7 +252,6 @@ function fakeJobs(calls: { expiry?: any; handoffMode?: string }): ScheduledJobRu
   return {
     runReturnRecovery: async () => ({ checked: 0, completed: 0, pending: 0 }),
     runOverdueReminders: async () => ({ remindersCreated: 0 }),
-    runAccountDeletionSweep: async () => ({ due: 0, deleted: 0, blocked: 0, busy: 0, failed: 0, wouldDelete: 0, connectTried: 0, connectResolved: 0 }),
     runEarningsRelease: async () => ({ found: 0, released: 0 }),
     runDepositPaymentReminders: async () => 0,
     runDepositOpenNotifications: async () => 0,
@@ -362,7 +361,6 @@ test("a dry run needs only the database and cannot reach any live runner", async
   const jobs: ScheduledJobRunners = {
     runReturnRecovery: async () => (touched.push("recovery"), { checked: 0, completed: 0, pending: 0 }),
     runOverdueReminders: async () => (touched.push("overdue"), { remindersCreated: 0 }),
-    runAccountDeletionSweep: async (mode) => (touched.push(`deletion:${mode}`), { due: 0, deleted: 0, blocked: 0, busy: 0, failed: 0, wouldDelete: 0, connectTried: 0, connectResolved: 0 }),
     runEarningsRelease: async () => (touched.push("earnings"), { found: 0, released: 0 }),
     runDepositPaymentReminders: async () => (touched.push("deposit-payment"), 0),
     runDepositOpenNotifications: async () => (touched.push("deposit-open"), 0),
@@ -456,7 +454,7 @@ test("report-only runs never read the switch", async () => {
 
 // ── Every step honours its own switch row, under the plain job name ─────────────
 
-const ALL_STEPS = ["return-recovery", "request-expiry", "handoff-deadlines", "earnings-release", "return-pin-release", "deposit-payment-reminders", "deposit-open-notifications", "claim-response-reminders", "extension-expiry", "overdue-reminders", "rate-limit-cleanup", "account-deletion-finalize"];
+const ALL_STEPS = ["return-recovery", "request-expiry", "handoff-deadlines", "earnings-release", "return-pin-release", "deposit-payment-reminders", "deposit-open-notifications", "claim-response-reminders", "extension-expiry", "overdue-reminders", "rate-limit-cleanup"];
 
 function countingJobs() {
   const ran: string[] = [];
@@ -464,7 +462,6 @@ function countingJobs() {
   const wrapped: ScheduledJobRunners = {
     runReturnRecovery: async () => (ran.push("return-recovery"), { checked: 0, completed: 0, pending: 0 }),
     runOverdueReminders: async () => (ran.push("overdue-reminders"), { remindersCreated: 0 }),
-    runAccountDeletionSweep: async (mode) => (ran.push(`account-deletion-finalize:${mode}`), { due: 0, deleted: 0, blocked: 0, busy: 0, failed: 0, wouldDelete: 0, connectTried: 0, connectResolved: 0 }),
     runEarningsRelease: async () => (ran.push("earnings-release"), { found: 0, released: 0 }),
     runDepositPaymentReminders: async () => (ran.push("deposit-payment-reminders"), 0),
     runDepositOpenNotifications: async () => (ran.push("deposit-open-notifications"), 0),
@@ -480,7 +477,7 @@ function countingJobs() {
 async function runAll(resolve: (name: string, envMode: string) => Promise<SwitchDecision>) {
   const { wrapped, ran } = countingJobs();
   let cleanups = 0;
-  // Account deletion is off unless the environment (or a row) turns it on; here the environment does, so all six steps are live.
+  // Asking for account deletion changes nothing: the script has no such step.
   const steps = buildSteps(wrapped, { ACCOUNT_DELETION_FINALIZE_MODE: "live" } as NodeJS.ProcessEnv, async () => (cleanups++, 0), { resolveSwitch: resolve as any });
   assert.deepEqual(steps.map((s) => s.name), ALL_STEPS, "with a resolver every step is listed");
   const logs: string[] = [];
@@ -489,7 +486,7 @@ async function runAll(resolve: (name: string, envMode: string) => Promise<Switch
   return { ran, cleanups, logs, calls, report };
 }
 
-test("a disabled job's work is not called, for each of the twelve steps", async () => {
+test("a disabled job's work is not called, for each of the eleven steps", async () => {
   for (const off of ALL_STEPS) {
     const asked: string[] = [];
     const result = await runAll(async (name, envMode) => {
@@ -509,13 +506,13 @@ test("a failed switch read skips every step and enables nothing", async () => {
   assert.deepEqual(result.ran, []);
   assert.equal(result.cleanups, 0);
   assert.equal(result.report.exitCode, 0);
-  assert.equal(result.logs.filter((l) => /SKIPPED: could not read the job switch/.test(l)).length, 12);
-  assert.deepEqual(result.report.outcomes.map((o) => o.status), Array(12).fill("skipped"));
+  assert.equal(result.logs.filter((l) => /SKIPPED: could not read the job switch/.test(l)).length, 11);
+  assert.deepEqual(result.report.outcomes.map((o) => o.status), Array(11).fill("skipped"));
 });
 
 test("a dry-run switch skips the jobs that have no dry-run, and dry-runs the sweeps", async () => {
   const result = await runAll(async () => switchDecision("dry-run"));
-  assert.deepEqual(result.ran.sort(), ["account-deletion-finalize:dry-run", "handoff-deadlines:dry-run", "request-expiry:dry-run"]);
+  assert.deepEqual(result.ran.sort(), ["handoff-deadlines:dry-run", "request-expiry:dry-run"]);
   assert.equal(result.cleanups, 0);
   assert.deepEqual(
     result.calls.skippedFinish.sort(),
@@ -541,29 +538,22 @@ test("a skipped step leaves last_success_at alone, so it is not held back after 
   });
   const { store, calls } = fakeStore();
   await runScheduledJobs({ steps, store, log: () => {} });
-  assert.deepEqual(calls.skippedFinish.sort(), ["account-deletion-finalize", "overdue-reminders"], "deletion is also skipped: it is off unless turned on");
+  assert.deepEqual(calls.skippedFinish.sort(), ["overdue-reminders"]);
 });
 
-test("account deletion is off by default, follows ACCOUNT_DELETION_FINALIZE_MODE, and a job_switches row wins over it", async () => {
-  const names = (env: Record<string, string>) => buildSteps(countingJobs().wrapped, env as NodeJS.ProcessEnv, async () => 0).map((s) => s.name);
-  assert.ok(!names({}).includes("account-deletion-finalize"), "unset: not even listed");
-  assert.ok(!names({ ACCOUNT_DELETION_FINALIZE_MODE: "nonsense" }).includes("account-deletion-finalize"), "unrecognised: off");
-  assert.ok(names({ ACCOUNT_DELETION_FINALIZE_MODE: "live" }).includes("account-deletion-finalize"));
-
-  const run = async (envMode: string | undefined, row?: "live" | "dry-run" | "off") => {
-    const { wrapped, ran } = countingJobs();
-    const env = (envMode ? { ACCOUNT_DELETION_FINALIZE_MODE: envMode } : {}) as NodeJS.ProcessEnv;
+test("account deletion is never a step of this script, whatever the environment and the switches say", async () => {
+  for (const mode of ["live", "dry-run"] as const) {
+    const { wrapped } = countingJobs();
+    const asked: string[] = [];
+    const env = { ACCOUNT_DELETION_FINALIZE_MODE: mode } as NodeJS.ProcessEnv;
     const steps = buildSteps(wrapped, env, async () => 0, {
-      resolveSwitch: async (name, mode) => (name === "account-deletion-finalize" && row ? switchDecision(row) : { ok: true, mode, maxCutoffAgeMs: null, source: "env" }),
+      resolveSwitch: async (name) => (asked.push(name), switchDecision(mode)),
     });
     await runScheduledJobs({ steps, store: fakeStore().store, log: () => {} });
-    return ran.filter((r) => r.startsWith("account-deletion-finalize"));
-  };
-  assert.deepEqual(await run(undefined), [], "no env, no row: nothing is deleted");
-  assert.deepEqual(await run("live"), ["account-deletion-finalize:live"]);
-  assert.deepEqual(await run(undefined, "live"), ["account-deletion-finalize:live"], "a live row turns it on");
-  assert.deepEqual(await run("live", "off"), [], "an off row beats a live env");
-  assert.deepEqual(await run("live", "dry-run"), ["account-deletion-finalize:dry-run"]);
+    assert.ok(!steps.some((s) => s.name.includes("deletion")), mode);
+    assert.ok(!asked.some((name) => name.includes("deletion")), "its switch is not even read");
+    assert.ok(!buildSteps(wrapped, env, async () => 0).some((s) => s.name.includes("deletion")));
+  }
 });
 
 test("the job alert monitor is the last step, runs live by default, and is dry-run on a dry-run switch", async () => {

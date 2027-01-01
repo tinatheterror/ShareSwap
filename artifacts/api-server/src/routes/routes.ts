@@ -95,7 +95,6 @@ import {
   requestDeletion,
   scheduledFor as deletionScheduledFor,
   type DeletionDeps,
-  type DueSweepResult,
 } from "../account-deletion/service";
 import { createConnectDeleter, createStripeCleanup, type StripeCleanupClient } from "../account-deletion/stripe-cleanup";
 import { createAppleCleanup } from "../account-deletion/apple-cleanup";
@@ -1975,8 +1974,6 @@ export interface ScheduledJobRunners {
     scope?: { onlyRequestIds?: number[] },
   ): Promise<HandoffDeadlineResult>;
   runExpirySweep(options: RequestExpirySweepOptions): Promise<RequestExpirySweepResult>;
-  /** Deletes the accounts whose 14-day grace period is over (dry-run only counts them). Shares its per-account lock with the server's timer. */
-  runAccountDeletionSweep(mode: "dry-run" | "live"): Promise<DueSweepResult>;
   /** Completes borrows and rentals whose claims are all decided, then releases the rental earnings that are due. Throws when it fails. */
   runEarningsRelease(): Promise<{ found: number; released: number }>;
   /** The four message jobs. Each message is claimed in the database (a lifecycle event's idempotency key, or a conditional UPDATE), so the server's timer and the script cannot both send it. They throw when they fail. */
@@ -11807,7 +11804,6 @@ Respond with ONLY the category name, nothing else.`
     runHandoffSweep: (mode, log, scope) =>
       runHandoffDeadlineSweep(mode, log, { requestTypes: HANDOFF_SWEEP_REQUEST_TYPES, ...(scope?.onlyRequestIds ? { onlyRequestIds: scope.onlyRequestIds } : {}) }),
     runExpirySweep: (sweepOptions) => runRequestExpirySweep(requestExpiryDeps, sweepOptions),
-    runAccountDeletionSweep: (mode) => finalizeDueDeletions({ ...deletionDeps(), dryRun: mode !== "live" }),
     runEarningsRelease: () => earningsReleasePass(),
     runDepositPaymentReminders: () => sendDepositPaymentReminders(currentTime()),
     runClaimResponseReminders: () => sendClaimResponseReminders(currentTime()),

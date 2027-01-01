@@ -3,6 +3,10 @@ import path from "path";
 import * as schema from "./src/schema";
 import { managedTableNames } from "./src/managed-tables";
 import { assertDestructiveDatabaseAllowed } from "./src/test-database-guard";
+import { assertNotJobsOnly } from "./src/jobs-only";
+
+// Before anything else: the jobs project holds the production DATABASE_URL and must never change its structure.
+assertNotJobsOnly("push the database schema");
 
 if (!process.env.DATABASE_URL) {
   throw new Error("DATABASE_URL, ensure the database is provisioned");

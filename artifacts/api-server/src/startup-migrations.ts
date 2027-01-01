@@ -1,3 +1,4 @@
+import { assertNotJobsOnly } from "@workspace/db/jobs-only";
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { pool } from "@workspace/db";
@@ -33,6 +34,15 @@ async function findMigrationPath(migrationRelativePath: string) {
 // Bookkeeping for scripts/run-scheduled-jobs.ts: when each job last ran (so slow jobs
 // can be gated inside a once-a-minute cron), how many runs were skipped because the
 // advisory lock was held, and small per-job state such as already-reported dry-run lines.
+export const RATE_LIMIT_STORE_SQL = `
+  CREATE TABLE IF NOT EXISTS rate_limit_store (
+    key        TEXT        NOT NULL,
+    hits       INTEGER     NOT NULL DEFAULT 0,
+    reset_time TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (key)
+  )
+`;
+
 export const SCHEDULED_JOB_RUNS_SQL = `
 CREATE TABLE IF NOT EXISTS scheduled_job_runs (
   job_name         TEXT        PRIMARY KEY,
@@ -68,6 +78,7 @@ CREATE TABLE IF NOT EXISTS job_switches (
 
 /** Runs one idempotent CREATE TABLE IF NOT EXISTS, tolerating the race between two processes doing it at once. */
 export async function createTableIfMissing(sql: string) {
+  assertNotJobsOnly("create a table");
   try {
     await pool.query(sql);
   } catch (err) {
@@ -118,13 +129,14 @@ export async function ensureJobSwitchesAttributionConstraint(table = "job_switch
 }
 
 async function runMigrationFile(relativePath: string) {
+  assertNotJobsOnly(`run the migration ${relativePath}`);
   const migrationPath = await findMigrationPath(relativePath);
   const migrationSql = await readFile(migrationPath, "utf8");
   await pool.query(migrationSql);
 }
 
 const CANCELLATION_RECORD_FILE = "lib/db/scripts/0009_cancellation_record.sql";
-const CANCELLATION_RECORD_COLUMNS = [
+export const CANCELLATION_RECORD_COLUMNS = [
   "cancelled_at",
   "cancelled_by",
   "cancelled_from_status",
@@ -875,6 +887,9 @@ export async function clearLeftoverPausedItems(): Promise<number[]> {
 }
 
 export async function applyStartupMigrations() {
+  assertNotJobsOnly("run the startup migrations");
+  // The app creates it on first use too; the scheduled script needs it to exist and never creates tables.
+  await createTableIfMissing(RATE_LIMIT_STORE_SQL);
   for (const relativePath of migrationRelativePaths) {
     await runMigrationFile(relativePath);
   }

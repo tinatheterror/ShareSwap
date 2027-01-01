@@ -16,6 +16,16 @@ Items parked while building on Stripe test mode. Nothing here has been done; tic
 - [ ] RESEND_API_KEY and EMAIL_FROM (`support@shareswap.app`) set in Replit Secrets, and the shareswap.app domain verified in Resend (SPF/DKIM). Without them every email fails and logs "Resend is not configured: ... missing from Secrets". Send a test verification email and confirm it arrives
 - [ ] MODERATION_EMAIL set to moderation@shareswap.app in Replit Secrets (the address is configuration, not code). Without it the boot log warns "MODERATION_EMAIL is not set" and reports are queued but nobody is emailed. After setting it, file a test report and confirm the email arrives; someone must read that inbox and work /admin/reports daily (Apple expects action within 24 hours)
 
+### The jobs project (the separate Scheduled Deployment)
+
+It is a second Replit project with the same code, holding the production `DATABASE_URL`, with `JOBS_ONLY=true`. Setup: pre-deploy-checklist section 11.
+
+- [ ] **Whenever we publish the main app or change a shared secret, update and republish the jobs project too.** That includes regenerating the production database password.
+- [ ] **Never press Run or use Replit Agent in the jobs project.**
+- [ ] `JOBS_ONLY=true` is set in the jobs project (workspace and deployment secrets), and is **not** set in this one. Without it in the jobs project, the app could start there against production.
+- [ ] The jobs project has no Replit database of its own.
+- [ ] **Move to a limited database login when someone else gets access, or the app has many real users.** The current setup (option B) still gives the jobs project full database access: `JOBS_ONLY` stops this code from starting the app or changing the structure, but not a SQL console, a copy of the connection string, or Replit's own tools.
+
 ### Legal text (you, with counsel)
 
 - [ ] **Return PIN.** Before launch, keep the return PIN on only if the lawyer has approved it and the Terms are updated. The draft wording is in `docs/legal/return-pin-draft.md` (not published). If either is missing, set `RETURN_PIN=off` (see the pre-deploy checklist) before launch.

@@ -5,7 +5,8 @@ import { pathToFileURL } from "node:url";
 import type { ScheduledJobRunners } from "../routes/routes";
 import { heartbeatAfterRun } from "../heartbeat";
 import { JOB_ALERTS_JOB, runJobAlertMonitor, type MonitorDeps } from "../job-alerts";
-import { ACCOUNT_DELETION_JOB, REQUEST_EXPIRY_JOB, resolveAccountDeletionEnvMode, resolveJobSwitch, type SwitchDecision } from "../job-switches";
+import { REQUEST_EXPIRY_JOB, resolveJobSwitch, type SwitchDecision } from "../job-switches";
+import { allowScheduledJobsProcess, jobsOnlyMode } from "@workspace/db/jobs-only";
 import {
   EXPIRY_SWEEP_MAX_CUTOFF_AGE_MS,
   buildExpirySweepOptions,
@@ -29,11 +30,14 @@ export type { JobMode };
 // Nothing here replaces the in-process timers in routes.ts; both can run, because every pass
 // claims its rows (UPDATE ... WHERE status = ..., operation tokens, at-most-once reminder stamp).
 //
+// It runs only in the separate jobs project, and refuses unless JOBS_ONLY=true (lib/db/src/jobs-only.ts). It never changes the database's
+// structure: the main app creates every table, and a missing one stops the run before anything happens (findMissingSchema). Deleting
+// accounts is the main app's job alone: there is no step for it here.
+//
 // Invocation:
 //   (no flag)   what the Scheduled Deployment runs: lock, bookkeeping, every step as configured.
 //   --dry-run   `pnpm jobs:run`. Safe on any database: only the expiry and handoff sweeps run, as
 //               reports; no lock, no scheduled_job_runs writes, no reminders, no Stripe, no cleanup.
-//               (Route setup may still issue its usual idempotent CREATE TABLE IF NOT EXISTS.)
 //   --live      `pnpm jobs:run:live`. Same as the deployed run, but prints a loud warning naming the
 //               database host and the live steps, then waits LIVE_WARNING_DELAY_MS first.
 //
@@ -41,13 +45,13 @@ export type { JobMode };
 //   SCHEDULED_JOBS_EXPIRY_MODE         off | dry-run (default) | live
 //   SCHEDULED_JOBS_EXPIRY_REMINDERS    off (default) | on     all expiry reminders: borrows/rentals 4h, swaps/gifts 72h and 24h
 //   SCHEDULED_JOBS_HANDOFF_MODE        off | dry-run (default) | live
-//   ACCOUNT_DELETION_FINALIZE_MODE     off (default) | dry-run | live   deletes accounts whose 14-day grace period is over (every 15 min)
+//   ACCOUNT_DELETION_FINALIZE_MODE     never runs anything here; set it like the main app's so job-alerts watches the main app's deletions
 //   HEARTBEAT_URL                      optional: requested once at the end of every real run that finished
 //                                      without a failed step (heartbeat.ts), for an external dead-man's-switch monitor
 // Anything unrecognised is a dry run, never a live one.
 //
 // Every step also honours a kill switch in the database: a job_switches row named after the step
-// (return-recovery, request-expiry, handoff-deadlines, overdue-reminders, rate-limit-cleanup, account-deletion-finalize, earnings-release, return-pin-release, deposit-payment-reminders, deposit-open-notifications, claim-response-reminders, extension-expiry, job-alerts; mode
+// (return-recovery, request-expiry, handoff-deadlines, overdue-reminders, rate-limit-cleanup, earnings-release, return-pin-release, deposit-payment-reminders, deposit-open-notifications, claim-response-reminders, extension-expiry, job-alerts; mode
 // live | dry-run | off) overrides the environment mode in either direction; no row means the
 // environment decides; a table that cannot be read skips the step for that run (nothing is run,
 // nothing is enabled). Steps with no dry-run (all but the two sweeps) skip on dry-run. A skipped step
@@ -70,8 +74,6 @@ export const DEPOSIT_PAYMENT_REMINDER_STEP_EVERY_MS = 5 * 60_000;
 export const CLAIM_RESPONSE_REMINDER_STEP_EVERY_MS = 10 * 60_000;
 export const DEPOSIT_OPEN_STEP_EVERY_MS = 10 * 60_000;
 export const EXTENSION_EXPIRY_STEP_EVERY_MS = 5 * 60_000;
-/** Accounts whose 14 days are over are deleted within about this long. */
-export const ACCOUNT_DELETION_EVERY_MS = 15 * 60_000;
 const MAX_REPORTED_LINES = 500;
 
 // ── Secrets ─────────────────────────────────────────────────────────────────────
@@ -102,6 +104,28 @@ export function findMissingSecrets(
       missing.push(requirement.join(" or "));
     }
   }
+  return missing;
+}
+
+// ── The database must already be prepared ───────────────────────────────────────
+
+const REQUIRED_TABLES = ["rate_limit_store", "scheduled_job_runs", "job_switches", "request_refunds"] as const;
+
+/** The tables and item_requests columns the jobs write or select that are not there yet. Only reads the catalogue. */
+export async function findMissingSchema(query: (text: string, params?: unknown[]) => Promise<{ rows: any[] }>): Promise<string[]> {
+  const missing: string[] = [];
+  for (const table of REQUIRED_TABLES) {
+    const { rows } = await query("SELECT to_regclass($1) IS NOT NULL AS present", [table]);
+    if (rows[0]?.present !== true) missing.push(`table ${table}`);
+  }
+  const { CANCELLATION_RECORD_COLUMNS } = await import("../startup-migrations");
+  const columns = [...CANCELLATION_RECORD_COLUMNS, "payment_currency"];
+  const { rows } = await query(
+    "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'item_requests' AND column_name = ANY($1)",
+    [columns],
+  );
+  const found = new Set(rows.map((row) => row.column_name));
+  for (const column of columns) if (!found.has(column)) missing.push(`column item_requests.${column}`);
   return missing;
 }
 
@@ -494,28 +518,6 @@ export function buildSteps(
     },
   });
 
-  // Deleting an account is never the default: the mode is off unless ACCOUNT_DELETION_FINALIZE_MODE or a job_switches row says
-  // otherwise. The API server's own hourly timer does the same work; both take a per-account lock, so an account is never
-  // deleted twice. Unlike the timer, this runs even while the API server is asleep.
-  const accountDeletionMode = resolveAccountDeletionEnvMode(env.ACCOUNT_DELETION_FINALIZE_MODE);
-  if (accountDeletionMode !== "off" || resolveSwitch) {
-    steps.push({
-      name: ACCOUNT_DELETION_JOB,
-      everyMs: ACCOUNT_DELETION_EVERY_MS,
-      async run({ log }) {
-        const g = await gate(ACCOUNT_DELETION_JOB, accountDeletionMode, true, log);
-        if (!g.run) return g.result;
-        const r = await jobs.runAccountDeletionSweep(g.mode);
-        if (r.failed > 0) log(`[${ACCOUNT_DELETION_JOB}] ${r.failed} account(s) could not be deleted; see the error lines above, the next run tries again`);
-        return {
-          summary:
-            `mode=${g.mode} due=${r.due} deleted=${r.deleted} wouldDelete=${r.wouldDelete} blocked=${r.blocked} busy=${r.busy} ` +
-            `failed=${r.failed} connectRetried=${r.connectTried} connectResolved=${r.connectResolved}`,
-        };
-      },
-    });
-  }
-
   // Last, so every other step's run is already on record when it looks. Emails support when a money, deadline or deletion job fails
   // 3 times in a row, stops succeeding, or keeps failing on one request or account (job-alerts.ts). A dry-run switch logs and sends nothing.
   if (jobAlerts) {
@@ -679,6 +681,19 @@ export async function main(
   }
   const reportOnly = invocation === "dry-run";
 
+  try {
+    if (jobsOnlyMode(env) !== "jobs") {
+      console.error(
+        "[scheduled-jobs] FATAL: JOBS_ONLY is not true. This script runs only in the jobs project (locally: JOBS_ONLY=true pnpm jobs:run).",
+      );
+      return 1;
+    }
+  } catch (err) {
+    console.error(`[scheduled-jobs] FATAL: ${errorMessage(err)}`);
+    return 1;
+  }
+  allowScheduledJobsProcess();
+
   // Checked before anything that reads them: importing the database module throws without DATABASE_URL.
   const missing = findMissingSecrets(env, { reportOnly });
   if (missing.length > 0) {
@@ -705,23 +720,22 @@ export async function main(
   }, RUN_TIMEOUT_MS);
 
   try {
-    // Imported here, after the secrets check: these load the database module, which throws without DATABASE_URL.
-    const [{ pool }, { ensureScheduledJobRunsTable, ensureJobSwitchesTable, ensureCancellationRecord, ensurePaymentCurrencyColumn }, { registerRoutes }, { default: express }, { jobAlertDeps }] = await Promise.all([
-      import("@workspace/db"),
-      import("../startup-migrations"),
+    // Imported here, after the checks: these load the database module, which throws without DATABASE_URL.
+    const { pool } = await import("@workspace/db");
+    // Before the routes are loaded, so nothing at all has run against a database the main app has not prepared.
+    const missingSchema = await findMissingSchema((text, params) => pool.query(text, params as unknown[]));
+    if (missingSchema.length > 0) {
+      console.error(
+        `[scheduled-jobs] FATAL: the database is missing ${missingSchema.join(", ")}. Nothing was run. ` +
+          "Publish the main app (it creates them at startup), then run the jobs again.",
+      );
+      return 1;
+    }
+    const [{ registerRoutes }, { default: express }, { jobAlertDeps }] = await Promise.all([
       import("../routes/routes"),
       import("express"),
       import("../job-alert-checks"),
     ]);
-
-    if (!reportOnly) {
-      await ensureScheduledJobRunsTable();
-      await ensureJobSwitchesTable();
-      // Expiry writes expired_reason and request_refunds rows.
-      await ensureCancellationRecord();
-      // Every request query selects item_requests.payment_currency.
-      await ensurePaymentCurrencyColumn();
-    }
 
     let jobs: ScheduledJobRunners | undefined;
     registerRoutes(express(), { startBackgroundJobs: false, onScheduledJobs: (j) => (jobs = j) });

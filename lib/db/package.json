@@ -8,7 +8,8 @@
     "./schema": "./src/schema/index.ts",
     "./managed-tables": "./src/managed-tables.ts",
     "./currency": "./src/currency.ts",
-    "./test-database-guard": "./src/test-database-guard.ts"
+    "./test-database-guard": "./src/test-database-guard.ts",
+    "./jobs-only": "./src/jobs-only.ts"
   },
   "scripts": {
     "push": "drizzle-kit push --force --config ./drizzle.config.ts",

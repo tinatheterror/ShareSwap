@@ -33,6 +33,19 @@ test("the real server bundle contains none of the scheduled-jobs script or its e
     for (const marker of SCRIPT_MARKERS) assert.ok(marker.test(script), `control: ${marker} is in the script bundle`);
     // The server: none of it.
     for (const marker of SCRIPT_MARKERS) assert.ok(!marker.test(server), `${marker} must not be in dist/index.mjs`);
+
+    // The jobs project's lock, in the files production runs. Nothing listens on this address: both stop before trying it.
+    const start = (file: string, jobsOnly: string | undefined) => spawnSync(process.execPath, [path.join(outDir, file), "--dry-run"], {
+      encoding: "utf8",
+      timeout: 60_000,
+      env: { PATH: process.env.PATH ?? "", DATABASE_URL: "postgresql://nobody@127.0.0.1:1/none", PORT: "1", ...(jobsOnly === undefined ? {} : { JOBS_ONLY: jobsOnly }) },
+    });
+    const lockedApp = start("index.mjs", "true");
+    assert.equal(lockedApp.status, 1);
+    assert.match(lockedApp.stderr, /\[jobs-only\] JOBS_ONLY=true: refusing to start the app/);
+    const unlockedScript = start("run-scheduled-jobs.mjs", undefined);
+    assert.equal(unlockedScript.status, 1);
+    assert.match(unlockedScript.stderr, /JOBS_ONLY is not true/);
   } finally {
     rmSync(outDir, { recursive: true, force: true });
   }

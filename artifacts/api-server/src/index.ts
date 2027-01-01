@@ -1,5 +1,7 @@
 // First: restarts the process on the current time zone rules if it was started without them.
 import "./tz-rules";
+// Then: stops here in the jobs project (JOBS_ONLY), before anything can reach the database.
+import "./app-start-guard";
 import app from "./app";
 import { logger } from "./lib/logger";
 import { registerRoutes } from "./routes/routes";

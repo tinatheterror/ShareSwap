@@ -97,7 +97,7 @@ test("the script itself, started directly, still runs main()", () => {
   // argv[1] is the script, so the entry-point check passes; with no DATABASE_URL it stops at the secrets check.
   const result = spawnSync(process.execPath, ["--import", "tsx", path.join(srcDir, "scripts", "run-scheduled-jobs.ts"), "--dry-run"], {
     cwd: path.join(srcDir, ".."),
-    env: { PATH: process.env.PATH ?? "" },
+    env: { PATH: process.env.PATH ?? "", JOBS_ONLY: "true" },
     encoding: "utf8",
     timeout: 60_000,
   });

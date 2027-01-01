@@ -111,7 +111,7 @@ What the code needs (`artifacts/api-server/src/mail.ts`): `RESEND_API_KEY` and `
 
 ## 3. Environment variables and secrets
 
-Names only. Set them in the deployment that serves the API AND in the Scheduled Deployment that runs `run-scheduled-jobs` (it refuses to run live without `DATABASE_URL`, `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `RESEND_API_KEY`, `EMAIL_FROM`).
+Names only. Set them in the deployment that serves the API. The separate jobs project (section 11) needs only the ones listed there (its script refuses to run live without `DATABASE_URL`, `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `RESEND_API_KEY`, `EMAIL_FROM`).
 
 | Name | Must be | Why |
 |---|---|---|
@@ -121,7 +121,7 @@ Names only. Set them in the deployment that serves the API AND in the Scheduled 
 | **`STRIPE_DISPUTE_WEBHOOK_SECRET`** | **set before real payments**; the signing secret of the dispute endpoint in step 4. Without it the boot logs a warning and every dispute event is rejected: nothing is recorded, no admin is alerted, no owner is asked for evidence | new behaviour depends on it |
 | **`CHARGEBACK_RECOVERY_FROM_OWNERS`** | **unset.** Only the exact value `true` turns on charging owners' wallets for chargebacks, so never set it at launch (not even to `false`; unset is the clean state). The launch policy is that ShareSwap absorbs the loss and the fee | policy |
 | `BIOMETRIC_CONSENT_RETAIN_AFTER_DELETION` | unset (the minimal consent record is kept after an account is deleted); `false` deletes it with the account. Counsel's call, see go-live-checklist | new |
-| **`PERSONA_API_KEY`** | **the production key (`persona_production_...`)**, in the API deployment **and** the scheduled deletion job (account deletion redacts the member's Persona inquiries with it). A `persona_sandbox_` key in production simulates every check, so the server refuses it: the boot log has an error line starting `[persona] PERSONA_API_KEY is a SANDBOX key` and `/api/persona/create-inquiry` and `/api/persona/inquiry-complete` answer 503 | existing key, new use |
+| **`PERSONA_API_KEY`** | **the production key (`persona_production_...`)**, in the API deployment (account deletion, which redacts the member's Persona inquiries with it, runs only there). A `persona_sandbox_` key in production simulates every check, so the server refuses it: the boot log has an error line starting `[persona] PERSONA_API_KEY is a SANDBOX key` and `/api/persona/create-inquiry` and `/api/persona/inquiry-complete` answer 503 | existing key, new use |
 | `PERSONA_TEMPLATE_ID` | the inquiry template as it exists in Persona's **Production** environment (a template id from the sandbox may not exist there) | existing |
 | `TERMS_ENFORCEMENT` | unset | existing |
 | `RESEND_API_KEY`, `EMAIL_FROM`, `MODERATION_EMAIL`, `BANNED_EMAIL_HASH_KEY` | set; `EMAIL_FROM` is an address on a domain verified in Resend (see Fresh start, C) | existing |
@@ -222,9 +222,11 @@ Production ran with a `persona_sandbox_` key, so every verification so far was s
 Until this is done nothing closes a borrow or rental that nobody handed off, and nothing auto-confirms or flags a handoff on a schedule. The sweeps only run when something calls them: `scripts/run-scheduled-jobs.ts`, run by a Replit **Scheduled Deployment**. (The API's own timers are not a schedule: the autoscale deployment can sleep, and the expiry timer is always a dry run.) Everything below is done in this order so that the first live run never notifies anybody about an old request.
 
 **1. Set up the Scheduled Deployment** (in Replit; nothing in the repo creates it)
+- [ ] Where: a **separate Replit project** with the same version of the code (go-live-checklist, "The jobs project"). It holds the production `DATABASE_URL`; never press Run or use Agent there.
 - [ ] Type: Scheduled Deployment. Schedule: every minute (cron `* * * * *`; Replit's floor is one minute). Each run takes a Postgres advisory lock and exits quietly if another run holds it, and slow steps run only when due, so every-minute is right.
 - [ ] Build command: `pnpm --filter @workspace/api-server run build` (it writes `artifacts/api-server/dist/run-scheduled-jobs.mjs`). Run command: `node artifacts/api-server/dist/run-scheduled-jobs.mjs`.
-- [ ] Secrets: the same as the API deployment (section 3), above all the **production** `DATABASE_URL`, `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `RESEND_API_KEY`, `EMAIL_FROM`, and `EMAIL_MODE=live`. The script refuses to run without the first five.
+- [ ] Secrets: `DATABASE_URL` (**production**), `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `RESEND_API_KEY`, `EMAIL_FROM` (the script refuses to run without these five), and the settings `JOBS_ONLY=true` (it refuses without it), `EMAIL_MODE=live`, `CUSTOM_DOMAIN=shareswap.app`, `NODE_ENV=production`. Set `ACCOUNT_DELETION_FINALIZE_MODE` to the same value as the main app only so `job-alerts` watches its deletions: this script never deletes accounts.
+- [ ] The script creates no tables. Publish the main app first; if a table is missing it says which and stops.
 - [ ] Leave `SCHEDULED_JOBS_EXPIRY_MODE` and `SCHEDULED_JOBS_HANDOFF_MODE` **unset**: both sweeps stay dry runs until step 5.
 - [ ] Check after the first minutes. In the Scheduled Deployment's log there is a line per step, for example `[scheduled-jobs] request-expiry: mode=dry-run ...`. On production: `select job_name, last_started_at, last_success_at, last_status, last_error from scheduled_job_runs order by job_name;` shows `request-expiry` and `handoff-deadlines` started within the last two minutes with `last_status = ok`.
 - [ ] Read the `DRY-RUN would expire request N` lines. Each one is a request that would be expired; they should all be requests you agree are dead.

@@ -1,3 +1,5 @@
+import { jobsOnlyMode } from "@workspace/db/jobs-only";
+import { RATE_LIMIT_STORE_SQL } from "./startup-migrations";
 import passport from "passport";
 import { Strategy as LocalStrategy } from "passport-local";
 import { Strategy as GoogleStrategy } from "passport-google-oauth20";
@@ -60,16 +62,11 @@ import { REFERRAL_NOT_FOUND_CODE, REFERRAL_NOT_FOUND_MESSAGE, findReferrerByCode
 let _rateLimitTableReady: Promise<void> | null = null;
 
 export function ensureRateLimitTable(): Promise<void> {
+  // The scheduled script in the jobs project never creates tables; it has already checked this one exists.
+  if (jobsOnlyMode() === "jobs") return Promise.resolve();
   if (!_rateLimitTableReady) {
     _rateLimitTableReady = pool
-      .query(`
-        CREATE TABLE IF NOT EXISTS rate_limit_store (
-          key        TEXT        NOT NULL,
-          hits       INTEGER     NOT NULL DEFAULT 0,
-          reset_time TIMESTAMPTZ NOT NULL,
-          PRIMARY KEY (key)
-        )
-      `)
+      .query(RATE_LIMIT_STORE_SQL)
       .then(() => undefined)
       .catch((err: NodeJS.ErrnoException & { code?: string }) => {
         // 42P07 = duplicate_table: a concurrent CREATE TABLE already won the race — fine.
@@ -322,6 +319,7 @@ declare global {
 let _nativeTokenTableReady: Promise<void> | null = null;
 
 function ensureNativeTokenTable(): Promise<void> {
+  if (jobsOnlyMode() === "jobs") return Promise.resolve();
   if (!_nativeTokenTableReady) {
     _nativeTokenTableReady = pool
       .query(`
@@ -502,9 +500,10 @@ export const sessionSettings: session.SessionOptions = {
 
 export const store = new PostgresStore({
   pool,
-  createTableIfMissing: true,
+  // The jobs project signs nobody in: it neither creates this table nor prunes it.
+  createTableIfMissing: jobsOnlyMode() === "app",
   tableName: "session",
-  pruneSessionInterval: 60,
+  pruneSessionInterval: jobsOnlyMode() === "app" ? 60 : false,
 });
 
 /** Banned, deactivated and deleted accounts hold no sessions: every path that signs a user in or resumes a session checks this. */

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { pool } from "@workspace/db";
 import sharp from "sharp";
 import { afterEach, beforeEach, test } from "node:test";
@@ -718,4 +719,61 @@ test("the retail prompt asks for the regular, non-sale price and the exact model
   const resale = buildValuationPrompt({ ...stroller, condition: "Good" }, { webSearch: true, firstEstimate: 200 });
   assert.match(resale, /new retail and used listings or sold prices/, "a resale condition keeps its own search");
   assert.ok(!/CURRENT REGULAR RETAIL/.test(resale));
+});
+
+// ── asking again while the first question is still running ──────────────────
+
+test("asking again about the same item while the AI is still answering starts no second call and counts once", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let calls = 0;
+  let started = 0;
+  const model = async () => { calls += 1; await held; return JSON.stringify(answer({ estimate: 90 })); };
+  const options = { model, config, beforeAiCall: () => { started += 1; }, log: quiet };
+  const first = valueItemCached(base, options);
+  const second = valueItemCached(base, options);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const third = valueItemCached(base, options);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  release();
+  assert.deepEqual((await Promise.all([first, second, third])).map((outcome) => outcome.value), [90, 90, 90]);
+  assert.equal(calls, 1);
+  assert.equal(started, 1);
+});
+
+test("an unsure answer is shared with whoever is waiting, and asked again afterwards", async () => {
+  let calls = 0;
+  const model = async () => { calls += 1; await new Promise((resolve) => setTimeout(resolve, 100)); return JSON.stringify(answer({ estimate: 90, confidence: 0.2 })); };
+  const options = { model, config, log: quiet };
+  await Promise.all([valueItemCached(base, options), valueItemCached(base, options)]);
+  assert.equal(calls, 1);
+  await valueItemCached(base, options);
+  assert.equal(calls, 2);
+  const { rows } = await pool.query("SELECT 1 FROM valuation_cache WHERE key LIKE 'pending:%' AND scope LIKE 'test-valuation-unit:%'");
+  assert.equal(rows.length, 0, "no 'being worked out' row is left behind");
+});
+
+test("while another server is asking about the item, this one waits for its saved answer; an abandoned one is taken over", async () => {
+  const scope = valuationCacheScope(base, [], config);
+  const key = createHash("sha256").update(scope).digest("hex");
+  const claim = (age: string) => pool.query(
+    `INSERT INTO valuation_cache (key, scope, image_signatures, answer, created_at) VALUES ($1, $2, '{}', '{}'::jsonb, now() - interval '${age}')`,
+    [`pending:${key}`, `${scope}:pending`],
+  );
+  let calls = 0;
+  const model = async () => { calls += 1; return JSON.stringify(answer({ estimate: 90 })); };
+
+  await claim("0 seconds");
+  const waiting = valueItemCached(base, { model, config, log: quiet });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const theirs = { estimate: { brand: "", model: "", edition: "", confidence: 0.9, newRetailPrice: null, usedPriceRange: { low: 70, high: 70 }, estimate: 70, reason: "" }, webSearchUsed: false };
+  await pool.query("INSERT INTO valuation_cache (key, scope, image_signatures, answer) VALUES ($1, $2, '{}', $3::jsonb)", [key, scope, JSON.stringify(theirs)]);
+  assert.equal((await waiting).value, 70);
+  assert.equal(calls, 0);
+
+  await clearSavedValuationsForTests();
+  resetValuationGuardsForTests();
+  await claim("5 minutes");
+  assert.equal((await valueItemCached(base, { model, config, log: quiet })).value, 90);
+  assert.equal(calls, 1);
 });

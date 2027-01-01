@@ -156,3 +156,62 @@ describe("item type detection from the name", () => {
     expect(detectCalls()).toHaveLength(2);
   });
 });
+
+describe("waiting for the value", () => {
+  const previews = () => mocks.apiRequest.mock.calls.filter((call) => call[1] === "/api/valuation/preview");
+  const dropped = () => new TypeError("Failed to fetch");
+  const value = jsonResponse({ ...preview, maxCharge: 600 });
+  const script = (next: () => Promise<unknown>) =>
+    mocks.apiRequest.mockImplementation(async (_method: string, url: string) => (String(url).includes("/api/valuation/preview") ? next() : jsonResponse({})));
+  const openUnvalued = async () => {
+    mocks.search = "?edit=7";
+    mount({ wishlists: "loaded", item: savedItem({ replacementValue: null }) });
+    await waitFor(() => expect(previews().length).toBeGreaterThan(0), { timeout: 4000 });
+  };
+  const shown = () => screen.getAllByTestId("max-charge-value")[0].textContent;
+  const visibility = (state: "hidden" | "visible") => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+    fireEvent(document, new Event("visibilitychange"));
+  };
+
+  it("says it is still working through a slow answer, then shows the value", async () => {
+    let answer!: (response: unknown) => void;
+    script(() => new Promise((resolve) => { answer = resolve; }));
+    await openUnvalued();
+    await settle(500);
+    expect(screen.getAllByText("Still working out the value…").length).toBeGreaterThan(0);
+    expect(previews()).toHaveLength(1);
+    answer(value);
+    await waitFor(() => expect(shown()).toContain("600"));
+  });
+
+  it("recovers from a dropped connection by itself", async () => {
+    let calls = 0;
+    script(async () => { calls += 1; if (calls === 1) throw dropped(); return value; });
+    await openUnvalued();
+    await waitFor(() => expect(shown()).toContain("600"));
+    expect(previews()).toHaveLength(2);
+  });
+
+  it("offers 'Try again' when the retry fails too, and the button works", async () => {
+    let working = false;
+    script(async () => { if (!working) throw dropped(); return value; });
+    await openUnvalued();
+    await waitFor(() => expect(screen.getAllByText("We couldn't get the value. Try again.").length).toBeGreaterThan(0));
+    expect(previews()).toHaveLength(2);
+    working = true;
+    fireEvent.click(screen.getAllByTestId("max-charge-retry")[0]);
+    await waitFor(() => expect(shown()).toContain("600"));
+    expect(screen.queryByTestId("max-charge-failed")).toBeNull();
+  });
+
+  it("asks again when the tab comes back after being hidden while waiting", async () => {
+    let calls = 0;
+    script(() => { calls += 1; return calls === 1 ? new Promise(() => {}) : Promise.resolve(value); });
+    await openUnvalued();
+    visibility("hidden");
+    visibility("visible");
+    await waitFor(() => expect(shown()).toContain("600"));
+    expect(previews()).toHaveLength(2);
+  });
+});

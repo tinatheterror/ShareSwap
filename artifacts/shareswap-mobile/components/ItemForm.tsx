@@ -2,11 +2,13 @@ import { Feather } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
-import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, AppState, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { showAlert } from "@/lib/showAlert";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Sparkles } from "lucide-react-native";
 import { useColors } from "@/hooks/useColors";
+import { createValuationRequests, STILL_WORKING_MESSAGE, TRY_AGAIN_LABEL, VALUE_FAILED_MESSAGE, VALUE_OFFLINE_MESSAGE } from "@workspace/api-client-react/valuation-request";
+import { isPhoneOffline } from "@/lib/offline";
 import { apiRequest, photoUrl } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { isLocked } from "@/lib/verificationCapabilities";
@@ -131,7 +133,14 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
   // What the current token (or the "unavailable" answer) was made for, so a publish only asks again if the details moved on.
   const valuationKeyRef = React.useRef("");
   const valuationUnavailableRef = React.useRef(false);
-  const valuationSeq = React.useRef(0);
+  // One request at a time for what is on the form, tried again once, asked again after the app was away (see valuation-request.ts).
+  const [valuationRequests] = useState(() => createValuationRequests<ValuationPreview>(isPhoneOffline));
+  // Both tries failed: the message shown with "Try again".
+  const [valuationFailed, setValuationFailed] = useState<string | null>(null);
+  const valuationErrorRef = React.useRef<string | null>(null);
+  // An answer was ignored because the text moved on; if the owner then puts it back, the value is asked for again.
+  const valuationDroppedRef = React.useRef(false);
+  const [valuationRetryTick, setValuationRetryTick] = useState(0);
   // The maximum charge of the estimate the owner is looking at (what the server is told to expect on save).
   const valuationMaxChargeRef = React.useRef<number | null>(null);
   // The estimate in flight (the newest one), so publishing can wait for it. A web-search estimate can take a minute.
@@ -204,7 +213,10 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
     valuationTokenRef.current = null;
     valuationKeyRef.current = "";
     valuationUnavailableRef.current = false;
-    valuationSeq.current += 1;
+    valuationRequests.cancel();
+    setValuationFailed(null);
+    setIsLoadingValuation(false);
+    valuationPromiseRef.current = null;
     setCommitted({ name: "", description: "", brand: "" });
     setAiScanEnabled(false);
     setIsFromImport(false);
@@ -308,6 +320,10 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
   const currentText = (): ValuationText => ({ name: name.trim(), description: description.trim(), brand: brand.trim() });
   // The owner has finished editing a field (or made a choice): the estimate may now look at the new text.
   function commitText() {
+    if (valuationDroppedRef.current) {
+      valuationDroppedRef.current = false;
+      setValuationRetryTick((n) => n + 1);
+    }
     setCommitted((prev) => {
       const next = currentText();
       return prev.name === next.name && prev.description === next.description && prev.brand === next.brand ? prev : next;
@@ -334,57 +350,77 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
     return promise;
   }
 
+  // The details on the form right now: an answer for anything else is ignored.
+  const liveValuationKeyRef = React.useRef("");
+  liveValuationKeyRef.current = valuationKey(currentText());
+
   async function runValuation(text: ValuationText): Promise<void> {
-    const seq = ++valuationSeq.current;
     const key = valuationKey(text);
+    const body = {
+      name: text.name,
+      description: text.description,
+      itemType,
+      category: itemType,
+      brand: text.brand || undefined,
+      condition,
+      originalValue,
+      country,
+      photos: photoDataUrls(),
+      isLendable: modes.isLendable,
+      isRentable: modes.isRentable,
+      valuationToken: valuationTokenRef.current || undefined,
+    };
     setIsLoadingValuation(true);
-    try {
-      const res = await apiRequest("POST", "/api/valuation/preview", {
-        name: text.name,
-        description: text.description,
-        itemType,
-        category: itemType,
-        brand: text.brand || undefined,
-        condition,
-        originalValue,
-        country,
-        photos: photoDataUrls(),
-        isLendable: modes.isLendable,
-        isRentable: modes.isRentable,
-        valuationToken: valuationTokenRef.current || undefined,
-      });
-      const data = (await res.json()) as ValuationPreview;
-      if (seq !== valuationSeq.current) return;
+    setValuationFailed(null);
+    const result = await valuationRequests.run(key, async () => (await (await apiRequest("POST", "/api/valuation/preview", body)).json()) as ValuationPreview);
+    if (result.status === "superseded") return;
+    setIsLoadingValuation(false);
+    if (liveValuationKeyRef.current !== key) {
+      valuationDroppedRef.current = true;
+      return;
+    }
+    if (result.status === "ok") {
+      const data = result.value;
       valuationTokenRef.current = data.valuationToken;
       valuationMaxChargeRef.current = Number(data.maxCharge);
       valuationKeyRef.current = key;
       valuationUnavailableRef.current = false;
+      valuationErrorRef.current = null;
       setValuation(data);
       setValuationUnavailable(false);
       setValuationError(null);
       setValuationCanadaOnly(false);
-    } catch (error) {
-      if (seq !== valuationSeq.current) return;
-      const code = (error as { code?: string }).code;
-      setValuationCanadaOnly(code === "BORROW_RENT_CANADA_ONLY");
-      valuationTokenRef.current = null;
-      valuationMaxChargeRef.current = null;
-      setValuation(null);
-      if (code === "VALUATION_UNAVAILABLE" || code === "VALUATION_RATE_LIMITED") {
-        valuationKeyRef.current = key;
-        valuationUnavailableRef.current = true;
-        setValuationUnavailable(true);
-        setValuationError(null);
-      } else {
-        valuationKeyRef.current = "";
-        valuationUnavailableRef.current = false;
-        setValuationUnavailable(false);
-        setValuationError((error as Error).message || "Couldn't estimate the value. Please try again.");
-      }
-    } finally {
-      if (seq === valuationSeq.current) setIsLoadingValuation(false);
+      return;
     }
+    const { code, message } = result.error as { code?: string; message?: string };
+    setValuationCanadaOnly(code === "BORROW_RENT_CANADA_ONLY");
+    valuationTokenRef.current = null;
+    valuationMaxChargeRef.current = null;
+    setValuation(null);
+    const failed = result.retryable ? (result.offline ? VALUE_OFFLINE_MESSAGE : VALUE_FAILED_MESSAGE) : null;
+    setValuationFailed(failed);
+    // The AI is down or the hourly limit is used: the item can still be listed, with borrow and rent valued later.
+    const unavailable = code === "VALUATION_UNAVAILABLE" || code === "VALUATION_RATE_LIMITED";
+    valuationKeyRef.current = unavailable ? key : "";
+    valuationUnavailableRef.current = unavailable;
+    setValuationUnavailable(unavailable);
+    valuationErrorRef.current = failed ?? message ?? "Couldn't estimate the value. Please try again.";
+    setValuationError(unavailable || failed ? null : valuationErrorRef.current);
   }
+
+  // Back from the background or a locked screen with the value still missing: ask again.
+  const askAgainRef = React.useRef<() => void>(() => {});
+  askAgainRef.current = () => { void requestValuation(currentText()); };
+  React.useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "background") valuationRequests.appHidden();
+      else if (state === "active" && valuationRequests.appShown()) askAgainRef.current();
+    });
+    return () => {
+      subscription.remove();
+      valuationRequests.cancel();
+    };
+  }, [valuationRequests]);
 
   React.useEffect(() => {
     if (autofillTick > 0) commitText();
@@ -395,7 +431,8 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
   // condition, price range, category), debounced, never per keystroke. Swap and gift listings never call it.
   React.useEffect(() => {
     if (!wantsBorrowRent || !aiConsented || !committed.name || !condition || !originalValue || !itemType || totalPhotos === 0 || !valuationActive) {
-      valuationSeq.current += 1;
+      valuationRequests.cancel();
+      setValuationFailed(null);
       setValuation(null);
       setValuationUnavailable(false);
       setValuationError(null);
@@ -411,7 +448,9 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
     const timer = setTimeout(() => { void requestValuation(committed); }, 800);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantsBorrowRent, aiConsented, committed, condition, originalValue, itemType, photoKey, country, valuationActive]);
+  }, [wantsBorrowRent, aiConsented, committed, condition, originalValue, itemType, photoKey, country, valuationActive, valuationRetryTick]);
+
+  const retryValuation = () => { void requestValuation(currentText()); };
 
   // What the server says the item is worth (its maximum charge) and what follows from it. Nothing is worked out here.
   const maxNonReturnCharge = valuation
@@ -573,20 +612,26 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
       // signed token. The owner never sends a value. If the AI could not be reached, borrow and rent are saved off and valued later.
       if (wantsBorrowRent && valuationActive) {
         // An estimate still running (it can take a minute) is waited for, not abandoned; a newer one that started meanwhile is waited for too.
-        while (valuationPromiseRef.current) {
-          const running = valuationPromiseRef.current;
-          await running;
-          if (valuationPromiseRef.current === running) break;
-        }
+        const settled = async () => {
+          while (valuationPromiseRef.current) {
+            const running = valuationPromiseRef.current;
+            await running;
+            if (valuationPromiseRef.current === running) break;
+          }
+        };
+        await settled();
         const text = currentText();
-        if (valuationKeyRef.current !== valuationKey(text)) await requestValuation(text);
+        if (valuationKeyRef.current !== valuationKey(text)) {
+          void requestValuation(text);
+          await settled();
+        }
         if (valuationTokenRef.current) {
           formData.append("valuationToken", valuationTokenRef.current);
           // The maximum charge the owner saw: the server refuses to save if its own valuation came out differently.
           const expected = options.expectedMaxCharge ?? valuationMaxChargeRef.current;
           if (isEdit && expected !== null && expected !== undefined && Number.isFinite(expected)) formData.append("expectedMaxCharge", String(expected));
         } else if (!valuationUnavailableRef.current) {
-          throw new Error(valuationError || "We couldn't estimate the item's value. Please try again, or turn off Borrow and Rent.");
+          throw new Error(valuationErrorRef.current || "We couldn't estimate the item's value. Please try again, or turn off Borrow and Rent.");
         }
       }
 
@@ -623,7 +668,7 @@ export function useItemForm({ mode, initial }: { mode: "create" | "edit"; initia
   }
 
   return {
-    user, bands, isEdit, readOnly, pendingRequestCount: initial?.pendingRequestCount ?? 0, affectsPendingRequests, acceptMaxCharge, aiConsented, photos, setPhotos, existingPhotos, setExistingPhotos, totalPhotos, gridPhotos, editPhotoAt, removePhotoAt, reorderPhotos, editingPhotoIndex, setEditingPhotoIndex, photoDragging, setPhotoDragging, name, setName, description, setDescription, itemType, setItemType, condition, setCondition, originalValue, setOriginalValue, modes, brand, setBrand, swapDesiredItem, setSwapDesiredItem, postalCode, setPostalCode, locality, setLocality, locationVisible, setLocationVisible, availability, setAvailability, availableFrom, setAvailableFrom, availableTo, setAvailableTo, rateInput, setRateInput, rateInputX, setRateInputX, depositInputX, setDepositInputX, depositOverMax, setDepositOverMax, depositUnderMinimum, depositMinimum, depositLoweredNotice, depositInput, setDepositInput, showSwapTooltip, setShowSwapTooltip, showMaxChargeInfo, setShowMaxChargeInfo, valuation, valuationUnavailable, valuationError, isLoadingValuation, autofillTick, setAutofillTick, country, aiScanEnabled, setAiScanEnabled, isAiGenerating, isFromImport, setIsFromImport, itemTypeVisible, setItemTypeVisible, showErrors, setShowErrors, tier, tierCoins, commitText, detectItemCategory, resetForm, toggleMode, chooseAvailability, pickPhoto, wantsBorrowRent, maxNonReturnCharge, overBorrowRentCap, rentalDefaultRate, rentalDefaultDeposit, rentalRate, rentalDeposit, applyAiData, clearAiFields, handleAiAutofill, errors, buildFormData,
+    user, bands, isEdit, readOnly, pendingRequestCount: initial?.pendingRequestCount ?? 0, affectsPendingRequests, acceptMaxCharge, aiConsented, photos, setPhotos, existingPhotos, setExistingPhotos, totalPhotos, gridPhotos, editPhotoAt, removePhotoAt, reorderPhotos, editingPhotoIndex, setEditingPhotoIndex, photoDragging, setPhotoDragging, name, setName, description, setDescription, itemType, setItemType, condition, setCondition, originalValue, setOriginalValue, modes, brand, setBrand, swapDesiredItem, setSwapDesiredItem, postalCode, setPostalCode, locality, setLocality, locationVisible, setLocationVisible, availability, setAvailability, availableFrom, setAvailableFrom, availableTo, setAvailableTo, rateInput, setRateInput, rateInputX, setRateInputX, depositInputX, setDepositInputX, depositOverMax, setDepositOverMax, depositUnderMinimum, depositMinimum, depositLoweredNotice, depositInput, setDepositInput, showSwapTooltip, setShowSwapTooltip, showMaxChargeInfo, setShowMaxChargeInfo, valuation, valuationUnavailable, valuationError, valuationFailed, retryValuation, isLoadingValuation, autofillTick, setAutofillTick, country, aiScanEnabled, setAiScanEnabled, isAiGenerating, isFromImport, setIsFromImport, itemTypeVisible, setItemTypeVisible, showErrors, setShowErrors, tier, tierCoins, commitText, detectItemCategory, resetForm, toggleMode, chooseAvailability, pickPhoto, wantsBorrowRent, maxNonReturnCharge, overBorrowRentCap, rentalDefaultRate, rentalDefaultDeposit, rentalRate, rentalDeposit, applyAiData, clearAiFields, handleAiAutofill, errors, buildFormData,
   };
 }
 
@@ -654,12 +699,12 @@ export function ItemForm({
   const router = useRouter();
   const isWeb = Platform.OS === "web";
   const {
-    user, bands, isEdit, readOnly, aiConsented, photos, setPhotos, existingPhotos, setExistingPhotos, totalPhotos, gridPhotos, editPhotoAt, removePhotoAt, reorderPhotos, editingPhotoIndex, setEditingPhotoIndex, photoDragging, setPhotoDragging, name, setName, description, setDescription, itemType, setItemType, condition, setCondition, originalValue, setOriginalValue, modes, brand, setBrand, swapDesiredItem, setSwapDesiredItem, postalCode, setPostalCode, locality, setLocality, locationVisible, setLocationVisible, availability, setAvailability, availableFrom, setAvailableFrom, availableTo, setAvailableTo, rateInput, setRateInput, rateInputX, setRateInputX, depositInputX, setDepositInputX, depositOverMax, setDepositOverMax, depositUnderMinimum, depositMinimum, depositLoweredNotice, depositInput, setDepositInput, showSwapTooltip, setShowSwapTooltip, showMaxChargeInfo, setShowMaxChargeInfo, valuation, valuationUnavailable, valuationError, isLoadingValuation, autofillTick, setAutofillTick, country, aiScanEnabled, setAiScanEnabled, isAiGenerating, isFromImport, setIsFromImport, itemTypeVisible, setItemTypeVisible, showErrors, setShowErrors, tier, tierCoins, commitText, detectItemCategory, resetForm, toggleMode, chooseAvailability, pickPhoto, wantsBorrowRent, maxNonReturnCharge, overBorrowRentCap, rentalDefaultRate, rentalDefaultDeposit, rentalRate, rentalDeposit, applyAiData, clearAiFields, handleAiAutofill, errors, buildFormData,
+    user, bands, isEdit, readOnly, aiConsented, photos, setPhotos, existingPhotos, setExistingPhotos, totalPhotos, gridPhotos, editPhotoAt, removePhotoAt, reorderPhotos, editingPhotoIndex, setEditingPhotoIndex, photoDragging, setPhotoDragging, name, setName, description, setDescription, itemType, setItemType, condition, setCondition, originalValue, setOriginalValue, modes, brand, setBrand, swapDesiredItem, setSwapDesiredItem, postalCode, setPostalCode, locality, setLocality, locationVisible, setLocationVisible, availability, setAvailability, availableFrom, setAvailableFrom, availableTo, setAvailableTo, rateInput, setRateInput, rateInputX, setRateInputX, depositInputX, setDepositInputX, depositOverMax, setDepositOverMax, depositUnderMinimum, depositMinimum, depositLoweredNotice, depositInput, setDepositInput, showSwapTooltip, setShowSwapTooltip, showMaxChargeInfo, setShowMaxChargeInfo, valuation, valuationUnavailable, valuationError, valuationFailed, retryValuation, isLoadingValuation, autofillTick, setAutofillTick, country, aiScanEnabled, setAiScanEnabled, isAiGenerating, isFromImport, setIsFromImport, itemTypeVisible, setItemTypeVisible, showErrors, setShowErrors, tier, tierCoins, commitText, detectItemCategory, resetForm, toggleMode, chooseAvailability, pickPhoto, wantsBorrowRent, maxNonReturnCharge, overBorrowRentCap, rentalDefaultRate, rentalDefaultDeposit, rentalRate, rentalDeposit, applyAiData, clearAiFields, handleAiAutofill, errors, buildFormData,
   } = form;
   // "Maximum charge if not returned" on the Borrow and Rental cards: the server's value only, with a note when it is the fallback, and
   // a brief state while an automatic re-estimate runs. The owner cannot edit it; they accept it or turn borrow and rent off.
   const maxChargeBlock = (borderColor: string, paddingLeft: number, who: "borrower" | "renter") =>
-    maxNonReturnCharge || isLoadingValuation || valuationUnavailable || valuationError ? (
+    maxNonReturnCharge || isLoadingValuation || valuationUnavailable || valuationError || valuationFailed ? (
       <View style={[wf.infoDivider, { borderTopColor: borderColor, paddingLeft, gap: 4 }]}>
         {maxNonReturnCharge ? (
           <View style={{ gap: 4 }}>
@@ -677,11 +722,19 @@ export function ItemForm({
         {isLoadingValuation ? (
           <View testID="updating-estimate" style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <ActivityIndicator size="small" color={colors.primary} />
-            <Text style={wf.infoNote}>{valuation ? "Updating estimate…" : "Estimating replacement value…"}</Text>
+            <Text style={wf.infoNote}>{STILL_WORKING_MESSAGE}</Text>
           </View>
         ) : null}
         {valuation?.valuationSource === "fallback" && !isLoadingValuation ? (
           <Text testID="low-confidence-note" style={wf.infoNote}>{LOW_CONFIDENCE_NOTE}</Text>
+        ) : null}
+        {valuationFailed && !isLoadingValuation ? (
+          <View testID="valuation-failed" style={{ gap: 6 }}>
+            <Text style={wf.error}>{valuationFailed}</Text>
+            <Pressable testID="valuation-retry" onPress={retryValuation} accessibilityRole="button" hitSlop={8}>
+              <Text style={[wf.infoValueSm, { color: colors.primary }]}>{TRY_AGAIN_LABEL}</Text>
+            </Pressable>
+          </View>
         ) : null}
         {valuationUnavailable && !isLoadingValuation ? (
           <Text testID="valuation-unavailable" style={wf.infoNote}>
@@ -1182,7 +1235,7 @@ export function ItemForm({
             {submitting ? (
               <ActivityIndicator color={colors.primaryForeground} />
             ) : wantsBorrowRent && isLoadingValuation ? (
-              <Text testID="publish-waiting" style={[styles.submitBtnText, { color: colors.primaryForeground }]}>Estimating replacement value…</Text>
+              <Text testID="publish-waiting" style={[styles.submitBtnText, { color: colors.primaryForeground }]}>{STILL_WORKING_MESSAGE}</Text>
             ) : (
               <Text style={[styles.submitBtnText, { color: colors.primaryForeground }]}>{submitLabel}</Text>
             )}

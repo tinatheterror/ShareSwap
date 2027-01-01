@@ -1,5 +1,6 @@
 import { Info } from "lucide-react";
 import { formatMoney } from "@/lib/money";
+import { STILL_WORKING_MESSAGE, TRY_AGAIN_LABEL } from "@workspace/api-client-react/valuation-request";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 export const maxChargeInfo = (who: "borrower" | "renter") => `This is the most you can recover from the ${who}.`;
@@ -22,7 +23,7 @@ function MaxChargeInfo({ who }: { who: "borrower" | "renter" }) {
   );
 }
 
-export const ESTIMATING_LABEL = "Estimating replacement value…";
+export const ESTIMATING_LABEL = STILL_WORKING_MESSAGE;
 
 export const LOW_CONFIDENCE_NOTE =
   "Low-confidence estimate. Add brand, model, details or clearer photos to improve the estimate.";
@@ -30,13 +31,15 @@ export const LOW_CONFIDENCE_NOTE =
 /**
  * "Maximum charge if not returned: $X" for the Borrow and Rental cards on the list-an-item form. The number is the server's
  * replacement value (the AI's value, or the fallback) and the owner cannot change it. While it is the fallback a low-confidence note
- * says why, and "Updating estimate…" shows while an automatic re-estimate runs.
+ * says why. "Still working out the value…" shows while the server is asked, and "Try again" when that failed.
  */
 export function MaxChargeNote({
   maxCharge,
   valuationSource,
   updating,
   unavailable,
+  failed,
+  onRetry,
   blockedMessage,
   who = "borrower",
 }: {
@@ -44,6 +47,9 @@ export function MaxChargeNote({
   valuationSource: "ai" | "fallback" | null | undefined;
   updating?: boolean;
   unavailable?: boolean;
+  /** Both tries failed: what to say next to "Try again". */
+  failed?: string | null;
+  onRetry?: () => void;
   blockedMessage?: string | null;
   /** Whose card this is: the tooltip says who the owner recovers the money from. */
   who?: "borrower" | "renter";
@@ -74,7 +80,15 @@ export function MaxChargeNote({
         </div>
       )}
       {updating && maxCharge && maxCharge > 0 ? (
-        <p className="text-[11px] text-gray-500" data-testid="max-charge-updating" aria-live="polite">Updating estimate…</p>
+        <p className="text-[11px] text-gray-500" data-testid="max-charge-updating" aria-live="polite">{STILL_WORKING_MESSAGE}</p>
+      ) : null}
+      {failed && !updating ? (
+        <div className="space-y-1" data-testid="max-charge-failed" aria-live="polite">
+          <p className="text-xs text-red-600">{failed}</p>
+          <button type="button" data-testid="max-charge-retry" onClick={onRetry} className="text-xs font-semibold text-teal-700 underline">
+            {TRY_AGAIN_LABEL}
+          </button>
+        </div>
       ) : null}
       {valuationSource === "fallback" && maxCharge ? (
         <p className="text-[11px] text-amber-700" data-testid="max-charge-low-confidence">{LOW_CONFIDENCE_NOTE}</p>

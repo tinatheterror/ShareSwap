@@ -80,29 +80,53 @@ export async function valueItemCached(
     logValuation(outcome, input, cacheHit, options.context, options.log, { photoHashes: hashes, scope });
     return outcome;
   };
+  const readSaved = async (): Promise<AiAnswer | null> => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT answer, image_signatures FROM valuation_cache WHERE scope = $1 AND created_at > now() - interval '30 days' ORDER BY created_at DESC LIMIT 20`,
+        [scope],
+      );
+      const hit = rows.find((row) => sameSavedPhotos(hashes, (row.image_signatures ?? []) as string[]));
+      if (!hit?.answer) return null;
+      rememberAiAnswer(scope, hashes, hit.answer as AiAnswer);
+      return hit.answer as AiAnswer;
+    } catch (error) {
+      console.warn("[valuation] could not read the saved valuation", error instanceof Error ? error.message : error);
+      return null;
+    }
+  };
   const inMemory = cachedAiAnswer(scope, hashes);
   if (inMemory) return finish(inMemory, "memory");
-  try {
-    const { rows } = await pool.query(
-      `SELECT answer, image_signatures FROM valuation_cache WHERE scope = $1 AND created_at > now() - interval '30 days' ORDER BY created_at DESC LIMIT 20`,
-      [scope],
-    );
-    const hit = rows.find((row) => sameSavedPhotos(hashes, (row.image_signatures ?? []) as string[]));
-    if (hit?.answer) {
-      rememberAiAnswer(scope, hashes, hit.answer as AiAnswer);
-      return finish(hit.answer as AiAnswer, "saved");
-    }
-  } catch (error) {
-    console.warn("[valuation] could not read the saved valuation", error instanceof Error ? error.message : error);
+  const saved = await readSaved();
+  if (saved) return finish(saved, "saved");
+
+  const key = createHash("sha256").update([scope, ...[...hashes].sort()].join("|")).digest("hex");
+  // Asking again while the first question is still being answered (the app retried, or came back from the background) waits for that
+  // answer. The memory is checked again first: the call may have finished while the table was being read. Nothing is awaited between
+  // here and remembering the new call, so two requests cannot both start one.
+  const justSaved = cachedAiAnswer(scope, hashes);
+  if (justSaved) return finish(justSaved, "memory");
+  let running = answering.get(key);
+  if (!running) {
+    running = askOnceAcrossServers(key, scope, hashes, readSaved, async () => {
+      options.beforeAiCall?.();
+      const answer = await askAiAboutItem(input, { config, model: options.model });
+      // Only a confident answer is kept. An unsure one is used for this request (as the fallback) but not saved, so asking again, for
+      // example after the owner adds details or better photos, asks the AI again instead of repeating the fallback.
+      if (answer.estimate.confidence >= config.minConfidence) await saveAnswer(key, scope, hashes, answer);
+      return answer;
+    }).finally(() => answering.delete(key));
+    answering.set(key, running);
   }
-  options.beforeAiCall?.();
-  const answer = await askAiAboutItem(input, { config, model: options.model });
-  // Only a confident answer is kept. An unsure one is used for this request (as the fallback) but not saved, so asking again, for
-  // example after the owner adds details or better photos, asks the AI again instead of repeating the fallback.
-  if (answer.estimate.confidence < config.minConfidence) return finish(answer, false);
+  return finish(await running, false);
+}
+
+/** The AI calls this server is waiting on, by item (scope and photos). */
+const answering = new Map<string, Promise<AiAnswer>>();
+
+async function saveAnswer(key: string, scope: string, hashes: string[], answer: AiAnswer) {
   rememberAiAnswer(scope, hashes, answer);
   try {
-    const key = createHash("sha256").update([scope, ...[...hashes].sort()].join("|")).digest("hex");
     await pool.query(
       `INSERT INTO valuation_cache (key, scope, image_signatures, answer) VALUES ($1, $2, $3, $4::jsonb)
        ON CONFLICT (key) DO UPDATE SET answer = EXCLUDED.answer, created_at = now()`,
@@ -111,7 +135,59 @@ export async function valueItemCached(
   } catch (error) {
     console.warn("[valuation] could not save the valuation", error instanceof Error ? error.message : error);
   }
-  return finish(answer, false);
+}
+
+/** How often a claim is renewed, how old an unrenewed one is when its server is taken to have stopped, and how often a waiting one looks. */
+const CLAIM_RENEW_MS = 10_000;
+const CLAIM_STALE_SECONDS = 30;
+export const CLAIM_POLL_MS = 1_000;
+
+/**
+ * More than one server can be running. While one asks the AI about an item it holds a "being worked out" row in valuation_cache (under its
+ * own scope, so it is never read as an answer), renewed while the call runs. Another server waits for the saved answer instead of asking
+ * too. If the row goes away with nothing saved (the call failed, or the answer was unsure) the waiting server asks itself. If the table
+ * cannot be used, the AI is simply asked.
+ */
+async function askOnceAcrossServers(
+  key: string,
+  scope: string,
+  hashes: string[],
+  readSaved: () => Promise<AiAnswer | null>,
+  ask: () => Promise<AiAnswer>,
+): Promise<AiAnswer> {
+  const claimKey = `pending:${key}`;
+  const claim = async (): Promise<boolean | null> => {
+    try {
+      const { rowCount } = await pool.query(
+        `INSERT INTO valuation_cache (key, scope, image_signatures, answer) VALUES ($1, $2, $3, '{}'::jsonb)
+         ON CONFLICT (key) DO UPDATE SET created_at = now() WHERE valuation_cache.created_at < now() - make_interval(secs => $4)
+         RETURNING key`,
+        [claimKey, `${scope}:pending`, hashes, CLAIM_STALE_SECONDS],
+      );
+      return (rowCount ?? 0) > 0;
+    } catch (error) {
+      console.warn("[valuation] could not mark the valuation as running", error instanceof Error ? error.message : error);
+      return null;
+    }
+  };
+  let claimed = await claim();
+  while (claimed === false) {
+    await new Promise((resolve) => setTimeout(resolve, CLAIM_POLL_MS));
+    const saved = await readSaved();
+    if (saved) return saved;
+    claimed = await claim();
+  }
+  const renew = setInterval(() => {
+    void pool.query("UPDATE valuation_cache SET created_at = now() WHERE key = $1", [claimKey]).catch(() => {});
+  }, CLAIM_RENEW_MS);
+  renew.unref?.();
+  try {
+    // The other server may have saved its answer just before letting go.
+    return (await readSaved()) ?? (await ask());
+  } finally {
+    clearInterval(renew);
+    if (claimed) await pool.query("DELETE FROM valuation_cache WHERE key = $1", [claimKey]).catch(() => {});
+  }
 }
 
 /**

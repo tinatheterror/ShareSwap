@@ -2,7 +2,7 @@
 import React from "react";
 import { act } from "react";
 import renderer from "react-test-renderer";
-import { Alert } from "react-native";
+import { Alert, AppState } from "react-native";
 import EditItemScreen from "../../app/edit-item/[id]";
 import { ItemForm, useItemForm } from "../ItemForm";
 
@@ -16,6 +16,8 @@ jest.mock("@expo/vector-icons", () => {
   const { View } = require("react-native");
   return { Feather: (props: object) => React.createElement(View, props) };
 });
+let mockConnected = true;
+jest.mock("expo-network", () => ({ getNetworkStateAsync: async () => ({ isConnected: mockConnected, isInternetReachable: mockConnected }) }));
 jest.mock("lucide-react-native", () => ({ Sparkles: () => null }));
 jest.mock("react-native-svg", () => ({ __esModule: true, default: "Svg", Path: "Path", Circle: "Circle", Rect: "Rect" }));
 jest.mock("@/components/ShareCoinIcon", () => ({ ShareCoinIcon: () => null }));
@@ -500,5 +502,108 @@ describe("item type detection from the name", () => {
     await leaveName(tree, "Cordless drill");
     await leaveName(tree, "Cordless drill");
     expect(detectCalls()).toHaveLength(3);
+  });
+});
+
+describe("waiting for the value", () => {
+  let appState: (state: string) => void;
+  beforeEach(() => {
+    jest.useFakeTimers();
+    mockConnected = true;
+    jest.spyOn(AppState, "addEventListener").mockImplementation(((_type: string, listener: (state: string) => void) => {
+      appState = listener;
+      return { remove: () => {} };
+    }) as never);
+  });
+  afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
+
+  const value = (maxCharge: number) => ({
+    ok: true,
+    json: async () => ({
+      valuationToken: "tok", currency: "CAD", valuationSource: "ai", replacementValue: maxCharge, maxCharge, borrowDepositBase: 20,
+      rentalDeposit: 30, rentalWeeklyRate: 12, borrowRentCap: 2000, borrowRentBlocked: false, borrowRentMessage: null,
+    }),
+  });
+  const slow = () => {
+    let answer!: (maxCharge: number) => void;
+    mockApiRequest.mockImplementationOnce(() => new Promise((resolve) => { answer = (maxCharge) => resolve(value(maxCharge)); }));
+    return (maxCharge: number) => act(async () => { answer(maxCharge); });
+  };
+  const dropped = () => new TypeError("Network request failed");
+  const wait = (ms = 900) => act(async () => { jest.advanceTimersByTime(ms); });
+  const has = (tree: renderer.ReactTestRenderer, testID: string) => tree.root.findAll((n) => n.props.testID === testID).length > 0;
+  const maxCharge = (tree: renderer.ReactTestRenderer) => tree.root.findByProps({ testID: "max-charge" }).props.children;
+  const unvalued = () => mountEdit({ replacementValue: null, maxCharge: null });
+
+  it("says it is still working through a slow answer, then shows the value", async () => {
+    const answer = slow();
+    const tree = await unvalued();
+    await wait();
+    await wait(90_000);
+    expect(all(tree)).toContain("Still working out the value…");
+    expect(previewCalls()).toHaveLength(1);
+    await answer(600);
+    expect(maxCharge(tree)).toBe("$600");
+    expect(all(tree)).not.toContain("Still working out the value…");
+  });
+
+  it("recovers from a dropped connection by itself", async () => {
+    mockApiRequest.mockRejectedValueOnce(dropped()).mockResolvedValue(value(600));
+    const tree = await unvalued();
+    await wait();
+    expect(previewCalls()).toHaveLength(2);
+    expect(maxCharge(tree)).toBe("$600");
+    expect(has(tree, "valuation-failed")).toBe(false);
+  });
+
+  it("offers 'Try again' when the retry fails too, without blaming the connection, and the button works", async () => {
+    mockApiRequest.mockRejectedValue(dropped());
+    const tree = await unvalued();
+    await wait();
+    expect(previewCalls()).toHaveLength(2);
+    expect(all(tree)).toContain("We couldn't get the value. Try again.");
+    expect(all(tree)).not.toMatch(/connection/i);
+    mockApiRequest.mockResolvedValue(value(600));
+    await act(async () => { tree.root.findByProps({ testID: "valuation-retry" }).props.onPress(); });
+    expect(maxCharge(tree)).toBe("$600");
+    expect(has(tree, "valuation-failed")).toBe(false);
+  });
+
+  it("mentions the connection only when the phone is offline", async () => {
+    mockConnected = false;
+    mockApiRequest.mockRejectedValue(dropped());
+    const tree = await unvalued();
+    await wait();
+    expect(all(tree)).toContain("We couldn't get the value. Check your connection and try again.");
+  });
+
+  it("asks again when the app reopens after being away while waiting", async () => {
+    slow(); // never answers: the phone dropped it
+    const tree = await unvalued();
+    await wait();
+    mockApiRequest.mockResolvedValue(value(600));
+    await act(async () => { appState("background"); });
+    await act(async () => { appState("active"); });
+    expect(previewCalls()).toHaveLength(2);
+    expect(maxCharge(tree)).toBe("$600");
+  });
+
+  it("does not ask again on reopening once the value has arrived", async () => {
+    mockApiRequest.mockResolvedValue(value(600));
+    await unvalued();
+    await wait();
+    await act(async () => { appState("background"); appState("active"); });
+    expect(previewCalls()).toHaveLength(1);
+  });
+
+  it("ignores an old answer after the owner changed the item", async () => {
+    const old = slow();
+    const tree = await unvalued();
+    await wait();
+    mockApiRequest.mockResolvedValue(value(250));
+    await act(async () => { byLabel(tree, "Fair").props.onPress(); });
+    await wait();
+    await old(600);
+    expect(maxCharge(tree)).toBe("$250");
   });
 });

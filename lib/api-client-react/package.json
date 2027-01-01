@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./cancel-flow": "./src/cancel-flow.ts"
+    "./cancel-flow": "./src/cancel-flow.ts",
+    "./valuation-request": "./src/valuation-request.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "catalog:"

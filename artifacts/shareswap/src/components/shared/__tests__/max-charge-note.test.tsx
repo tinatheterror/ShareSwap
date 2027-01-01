@@ -20,15 +20,15 @@ describe("MaxChargeNote (the owner's Borrow and Rental cards)", () => {
     );
   });
 
-  it("shows 'Updating estimate…' while an automatic re-estimate runs", () => {
+  it("shows 'Still working out the value…' while an automatic re-estimate runs", () => {
     render(<MaxChargeNote maxCharge={125} valuationSource="fallback" updating />);
-    expect(screen.getByTestId("max-charge-updating").textContent).toBe("Updating estimate…");
+    expect(screen.getByTestId("max-charge-updating").textContent).toBe("Still working out the value…");
   });
 
-  it("shows 'Estimating replacement value…' with a progress bar while the first estimate runs, without blocking anything", () => {
+  it("shows 'Still working out the value…' with a progress bar while the first estimate runs, without blocking anything", () => {
     render(<MaxChargeNote maxCharge={null} valuationSource={null} updating />);
-    expect(ESTIMATING_LABEL).toBe("Estimating replacement value…");
-    expect(screen.getByTestId("max-charge-estimating").textContent).toContain("Estimating replacement value…");
+    expect(ESTIMATING_LABEL).toBe("Still working out the value…");
+    expect(screen.getByTestId("max-charge-estimating").textContent).toContain("Still working out the value…");
     expect(screen.getByRole("progressbar")).toBeTruthy();
     expect(screen.queryByTestId("max-charge-updating")).toBeNull();
   });
@@ -38,5 +38,14 @@ describe("MaxChargeNote (the owner's Borrow and Rental cards)", () => {
     expect(screen.getByTestId("max-charge-unavailable").textContent).toContain("turn on once it has been valued");
     rerender(<MaxChargeNote maxCharge={2500} valuationSource="ai" blockedMessage="Items valued over $2,000 can't be borrowed or rented yet." />);
     expect(screen.getByTestId("max-charge-blocked").textContent).toContain("can't be borrowed or rented");
+  });
+
+  it("shows why the value is missing with a 'Try again' button, and hides it while trying", () => {
+    let tries = 0;
+    const { rerender } = render(<MaxChargeNote maxCharge={null} valuationSource={null} failed="We couldn't get the value. Try again." onRetry={() => { tries += 1; }} />);
+    screen.getByRole("button", { name: "Try again" }).click();
+    expect(tries).toBe(1);
+    rerender(<MaxChargeNote maxCharge={null} valuationSource={null} failed="We couldn't get the value. Try again." updating />);
+    expect(screen.queryByTestId("max-charge-failed")).toBeNull();
   });
 });

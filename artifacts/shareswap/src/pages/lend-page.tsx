@@ -39,6 +39,7 @@ const NO_WISHLISTS: any[] = [];
 const overCapMessage = (cap: number | null | undefined) => `Items valued over ${cap ? formatMoney(cap) : "the limit"} can't be borrowed or rented yet. You can still list it for swap or gift.`;
 import { MaxChargeNote } from "@/components/shared/max-charge-note";
 import { shouldStartValuation, publishValuationStep } from "@/lib/valuation-flow";
+import { createValuationRequests, VALUE_FAILED_MESSAGE, VALUE_OFFLINE_MESSAGE } from "@workspace/api-client-react/valuation-request";
 import {
   getSwapEligibility,
   getAcceptableSwapsLabel,
@@ -763,7 +764,13 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
   // The signed value, handed back when the listing is created.
   const valuationTokenRef = useRef<string | null>(null);
   const valuedKeyRef = useRef<string | null>(null);
-  const valuationSeq = useRef(0);
+  // One request at a time for what is on the form, tried again once, asked again after the tab was away (see valuation-request.ts).
+  const [valuationRequests] = useState(() => createValuationRequests<any>(() => navigator.onLine === false));
+  // Both tries failed: the message shown with "Try again".
+  const [valuationFailed, setValuationFailed] = useState<string | null>(null);
+  // An answer was ignored because the text moved on; if the owner then puts it back, the value is asked for again.
+  const valuationDroppedRef = useRef(false);
+  const [valuationRetryTick, setValuationRetryTick] = useState(0);
   // The newest request still running, and the last value it (or an earlier one) delivered: publishing waits on the first and uses the second.
   const valuationInFlightRef = useRef<Promise<ListingValue | null> | null>(null);
   const latestValueRef = useRef<ListingValue | null>(null);
@@ -1146,6 +1153,10 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
       selectedPhotos.map((photo) => `${photo.name}:${photo.size}`), existingPhotos,
     ]);
 
+  // The newest render's view of the form: an answer for anything else is ignored.
+  const liveValuationKeyRef = useRef(liveValuationKey);
+  liveValuationKeyRef.current = liveValuationKey;
+
   // Asks the server for the value (borrow and rent only). It hands back the previous signed value, so the server can tell a repeat from
   // an automatic re-estimate (it limits those, and only re-estimates while the value is the fallback).
   const requestListingValue = (): Promise<ListingValue | null> => {
@@ -1172,33 +1183,47 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
         continue; // a newer request may have replaced it while it ran
       }
       if (step === "use") return latestValueRef.current;
-      return requestListingValue();
+      const value = await requestListingValue();
+      if (valuationInFlightRef.current) continue; // replaced while it ran (the tab was away): wait for that one
+      return value;
     }
     return latestValueRef.current;
   };
 
   const fetchListingValue = async (): Promise<ListingValue | null> => {
-    const seq = ++valuationSeq.current;
     setValuationMessage(null);
+    setValuationFailed(null);
     const key = liveValuationKey();
+    const body = {
+      name: form.getValues("name"),
+      description: form.getValues("description") || "",
+      itemType: form.getValues("itemType") || "",
+      category: form.getValues("itemType") || "",
+      brand: form.getValues("brand") || undefined,
+      condition: form.getValues("condition"),
+      originalValue: form.getValues("originalValue"),
+      isLendable: !!form.getValues("isLendable"),
+      isRentable: !!form.getValues("isRentable"),
+      valuationToken: valuationTokenRef.current || undefined,
+    };
     setValuationStatus("loading");
-    try {
+    const result = await valuationRequests.run(key, async () => {
       const photos = await getPhotoDataUrls();
-      const response = await apiRequest("POST", "/api/valuation/preview", {
-        name: form.getValues("name"),
-        description: form.getValues("description") || "",
-        itemType: form.getValues("itemType") || "",
-        category: form.getValues("itemType") || "",
-        brand: form.getValues("brand") || undefined,
-        condition: form.getValues("condition"),
-        originalValue: form.getValues("originalValue"),
-        photos,
-        isLendable: !!form.getValues("isLendable"),
-        isRentable: !!form.getValues("isRentable"),
-        valuationToken: valuationTokenRef.current || undefined,
-      });
-      const data = await response.json();
-      if (seq !== valuationSeq.current) return null; // a newer request is the one that counts
+      const response = await apiRequest("POST", "/api/valuation/preview", { ...body, photos });
+      return response.json();
+    });
+    if (result.status === "superseded") return null; // a newer request is the one that counts
+    if (liveValuationKeyRef.current() !== key) {
+      valuationDroppedRef.current = true;
+      setValuationStatus("idle");
+      return null;
+    }
+    try {
+      if (result.status === "failed") {
+        if (result.retryable) setValuationFailed(result.offline ? VALUE_OFFLINE_MESSAGE : VALUE_FAILED_MESSAGE);
+        throw result.error;
+      }
+      const data = result.value;
       const next: ListingValue = {
         token: data.valuationToken,
         currency: data.currency,
@@ -1229,7 +1254,6 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
       setValuationStatus("idle");
       return next;
     } catch (error: any) {
-      if (seq !== valuationSeq.current) return null;
       valuationTokenRef.current = null;
       valuedKeyRef.current = null;
       latestValueRef.current = null;
@@ -1275,14 +1299,21 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
     || (!!watchCondition && watchCondition !== (savedItem.condition || ""))
   );
   useEffect(() => {
-    if (isEditMode && (!savedItem || !editValuationDue)) return; // nothing the AI looks at changed: the saved item keeps its value
+    if (isEditMode && (!savedItem || !editValuationDue)) {
+      // Nothing the AI looks at differs from the saved item: it keeps its value, and anything still being asked is dropped.
+      valuationRequests.cancel();
+      setValuationFailed(null);
+      setValuationStatus("idle");
+      return;
+    }
     if (valuationTimeoutRef.current) {
       clearTimeout(valuationTimeoutRef.current);
       valuationTimeoutRef.current = null;
     }
     if (!wantsBorrowRent) {
       // Swap and gift listings have no value and never call the AI.
-      valuationSeq.current += 1;
+      valuationRequests.cancel();
+      setValuationFailed(null);
       valuationTokenRef.current = null;
       valuedKeyRef.current = null;
       latestValueRef.current = null;
@@ -1305,13 +1336,32 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantsBorrowRent, valuationTrigger, isEditMode, editValuationDue]);
+  }, [wantsBorrowRent, valuationTrigger, isEditMode, editValuationDue, valuationRetryTick]);
 
   // Takes what the owner has typed so far as final (after ShareScan fills fields, or a field loses focus).
   const commitDetails = () => {
+    if (valuationDroppedRef.current) {
+      valuationDroppedRef.current = false;
+      setValuationRetryTick((n) => n + 1);
+    }
     setCommittedName(form.getValues("name") || "");
     setCommittedDescription(form.getValues("description") || "");
   };
+
+  // Back to a hidden tab (or a phone that was locked) with the value still missing: ask again.
+  const askAgainRef = useRef(requestListingValue);
+  askAgainRef.current = requestListingValue;
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") valuationRequests.appHidden();
+      else if (valuationRequests.appShown()) void askAgainRef.current();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      valuationRequests.cancel();
+    };
+  }, [valuationRequests]);
 
   // What the owner sees for the item's value: the one just worked out, or an existing item's stored one (edit mode).
   const editValue = isEditMode && editItem ? Number((editItem as any).replacementValue) : 0;
@@ -2261,6 +2311,8 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                 valuationSource={effectiveValue?.valuationSource}
                                 updating={valuationStatus === "loading"}
                                 unavailable={valuationStatus === "unavailable"}
+                                failed={valuationFailed}
+                                onRetry={() => void requestListingValue()}
                                 blockedMessage={effectiveValue?.blockedMessage ?? valuationMessage}
                               />
                             </div>
@@ -2410,6 +2462,8 @@ export default function LendPage({ isModal, onClose }: LendPageProps = {}) {
                                       valuationSource={effectiveValue?.valuationSource}
                                       updating={valuationStatus === "loading"}
                                       unavailable={valuationStatus === "unavailable"}
+                                      failed={valuationFailed}
+                                      onRetry={() => void requestListingValue()}
                                       blockedMessage={effectiveValue?.blockedMessage ?? valuationMessage}
                                     />
                                     <div className="mt-2 pt-2 border-t border-emerald-100 space-y-1">

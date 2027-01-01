@@ -483,7 +483,10 @@ export function completeValuation(answer: AiAnswer, input: ValuationInput, optio
   const details: ValuationDetails = { ...checked.estimate, basis, factor, webSearchUsed: answer.webSearchUsed, webSearch: answer.webSearch ?? (answer.webSearchUsed ? "used" : "not_needed"), catalogCheck: checked.check };
 
   if (details.confidence < config.minConfidence) {
-    return { currency: market.currency, value: fallbackValue(input, config), valuationSource: "fallback", fallbackReason: "low_confidence", ai: details, reestimates: 0 };
+    // The fallback can never be more than $1,000, so on its own it would let a very expensive item in under the borrow and rent cap.
+    // An unsure estimate that is over the cap is therefore kept as the value, which blocks borrowing and renting.
+    const value = exceedsBorrowRentCap(details.estimate, config) ? roundMaxCharge(details.estimate) : fallbackValue(input, config);
+    return { currency: market.currency, value, valuationSource: "fallback", fallbackReason: "low_confidence", ai: details, reestimates: 0 };
   }
   return { currency: market.currency, value: roundMaxCharge(details.estimate), valuationSource: "ai", fallbackReason: null, ai: details, reestimates: 0 };
 }

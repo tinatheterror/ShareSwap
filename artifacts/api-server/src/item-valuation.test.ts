@@ -107,15 +107,24 @@ test("confidence below 0.6: the fallback, the middle of the owner's range times 
     ["$500+", "Well Loved", 315], // 1,250 x 0.25 = 312.5, to the nearest $5
   ];
   for (const [originalValue, condition, expected] of cases) {
-    const { model } = scripted(answer({ confidence: 0.59, estimate: 4000, brand: "Mystery" }));
+    const { model } = scripted(answer({ confidence: 0.59, estimate: 1500, brand: "Mystery" }));
     const outcome = await valueItem({ ...base, originalValue, condition }, { model, config, log: quiet });
     assert.equal(outcome.valuationSource, "fallback", `${originalValue} ${condition}`);
     assert.equal(outcome.fallbackReason, "low_confidence");
     assert.equal(outcome.value, expected, `${originalValue} ${condition}`);
-    assert.equal(outcome.ai!.estimate, 4000, "what the AI said is kept for the record");
+    assert.equal(outcome.ai!.estimate, 1500, "what the AI said is kept for the record");
   }
   assert.equal(VALUE_RANGE_MIDPOINTS["$500+"], 1250);
   assert.equal(fallbackValue({ originalValue: "$500+", condition: "New / Like New" }, config), 1000, "1,250 x 0.8 = 1,000");
+});
+
+test("an unsure estimate over the borrow and rent cap is kept, so a very expensive item is never valued at the fallback", async () => {
+  const watch = { ...base, name: "watch", originalValue: "$500+", condition: "New / Like New" };
+  const { model } = scripted(answer({ confidence: 0.4, estimate: 200000 }));
+  const outcome = await valueItem(watch, { model, config, log: quiet });
+  assert.equal(outcome.valuationSource, "fallback");
+  assert.equal(outcome.value, 160000, "200,000 x 0.8, not 1,000");
+  assert.equal(exceedsBorrowRentCap(outcome.value, config), true);
 });
 
 test("when the AI cannot be reached or says nothing usable there is no value at all (not the fallback)", async () => {

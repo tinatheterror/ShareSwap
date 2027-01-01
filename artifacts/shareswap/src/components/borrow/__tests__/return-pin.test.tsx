@@ -95,6 +95,19 @@ describe("Return PIN, borrower entry", () => {
     expect(await screen.findByTestId("return-pin-support-locked")).toHaveTextContent("support@shareswap.app");
     expect(screen.getByTestId("link-cant-get-return-pin")).toBeInTheDocument();
   });
+  it("a server failure says something went wrong, keeps the digits and does not close the form", async () => {
+    answerWith({ ...base });
+    const shielded = "Something went wrong on our side. Please try again in a moment.";
+    const onSuccess = vi.fn();
+    // What apiRequest throws for a shielded 500 (api-server/src/friendly-errors.ts).
+    mocks.apiRequest.mockRejectedValueOnce(Object.assign(new Error(`${shielded} (Reference: SS-0000ABCD)`), { status: 500, error: shielded }));
+    modal("borrower", { onSuccess });
+    fireEvent.change(await screen.findByTestId("input-return-pin"), { target: { value: "4821" } });
+    fireEvent.click(screen.getByTestId("button-submit-return-pin"));
+    expect(await screen.findByTestId("return-pin-error")).toHaveTextContent(shielded);
+    expect(screen.getByTestId("input-return-pin")).toHaveValue("4821");
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
   it("the right PIN marks the item returned and closes the form", async () => {
     answerWith({ ...base });
     const onSuccess = vi.fn();

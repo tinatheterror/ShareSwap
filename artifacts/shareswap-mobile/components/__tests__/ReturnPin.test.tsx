@@ -105,6 +105,20 @@ describe("Return PIN on mobile", () => {
     expect(byId(t, "return-pin-support-locked").length).toBeGreaterThan(0);
   });
 
+  it("borrower: a server failure says something went wrong and keeps the form to try again", async () => {
+    const shielded = "Something went wrong on our side. Please try again in a moment.";
+    (apiGet as jest.Mock).mockResolvedValueOnce({ ...base });
+    (apiPost as jest.Mock).mockRejectedValueOnce(Object.assign(new Error(`${shielded} (Reference: SS-0000ABCD)`), { status: 500, error: shielded }));
+    const onSuccess = jest.fn();
+    const t = await sheet("borrower", { onSuccess });
+    await act(async () => { byId(t, "input-return-pin")[0].props.onChangeText("4821"); });
+    await act(async () => { byId(t, "submit-return-pin")[0].props.onPress(); });
+    await act(async () => { for (let i = 0; i < 10; i += 1) await Promise.resolve(); });
+    expect(texts(t)).toContain(shielded);
+    expect(byId(t, "input-return-pin")[0].props.value).toBe("4821");
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
   it("borrower: the right PIN marks the item returned", async () => {
     (apiGet as jest.Mock).mockResolvedValueOnce({ ...base });
     (apiPost as jest.Mock).mockResolvedValueOnce({ success: true, inPerson: false, reportBy: "x" });

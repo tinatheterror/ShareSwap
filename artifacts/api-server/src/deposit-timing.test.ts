@@ -82,16 +82,18 @@ test("a claim on a hold waits for 24 hours overdue, like any deposit: nothing op
 
 test("a borrow's or rental's handoff opens at 12:00 AM the day before the start, for any length, and says when", () => {
   for (const requestType of ["BORROW", "RENT"]) {
-    // A start on Dec 8 opens at the start of Dec 7 (8:00 UTC in Los Angeles in December): the same moment as the deposit button.
+    // These read the platform zone, Vancouver, which has stayed on UTC-7 all year since March 2026 (tz 2026e): a start on Dec 8 opens at
+    // the start of Dec 7, 7:00 UTC, the same moment as the deposit button.
     const request = { requestType, startDate: day("2026-12-08") };
     const opens = handoffOpensAt(request)!;
-    assert.equal(opens.toISOString(), "2026-12-07T08:00:00.000Z", requestType);
+    assert.equal(opens.toISOString(), "2026-12-07T07:00:00.000Z", requestType);
     assert.equal(opens.toISOString(), depositOpensAt(day("2026-12-08"))!.toISOString());
-    assert.equal(handoffNotYetOpen(request, new Date("2026-12-07T07:59:00.000Z")), true, "one minute before");
-    assert.equal(handoffNotYetOpen(request, new Date("2026-12-07T08:00:00.000Z")), false, "at the moment it opens");
+    assert.equal(handoffNotYetOpen(request, new Date("2026-12-07T06:59:00.000Z")), true, "one minute before");
+    assert.equal(handoffNotYetOpen(request, new Date("2026-12-07T07:00:00.000Z")), false, "at the moment it opens");
     assert.equal(handoffNotYetOpen(request, new Date("2026-12-09T12:00:00.000Z")), false, "after the start it stays open");
   }
-  assert.equal(handoffNotOpenMessage(new Date("2026-12-07T08:00:00.000Z")), "Handoff opens Dec 7.".replace("Dec 7", formatDepositOpensDay(new Date("2026-12-07T08:00:00.000Z"))));
+  assert.equal(handoffOpensAt({ requestType: "BORROW", startDate: day("2027-07-08") })!.toISOString(), "2027-07-07T07:00:00.000Z", "summer: the same time of day");
+  assert.equal(handoffNotOpenMessage(new Date("2026-12-07T07:00:00.000Z")), "Handoff opens Dec 7.".replace("Dec 7", formatDepositOpensDay(new Date("2026-12-07T07:00:00.000Z"))));
 });
 
 test("the handoff wait follows the agreed (counter) start, and gifts, swaps and requests without a start have none", () => {

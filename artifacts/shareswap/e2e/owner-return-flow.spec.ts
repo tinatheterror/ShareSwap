@@ -289,7 +289,7 @@ test("borrower sees a failed return request without losing the dialog", async ({
     await expect(dialog).toBeVisible();
     await expect(page.getByText("Return failed", { exact: true })).toBeVisible();
     // The server's 5xx is shielded: a person sees friendly text and a support reference id, never the raw message.
-    await expect(page.locator('[data-component-name="ToastDescription"]').filter({ hasText: SHIELDED_SERVER_ERROR })).toBeVisible();
+    await expect(page.locator("ol > li").filter({ hasText: "Return failed" }).getByText(SHIELDED_SERVER_ERROR)).toBeVisible();
     await expect(page.getByText("Return request could not be saved")).toHaveCount(0);
   } finally {
     await cleanupOwnerReturnFixture(page.request, fixture.fixtureId);
@@ -432,7 +432,7 @@ test("owner completes a return and failed fixture cleanup rolls back before retr
   }
 });
 
-test("confirmed return with a held deposit sends one combined borrower notification", async ({ request }) => {
+test("confirmed return with a held deposit tells the borrower once that it returned and once that the hold was released", async ({ request }) => {
   test.setTimeout(180_000);
   const fixtureResponse = await request.post("/api/e2e/owner-return-fixture", {
     data: { depositHeld: true },
@@ -464,7 +464,7 @@ test("confirmed return with a held deposit sends one combined borrower notificat
     type ReturnNotification = { requestId: number | null; type: string; message: string };
     const returnAlerts = (notifications: ReturnNotification[]) => notifications.filter(notification =>
       notification.requestId === fixture.requestId &&
-      ["return_confirmed", "security_deposit_released"].includes(notification.type),
+      ["return_confirmed", "deposit_hold_released"].includes(notification.type),
     );
     const ownerResponse = await request.get("/api/notifications");
     expect(ownerResponse.ok()).toBe(true);
@@ -474,9 +474,11 @@ test("confirmed return with a held deposit sends one combined borrower notificat
     const borrowerResponse = await request.get("/api/notifications");
     expect(borrowerResponse.ok()).toBe(true);
     const alerts = returnAlerts(await borrowerResponse.json());
-    expect(alerts).toHaveLength(1);
-    expect(alerts[0].type).toBe("return_confirmed");
-    expect(alerts[0].message).toContain("Hold released.");
+    // One notice says the item is back and one says the hold was released; neither repeats the other, and a retry adds none.
+    expect(alerts.map(alert => [alert.type, alert.message]).sort()).toEqual([
+      ["deposit_hold_released", "$20 deposit hold released. You were not charged."],
+      ["return_confirmed", "\"Camping stove\" returned to owner."],
+    ]);
   } finally {
     await cleanupOwnerReturnFixture(request, fixture.fixtureId);
   }
@@ -551,7 +553,7 @@ test("owner sees a failed return confirmation without losing the dialog", async 
     await expect(
       page.getByText("Confirmation failed", { exact: true }),
     ).toBeVisible();
-    await expect(page.locator('[data-component-name="ToastDescription"]').filter({ hasText: SHIELDED_SERVER_ERROR })).toBeVisible();
+    await expect(page.locator("ol > li").filter({ hasText: "Confirmation failed" }).getByText(SHIELDED_SERVER_ERROR)).toBeVisible();
     await expect(page.getByText("Return could not be saved")).toHaveCount(0);
   } finally {
     await cleanupOwnerReturnFixture(page.request, fixture.fixtureId);

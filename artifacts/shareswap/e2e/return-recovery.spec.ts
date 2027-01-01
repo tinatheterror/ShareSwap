@@ -35,7 +35,7 @@ async function alertsFor(request: APIRequestContext, requestId: number) {
   const notifications = await response.json() as ReturnAlert[];
   return notifications.filter(notification =>
     notification.requestId === requestId &&
-    ["return_confirmed", "security_deposit_released"].includes(notification.type),
+    ["return_confirmed", "deposit_hold_released"].includes(notification.type),
   );
 }
 
@@ -91,14 +91,11 @@ test("a released deposit survives a failed return save and retries update the sa
 
     await login(request, fixture.borrower);
     const completed = await alertsFor(request, fixture.requestId);
-    expect(completed).toHaveLength(1);
-    expect(completed[0]).toMatchObject({
-      id: pendingId,
-      type: "return_confirmed",
-      title: "Return Confirmed",
-    });
-    expect(completed[0].message).toContain("Hold released.");
-    expect(completed[0].message.toLowerCase()).not.toContain("pending");
+    // The pending alert became the confirmation (not a second one); the released hold has its own notice.
+    expect(completed.map(alert => alert.type).sort()).toEqual(["deposit_hold_released", "return_confirmed"]);
+    const confirmation = completed.find(alert => alert.type === "return_confirmed")!;
+    expect(confirmation).toMatchObject({ id: pendingId, title: "Return Confirmed", message: "\"Camping stove\" returned to owner." });
+    expect(completed.find(alert => alert.type === "deposit_hold_released")!.message).toBe("$20 deposit hold released. You were not charged.");
   } finally {
     await cleanupOwnerReturnFixture(request, fixture.fixtureId);
   }

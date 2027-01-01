@@ -3,8 +3,8 @@ import { paymentErrorMessage } from "../payment-error";
 // These tests are about the hold wording and rules, so holds are ON here; HOLDS_ENABLED is false for launch (lib/holdsFlag.ts). The flag-off behaviour is in holdsOff tests (lib/__tests__/holdsOff.test.ts and components/__tests__/holdsOff*.test.tsx).
 jest.mock("../holdsFlag", () => ({ HOLDS_ENABLED: true, holdsEnabled: () => true }));
 
-// A Dec 8 start opens at 12:00 AM Vancouver time on Dec 7: 8:00 UTC (the label always reads the day in Vancouver).
-const OPENS = "2026-12-07T08:00:00.000Z";
+// A Dec 8 start opens at 12:00 AM Vancouver time on Dec 7: 7:00 UTC (UTC-7 all year since 2026) (the label always reads the day in Vancouver).
+const OPENS = "2026-12-07T07:00:00.000Z";
 
 describe("the Pay deposit button for a borrow with a deposit hold", () => {
   it("is greyed out until it opens, and says when", () => {
@@ -18,7 +18,7 @@ describe("the Pay deposit button for a borrow with a deposit hold", () => {
     expect(payDepositButton({}, "Pay deposit")).toEqual({ label: "Pay deposit", disabled: false });
   });
   it("reads the opening day in Vancouver time", () => {
-    expect(depositOpensDayLabel("2026-12-07T08:00:00.000Z")).toBe("Dec 7");
+    expect(depositOpensDayLabel("2026-12-07T07:00:00.000Z")).toBe("Dec 7");
   });
 });
 

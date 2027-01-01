@@ -2415,6 +2415,8 @@ export function registerRoutes(
               trustDepositBaseAmount: "20",
               shareCoinAmount: "1",
               depositStatus: "authorized",
+              // A held deposit is a card hold, and says so, as every hold the app places does.
+              depositMode: req.body?.depositHeld === true ? "authorization" : null,
               ownerConfirmedHandoff: true,
               borrowerConfirmedHandoff: true,
               borrowerConfirmedReturn: borrowerReturn ? false : true,

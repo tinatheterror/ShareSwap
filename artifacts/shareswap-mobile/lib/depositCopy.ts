@@ -139,7 +139,9 @@ export function depositMethodSummaryLine(method: "in_app" | "in_person", amount:
 // ── Hold explainer constants / builders ─────────────────────────────────────
 /** "Dec 7": the day the Pay deposit button opens for a deposit hold (12:00 AM Vancouver time the day before the start), as the greyed-out button shows it. */
 export function depositOpensDayLabel(opensAtIso: string): string {
-  return new Intl.DateTimeFormat("en-US", { timeZone: "America/Vancouver", month: "short", day: "numeric" }).format(new Date(opensAtIso));
+  // Vancouver has stayed on UTC-7 since March 2026. A phone or browser with older time zone rules would put a winter midnight on the day
+  // before, so the offset is applied here instead of being looked up on the device.
+  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(new Date(Date.parse(opensAtIso) - 7 * 3_600_000));
 }
 
 /**

@@ -1,3 +1,6 @@
+// First: restarts the process on the current time zone rules (the Scheduled Deployment starts this file with plain `node`).
+import "../tz-rules";
+import { timeZoneBootLine } from "../request-dates";
 import { pathToFileURL } from "node:url";
 import type { ScheduledJobRunners } from "../routes/routes";
 import { heartbeatAfterRun } from "../heartbeat";
@@ -760,6 +763,8 @@ export function isScheduledJobsEntryPoint(metaUrl: string, argv1: string | undef
 }
 
 if (isScheduledJobsEntryPoint(import.meta.url, process.argv[1])) {
+  // Which time zone rules this run uses, as the API server logs at boot: the deadlines it acts on depend on them.
+  console.log(timeZoneBootLine());
   main().then(
     (code) => process.exit(code),
     (err) => {

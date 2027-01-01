@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { CARD_VERIFICATION_MESSAGE, OWNER_CODE_WAITING_FOR_HOLD, depositOpensDayLabel, payDepositButton } from "./deposit-copy";
 import { paymentErrorMessage } from "./payment-error";
 
-// A Dec 8 start opens at 12:00 AM Vancouver time on Dec 7: 8:00 UTC (the label always reads the day in Vancouver).
-const OPENS = "2026-12-07T08:00:00.000Z";
+// A Dec 8 start opens at 12:00 AM Vancouver time on Dec 7: 7:00 UTC (UTC-7 all year since 2026) (the label always reads the day in Vancouver).
+const OPENS = "2026-12-07T07:00:00.000Z";
 
 describe("the Pay deposit button for a borrow with a deposit hold", () => {
   it("is greyed out until it opens, and says when", () => {
@@ -18,8 +18,10 @@ describe("the Pay deposit button for a borrow with a deposit hold", () => {
     expect(payDepositButton({ depositNotYetOpen: true }, "Pay deposit")).toEqual({ label: "Pay deposit", disabled: false });
   });
   it("reads the opening day in Vancouver time, not the viewer's", () => {
-    expect(depositOpensDayLabel("2026-12-07T08:00:00.000Z")).toBe("Dec 7");
-    expect(depositOpensDayLabel("2026-12-08T07:59:00.000Z")).toBe("Dec 7");
+    expect(depositOpensDayLabel("2026-12-07T07:00:00.000Z")).toBe("Dec 7");
+    expect(depositOpensDayLabel("2026-12-08T06:59:00.000Z")).toBe("Dec 7");
+    expect(depositOpensDayLabel("2026-12-07T06:59:00.000Z")).toBe("Dec 6");
+    expect(depositOpensDayLabel("2027-07-07T07:00:00.000Z")).toBe("Jul 7");
   });
 });
 

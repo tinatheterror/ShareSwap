@@ -291,6 +291,23 @@ test("a normal owner confirmation shows no extra alert", async () => {
   alert.mockRestore();
 });
 
+test("a return that fails on the server shows why, keeps the button, and does not report success", async () => {
+  // What apiPost throws for a shielded 500 (api-server/src/friendly-errors.ts).
+  const message = "Something went wrong on our side. Please try again in a moment. (Reference: SS-0000ABCD)";
+  const onSuccess = jest.fn();
+  jest.mocked(apiPost).mockRejectedValueOnce(Object.assign(new Error(message), { status: 500 }));
+  const tree = renderSheet({ userRole: "borrower", onSuccess });
+
+  await act(async () => {
+    tree.root.findByProps({ testID: "submit-borrower-return" }).props.onPress();
+    await flushMicrotasks();
+  });
+
+  expect(tree.root.findAllByProps({ children: message }).length).toBeGreaterThan(0);
+  expect(tree.root.findAllByProps({ testID: "submit-borrower-return" }).length).toBeGreaterThan(0);
+  expect(onSuccess).not.toHaveBeenCalled();
+});
+
 test("an expired session offers sign-in instead of silently retrying the return", async () => {
   const error = Object.assign(new Error("Your session has expired."), { status: 401 });
   const onSuccess = jest.fn();
